@@ -1,21 +1,19 @@
-# Nabokov
+# Nabokov monorepo
 
-Nabokov is a local-first tool for writing a novel with AI help, following the
-ANNE method (Agentic Nonlinear Narrative Engineering). It is written in Gleam
-and compiled to a native program with Glust (Gleam to Rust).
+Nabokov is a local-first tool for writing a novel with AI help. It is written
+in Gleam and compiled to a native program with Glust (Gleam to Rust).
 
-Status (2026-12-10): planning and Glust validation. Nothing here is a working
+Status (2026-12-10): planning and Glust validation. There is no working
 program yet.
 
-| Path | What it is |
+| Folder | What it is |
 |------|------------|
-| `glust-compat/` | Glust compatibility programs and runner |
-| `drafts/` | First code draft, never compiled; waits on the requirements review |
-| `.tool-versions` | asdf pin: Rust 1.97.1 |
+| `apps/nabokov/` | The novel tool (paused draft, never compiled) |
+| `glue/` | Glue packages: generic needs over Rust crates, a separate layer |
+| `tools/glust-compat/` | Glust compatibility suite (12 of 12 pass) |
+| `patches/glust/` | Local Glust fixes as patch files |
+| `docs/` | Documentation as an mdBook (`mdbook build docs`) |
+| `.tool-versions` | asdf pins: Rust 1.97.1, mdBook 0.5.4 |
 
 Requirements, the task ledger, decisions and notes live in `.development/`,
-a separate local git repository (devnotes). This repository ignores it.
-
-Generic needs (JSON, SQLite, files, HTTP) will come from glue packages in
-`../glue/`, a separate layer. Glust fixes made for this work are in
-`../glust-patches/`.
+a separate local git repository (devnotes) that this repository ignores.

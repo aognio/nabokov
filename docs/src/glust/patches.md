@@ -1,0 +1,17 @@
+# Local Glust patches
+
+Changes we made to Glust while building Nabokov are kept in
+`patches/glust/` as `git format-patch` files. They apply in order on top of
+Glust commit `cc2d642`. None has been sent to the Glust repository yet.
+
+| Patch | What it fixes |
+|---|---|
+| 0001 | Type errors were hidden; generic `Clone` bounds; string escapes; list patterns; labelled variants; tuple structs; `option.Some`; Rust keywords as names; deep recursion stack; stdlib signatures |
+| 0002 | Adds `result.try` |
+| 0003 | Closures clone what they capture and are `move`, so a closure can return a closure; functions can return closures (`impl Fn`) |
+
+Apply them with:
+
+```sh
+git -C path/to/glust am path/to/nabokov/patches/glust/*.patch
+```

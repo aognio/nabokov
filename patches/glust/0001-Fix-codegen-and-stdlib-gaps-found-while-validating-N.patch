@@ -1,0 +1,646 @@
+From 0caa8e56dc76644f912eb6787e82518d36ddf126 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 21:19:46 +0000
+Subject: [PATCH 1/2] Fix codegen and stdlib gaps found while validating
+ Nabokov
+
+- CLI: print the full type-analysis error instead of its first line.
+- Generic functions declare T: Clone + Debug, as the generated code clones values.
+- String literals keep Gleam escapes (\n, \t, ", \u{...}) instead of doubling backslashes.
+- List patterns: [x, ..rest] becomes the slice pattern [x, rest @ ..]; a list
+  bound inside a list pattern, or a whole list bound by a case on a list, is
+  turned back into an owned Vec with to_vec().
+- Fully labelled variants are struct variants; unlabelled single-constructor
+  types are tuple structs; unlabelled constructors are called positionally.
+- option.Some / option.None (qualified) map to Rust's Option.
+- Rust keywords used as Gleam names (try, match, loop, ...) become raw identifiers.
+- main runs on a thread with a 1 GiB stack, since recursion has no tail-call elimination.
+- stdlib: gleam/result is generic over the error type and adds all/values;
+  dict and set take keys by value and pass owned values to callbacks.
+
+Regression tests added in glust-codegen.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs               |   9 +-
+ crates/glust-codegen/src/lib.rs            |  27 +++-
+ crates/glust-codegen/src/typed.rs          | 164 ++++++++++++++++++---
+ crates/glust-stdlib/src/gleam/result.gleam |   9 +-
+ crates/glust-stdlib/src/gleam_dict.rs      |  32 ++--
+ crates/glust-stdlib/src/gleam_result.rs    |  52 +++----
+ crates/glust-stdlib/src/gleam_set.rs       |  24 +--
+ 7 files changed, 237 insertions(+), 80 deletions(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 146f717..2bba7b5 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -244,7 +244,12 @@ fn build_package(root: &Path, release: bool) -> Result<()> {
+         .find(|(module, _)| matches!(module.as_str(), "crate_main" | "crate_lib"))
+         .map(|(module, _)| module.clone());
+     if let Some(main_module) = main_module {
+-        let entry = format!("fn main() {{\n    {name}::{main_module}::main()\n}}\n");
++        // Gleam loops by recursion, and the generated Rust has no tail-call
++        // elimination, so `main` runs on a thread with a large stack (address
++        // space is reserved, not committed, until used).
++        let entry = format!(
++            "fn main() {{\n    let child = std::thread::Builder::new()\n        .stack_size(1 << 30)\n        .spawn(|| {{ {name}::{main_module}::main(); }})\n        .expect(\"spawn main thread\");\n    if child.join().is_err() {{\n        std::process::exit(101);\n    }}\n}}\n"
++        );
+         fs::write(src_dir.join("main.rs"), entry).context("write binary entrypoint")?;
+     }
+ 
+@@ -454,7 +459,7 @@ fn transpile_package(
+         Err(infer_error) => {
+             info!(
+                 "type analysis unavailable ({}); using untyped Milestone 1 codegen",
+-                infer_error.to_string().lines().next().unwrap_or_default()
++                infer_error.to_string()
+             );
+             let rust = sources
+                 .iter()
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index 97958b2..34fc58a 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -1178,7 +1178,28 @@ fn var_to_rust(name: &str, ctx: &Context) -> String {
+             } => format!("{type_name}::{variant}"),
+         };
+     }
+-    name.to_string()
++    rust_ident(name)
++}
++
++/// A Gleam name as a Rust identifier: names that are Rust keywords but legal
++/// in Gleam (`try`, `match`, `loop`, `ref`, ...) become raw identifiers
++/// (`r#try`); the few that cannot be raw (`self`, `super`, `crate`, `Self`)
++/// get a trailing underscore.
++pub(crate) fn rust_ident(name: &str) -> String {
++    const RAW: &[&str] = &[
++        "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "do",
++        "dyn", "else", "enum", "extern", "final", "fn", "for", "gen", "if", "impl", "in", "loop",
++        "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return",
++        "static", "struct", "trait", "try", "typeof", "unsafe", "unsized", "use", "virtual",
++        "where", "while", "yield",
++    ];
++    if RAW.contains(&name) {
++        format!("r#{name}")
++    } else if matches!(name, "self" | "super" | "crate" | "Self") {
++        format!("{name}_")
++    } else {
++        name.to_string()
++    }
+ }
+ 
+ /// Escape a Gleam string literal body as a Rust string literal body.
+@@ -1186,8 +1207,8 @@ pub(crate) fn escape_string(value: &str) -> String {
+     let escaped = value
+         .chars()
+         .flat_map(|c| match c {
+-            '"' => "\\\"".chars().collect::<Vec<_>>(),
+-            '\\' => "\\\\".chars().collect::<Vec<_>>(),
++            // gleam-core keeps escapes raw (`\n` stays two chars); Gleam's
++            // escapes match Rust's, so pass them through unchanged.
+             _ => vec![c],
+         })
+         .collect::<String>();
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index fd6c8f9..520ad74 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -171,6 +171,25 @@ fn generate_custom_type(
+ 
+     // `type User { User(id: Int, name: String) }` → a Rust struct.
+     if let [constructor] = ty.constructors.as_slice() {
++        // `type Pair { Pair(Int, String) }` (no labels) → a tuple struct.
++        if !constructor.arguments.is_empty()
++            && constructor.arguments.iter().all(|arg| arg.label.is_none())
++        {
++            let fields = constructor
++                .arguments
++                .iter()
++                .map(|arg| {
++                    rust_type_params(&arg.type_, &params, current_module, ctx)
++                        .map(|ty| format!("{field_publicity}{ty}"))
++                })
++                .collect::<Result<Vec<_>>>()?;
++            out.push_line(format!(
++                "{publicity}struct {}{generic}({});",
++                ty.name,
++                fields.join(", ")
++            ));
++            return Ok(());
++        }
+         if !constructor.arguments.is_empty() {
+             out.push_line(format!("{publicity}struct {}{generic} {{", ty.name));
+             {
+@@ -207,6 +226,20 @@ fn generate_custom_type(
+                 out.push_line(format!("{},", constructor.name));
+                 continue;
+             }
++            // Fully labelled variants become struct variants, so labelled
++            // construction and patterns (`Note(weight: w)`) map one to one.
++            if constructor.arguments.iter().all(|arg| arg.label.is_some()) {
++                let fields = constructor
++                    .arguments
++                    .iter()
++                    .map(|arg| {
++                        let (label, ty) = labelled_arg_type(arg, &params, current_module, ctx)?;
++                        Ok(format!("{label}: {ty}"))
++                    })
++                    .collect::<Result<Vec<_>>>()?;
++                out.push_line(format!("{} {{ {} }},", constructor.name, fields.join(", ")));
++                continue;
++            }
+             let fields = constructor
+                 .arguments
+                 .iter()
+@@ -251,7 +284,7 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     let name = function
+         .name
+         .as_ref()
+-        .map(|(_, n)| n.to_string())
++        .map(|(_, n)| crate::rust_ident(n))
+         .unwrap_or_default();
+ 
+     // Generic type variables are renamed `T`, `U`, ... in order of first
+@@ -270,7 +303,7 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     let generic_decl = if generic_names.is_empty() {
+         String::new()
+     } else {
+-        format!("<{}>", generic_names.join(", "))
++        format!("<{}>", generic_names.iter().map(|g| format!("{g}: Clone + std::fmt::Debug")).collect::<Vec<_>>().join(", "))
+     };
+ 
+     let args = function
+@@ -279,7 +312,7 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+         .map(|arg| {
+             let name = arg
+                 .get_variable_name()
+-                .map(|n| n.to_string())
++                .map(|n| crate::rust_ident(n))
+                 .unwrap_or_else(|| "_".to_string());
+             let ty = rust_type(&arg.type_, &mut generics, true, &ctx.current_module, ctx)?;
+             Ok((name, ty))
+@@ -562,6 +595,10 @@ fn expr_to_rust(
+             if ctx.borrowed_bindings.borrow().contains(name.as_str()) {
+                 if type_is_copy(&constructor.type_) {
+                     Ok(format!("*({name})"))
++                } else if is_list_type(&constructor.type_) {
++                    // A list bound inside a slice pattern is `&[T]` (a tail) or
++                    // `&Vec<T>`; either way `to_vec` gives the owned list back.
++                    Ok(format!("{name}.to_vec()"))
+                 } else {
+                     Ok(format!("{name}.clone()"))
+                 }
+@@ -609,7 +646,7 @@ fn expr_to_rust(
+                 .map(|arg| {
+                     let name = arg
+                         .get_variable_name()
+-                        .map(|n| n.to_string())
++                        .map(|n| crate::rust_ident(n))
+                         .unwrap_or_else(|| "_".to_string());
+                     let ty = rust_type(&arg.type_, generics, false, &ctx.current_module, ctx)?;
+                     Ok(format!("{name}: {ty}"))
+@@ -685,7 +722,7 @@ fn expr_to_rust(
+             if let Some(info) = record_info(label, type_, ctx) {
+                 Ok(info.path)
+             } else {
+-                Ok(format!("{module_alias}::{label}"))
++                Ok(format!("{module_alias}::{}", crate::rust_ident(label)))
+             }
+         }
+         TypedExpr::Tuple { elements, .. } => {
+@@ -913,6 +950,16 @@ fn record_info(constructor_name: &str, type_: &Type, ctx: &Context) -> Option<Re
+     if module.as_str() == ctx.current_module {
+         return local_record_info(constructor_name, ctx);
+     }
++    // `gleam/option.Option` is Rust's own `Option`, so `option.Some(x)` and
++    // `option.None` map to the prelude variants like the unqualified forms.
++    if module.as_str() == "gleam/option" && name.as_str() == "Option" {
++        let path = prelude_constructor(constructor_name)?;
++        let arity = usize::from(constructor_name == "Some");
++        return Some(RecordInfo {
++            path: path.to_string(),
++            fields: vec![None; arity],
++        });
++    }
+     let interface = ctx.interfaces.get(module.as_str())?;
+     let constructors = interface.types_value_constructors.get(name.as_str())?;
+     let rust_module = rust_module_name(module);
+@@ -970,6 +1017,15 @@ fn record_call_to_rust(
+     generics: &mut HashMap<u64, String>,
+     ctx: &Context,
+ ) -> Result<String> {
++    // Constructors without field labels (tuple structs, unlabelled variants,
++    // `option.Some(x)`) are called positionally.
++    if info.fields.iter().all(|field| field.is_none()) {
++        let args = arguments
++            .iter()
++            .map(|arg| render_arg(arg, generics, ctx))
++            .collect::<Result<Vec<_>>>()?;
++        return Ok(format!("{}({})", info.path, args.join(", ")));
++    }
+     let labelled = arguments.iter().any(|arg| arg.label.is_some());
+     let named = if labelled {
+         arguments
+@@ -1082,7 +1138,7 @@ fn case_to_rust(
+     let mut borrowed = Vec::new();
+     if borrow_subject {
+         for clause in clauses {
+-            collect_list_bindings(&clause.pattern[0], &mut borrowed);
++            collect_list_subject_bindings(&clause.pattern[0], &mut borrowed);
+         }
+         for name in &borrowed {
+             ctx.borrowed_bindings.borrow_mut().insert(name.clone());
+@@ -1181,7 +1237,7 @@ fn case_multi_to_rust(
+         .map(|(i, s)| {
+             if is_list_type(&s.type_()) {
+                 for clause in clauses {
+-                    collect_list_bindings(&clause.pattern[i], &mut borrowed);
++                    collect_list_subject_bindings(&clause.pattern[i], &mut borrowed);
+                 }
+                 Ok(format!("{}.as_slice()", expr_to_rust(s, generics, ctx)?))
+             } else {
+@@ -1299,10 +1355,10 @@ impl<'a> PatternRender<'a> {
+             }
+             Pattern::Int { value, .. } => Ok(format!("{value}i64")),
+             Pattern::Float { value, .. } => Ok(value.to_string()),
+-            Pattern::Variable { name, .. } => Ok(name.to_string()),
++            Pattern::Variable { name, .. } => Ok(crate::rust_ident(name)),
+             Pattern::Discard { .. } => Ok("_".to_string()),
+             Pattern::Assign { name, pattern, .. } => {
+-                Ok(format!("{name} @ {}", self.render(pattern)?))
++                Ok(format!("{} @ {}", crate::rust_ident(name), self.render(pattern)?))
+             }
+             Pattern::Tuple { elements, .. } => {
+                 let items = elements
+@@ -1316,14 +1372,18 @@ impl<'a> PatternRender<'a> {
+                     .iter()
+                     .map(|p| self.render(p))
+                     .collect::<Result<Vec<_>>>()?;
+-                let rest = match tail {
+-                    Some(tail) => {
+-                        let inner = self.render(&tail.pattern)?;
+-                        format!(", ..{inner}")
++                // Gleam `[a, ..rest]` is the Rust slice pattern `[a, rest @ ..]`;
++                // a discarded tail (`[a, .._]`) is a bare `..`.
++                let mut items = items;
++                if let Some(tail) = tail {
++                    let inner = self.render(&tail.pattern)?;
++                    if inner.starts_with('_') {
++                        items.push("..".to_string());
++                    } else {
++                        items.push(format!("{inner} @ .."));
+                     }
+-                    None => String::new(),
+-                };
+-                Ok(format!("[{}]{rest}", items.join(", ")))
++                }
++                Ok(format!("[{}]", items.join(", ")))
+             }
+             Pattern::BitArray { segments, .. } => {
+                 let items = segments
+@@ -1394,6 +1454,20 @@ impl<'a> PatternRender<'a> {
+     }
+ }
+ 
++/// Bindings of a clause whose subject is a borrowed list (`match xs.as_slice()`):
++/// a bare variable (`lines -> ...`) binds the whole slice, so it is borrowed
++/// too, as are the variables inside list patterns.
++fn collect_list_subject_bindings(pattern: &Pattern<Arc<Type>>, out: &mut Vec<String>) {
++    match pattern {
++        Pattern::Variable { name, .. } => out.push(name.to_string()),
++        Pattern::Assign { name, pattern, .. } => {
++            out.push(name.to_string());
++            collect_list_subject_bindings(pattern, out);
++        }
++        other => collect_list_bindings(other, out),
++    }
++}
++
+ /// Collect every variable bound anywhere inside a `Pattern::List` subtree.
+ /// Such variables are matched against a borrowed subject (`match &vec`), so
+ /// they are Rust references at runtime.
+@@ -1475,6 +1549,8 @@ fn guard_to_rust(guard: &ClauseGuard<Arc<Type>>, ctx: &Context) -> Result<String
+             if ctx.borrowed_bindings.borrow().contains(name.as_str()) {
+                 if type_is_copy(type_) {
+                     Ok(format!("*({name})"))
++                } else if is_list_type(type_) {
++                    Ok(format!("{name}.to_vec()"))
+                 } else {
+                     Ok(format!("{name}.clone()"))
+                 }
+@@ -2026,7 +2102,7 @@ mod tests {
+     #[test]
+     fn generic_function_declares_type_parameters() {
+         let code = compile("pub fn identity(x) {\n  x\n}\n");
+-        assert_eq!(code, "pub fn identity<T>(x: T) -> T {\n    x\n}\n\n");
++        assert_eq!(code, "pub fn identity<T: Clone + std::fmt::Debug>(x: T) -> T {\n    x\n}\n\n");
+     }
+ 
+     #[test]
+@@ -2035,4 +2111,58 @@ mod tests {
+         assert!(code.contains("let mut __cons = vec![x];"), "{code}");
+         assert!(code.contains("__cons.extend(xs);"), "{code}");
+     }
++
++    #[test]
++    fn list_tail_pattern_is_a_slice_binding() {
++        let code = compile(
++            "pub fn sum(xs: List(Int)) -> Int {\n  case xs {\n    [] -> 0\n    [x, ..rest] -> x + sum(rest)\n  }\n}\n",
++        );
++        assert!(code.contains("[x, rest @ ..] =>"), "{code}");
++        assert!(code.contains("sum(rest.to_vec())"), "{code}");
++    }
++
++    #[test]
++    fn discarded_list_tail_is_bare_rest() {
++        let code = compile(
++            "pub fn two(xs: List(Int)) -> Int {\n  case xs {\n    [a, _, .._] -> a\n    _ -> 0\n  }\n}\n",
++        );
++        assert!(code.contains("[a, _, ..] =>"), "{code}");
++    }
++
++    #[test]
++    fn whole_list_binding_is_owned_again() {
++        let code = compile(
++            "pub fn n(xs: List(Int)) -> List(Int) {\n  case xs {\n    [] -> []\n    all -> all\n  }\n}\n",
++        );
++        assert!(code.contains("all => all.to_vec()"), "{code}");
++    }
++
++    #[test]
++    fn labelled_variants_are_struct_variants() {
++        let code = compile(
++            "pub type K {\n  A\n  B(weight: Int)\n}\npub fn w(k: K) -> Int {\n  case k {\n    B(weight: w) -> w\n    A -> 0\n  }\n}\n",
++        );
++        assert!(code.contains("B { weight: i64 },"), "{code}");
++        assert!(code.contains("K::B { weight: w } =>"), "{code}");
++    }
++
++    #[test]
++    fn unlabelled_single_constructor_is_tuple_struct() {
++        let code = compile("pub type P {\n  P(Int, String)\n}\npub fn mk() -> P {\n  P(1, \"a\")\n}\n");
++        assert!(code.contains("pub struct P(pub i64, pub String);"), "{code}");
++        assert!(code.contains("P(1i64, \"a\".to_string())"), "{code}");
++    }
++
++    #[test]
++    fn rust_keywords_become_raw_identifiers() {
++        let code = compile("fn try(match: Int) -> Int {\n  match + 1\n}\npub fn go() -> Int {\n  try(1)\n}\n");
++        assert!(code.contains("fn r#try(r#match: i64) -> i64"), "{code}");
++        assert!(code.contains("r#try(1i64)"), "{code}");
++    }
++
++    #[test]
++    fn string_escapes_pass_through() {
++        let code = compile("pub fn nl() -> String {\n  \"a\\nb\\t\\\"q\\\"\"\n}\n");
++        assert!(code.contains("\"a\\nb\\t\\\"q\\\"\".to_string()"), "{code}");
++    }
+ }
+diff --git a/crates/glust-stdlib/src/gleam/result.gleam b/crates/glust-stdlib/src/gleam/result.gleam
+index 5d95e2a..b38fc88 100644
+--- a/crates/glust-stdlib/src/gleam/result.gleam
++++ b/crates/glust-stdlib/src/gleam/result.gleam
+@@ -40,4 +40,11 @@ pub fn replace(result: Result(a, e), value: b) -> Result(b, e) {
+ 
+ pub fn map2(first: Result(a, e), second: Result(b, e), fun: fn(a, b) -> c) -> Result(c, e) {
+   todo
+-}
+\ No newline at end of file
++}
++pub fn all(results: List(Result(a, e))) -> Result(List(a), e) {
++  todo
++}
++
++pub fn values(results: List(Result(a, e))) -> List(a) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_dict.rs b/crates/glust-stdlib/src/gleam_dict.rs
+index bb5f044..acaadaa 100644
+--- a/crates/glust-stdlib/src/gleam_dict.rs
++++ b/crates/glust-stdlib/src/gleam_dict.rs
+@@ -17,9 +17,9 @@ pub fn insert<K: PartialEq, V>(mut dict: Vec<(K, V)>, key: K, value: V) -> Vec<(
+     dict
+ }
+ 
+-pub fn get<K: PartialEq, V: Clone>(dict: Vec<(K, V)>, key: &K) -> Result<V, ()> {
++pub fn get<K: PartialEq, V: Clone>(dict: Vec<(K, V)>, key: K) -> Result<V, ()> {
+     dict.into_iter()
+-        .find(|(k, _)| k == key)
++        .find(|(k, _)| *k == key)
+         .map(|(_, v)| v)
+         .ok_or(())
+ }
+@@ -48,12 +48,12 @@ pub fn from_list<K: PartialEq, V>(list: Vec<(K, V)>) -> Vec<(K, V)> {
+     dict
+ }
+ 
+-pub fn has_key<K: PartialEq, V>(dict: Vec<(K, V)>, key: &K) -> bool {
+-    dict.iter().any(|(k, _)| k == key)
++pub fn has_key<K: PartialEq, V>(dict: Vec<(K, V)>, key: K) -> bool {
++    dict.iter().any(|(k, _)| *k == key)
+ }
+ 
+-pub fn delete<K: PartialEq, V>(mut dict: Vec<(K, V)>, key: &K) -> Vec<(K, V)> {
+-    dict.retain(|(k, _)| k != key);
++pub fn delete<K: PartialEq, V>(mut dict: Vec<(K, V)>, key: K) -> Vec<(K, V)> {
++    dict.retain(|(k, _)| *k != key);
+     dict
+ }
+ 
+@@ -68,21 +68,21 @@ pub fn merge<K: PartialEq, V>(mut base: Vec<(K, V)>, override_dict: Vec<(K, V)>)
+     base
+ }
+ 
+-pub fn fold<K, V, T>(dict: Vec<(K, V)>, initial: T, fun: impl Fn(T, &K, &V) -> T) -> T {
+-    dict.iter().fold(initial, |acc, (k, v)| fun(acc, k, v))
++pub fn fold<K, V, T>(dict: Vec<(K, V)>, initial: T, fun: impl Fn(T, K, V) -> T) -> T {
++    dict.into_iter().fold(initial, |acc, (k, v)| fun(acc, k, v))
+ }
+ 
+-pub fn map_values<K: Clone, V, U>(dict: Vec<(K, V)>, fun: impl Fn(&K, V) -> U) -> Vec<(K, U)> {
++pub fn map_values<K: Clone, V, U>(dict: Vec<(K, V)>, fun: impl Fn(K, V) -> U) -> Vec<(K, U)> {
+     dict.into_iter()
+         .map(|(k, v)| {
+-            let u = fun(&k, v);
++            let u = fun(k.clone(), v);
+             (k, u)
+         })
+         .collect()
+ }
+ 
+-pub fn filter<K, V>(dict: Vec<(K, V)>, fun: impl Fn(&K, &V) -> bool) -> Vec<(K, V)> {
+-    dict.into_iter().filter(|(k, v)| fun(k, v)).collect()
++pub fn filter<K: Clone, V: Clone>(dict: Vec<(K, V)>, fun: impl Fn(K, V) -> bool) -> Vec<(K, V)> {
++    dict.into_iter().filter(|(k, v)| fun(k.clone(), v.clone())).collect()
+ }
+ 
+ pub fn take<K: PartialEq, V>(mut dict: Vec<(K, V)>, keys: Vec<K>) -> Vec<(K, V)> {
+@@ -99,12 +99,12 @@ pub fn flip<K: PartialEq + Clone, V: PartialEq + Clone>(dict: Vec<(K, V)>) -> Ve
+     dict.into_iter().map(|(k, v)| (v, k)).collect()
+ }
+ 
+-pub fn any<K, V>(dict: Vec<(K, V)>, predicate: impl Fn(&K, &V) -> bool) -> bool {
+-    dict.iter().any(|(k, v)| predicate(k, v))
++pub fn any<K, V>(dict: Vec<(K, V)>, predicate: impl Fn(K, V) -> bool) -> bool {
++    dict.into_iter().any(|(k, v)| predicate(k, v))
+ }
+ 
+-pub fn all<K, V>(dict: Vec<(K, V)>, predicate: impl Fn(&K, &V) -> bool) -> bool {
+-    dict.iter().all(|(k, v)| predicate(k, v))
++pub fn all<K, V>(dict: Vec<(K, V)>, predicate: impl Fn(K, V) -> bool) -> bool {
++    dict.into_iter().all(|(k, v)| predicate(k, v))
+ }
+ 
+ pub fn singleton<K, V>(key: K, value: V) -> Vec<(K, V)> {
+diff --git a/crates/glust-stdlib/src/gleam_result.rs b/crates/glust-stdlib/src/gleam_result.rs
+index 5c8d5f1..a7f6b70 100644
+--- a/crates/glust-stdlib/src/gleam_result.rs
++++ b/crates/glust-stdlib/src/gleam_result.rs
+@@ -1,9 +1,7 @@
+-//! Rust implementation of `gleam/result`.
++//! Rust implementation of `gleam/result`. Errors are generic (`E`), matching
++//! Gleam's `Result(a, e)`.
+ 
+-pub fn map<T, U>(
+-    result: Result<T, Box<dyn std::any::Any>>,
+-    fun: impl Fn(T) -> U,
+-) -> Result<U, Box<dyn std::any::Any>> {
++pub fn map<T, U, E>(result: Result<T, E>, fun: impl Fn(T) -> U) -> Result<U, E> {
+     result.map(fun)
+ }
+ 
+@@ -11,54 +9,50 @@ pub fn map_error<T, E, F>(result: Result<T, E>, fun: impl Fn(E) -> F) -> Result<
+     result.map_err(fun)
+ }
+ 
+-pub fn then<T, U>(
+-    result: Result<T, Box<dyn std::any::Any>>,
+-    fun: impl Fn(T) -> Result<U, Box<dyn std::any::Any>>,
+-) -> Result<U, Box<dyn std::any::Any>> {
++pub fn then<T, U, E>(result: Result<T, E>, fun: impl Fn(T) -> Result<U, E>) -> Result<U, E> {
+     result.and_then(fun)
+ }
+ 
+-pub fn unwrap<T: Default>(result: Result<T, Box<dyn std::any::Any>>, default: T) -> T {
++pub fn unwrap<T, E>(result: Result<T, E>, default: T) -> T {
+     result.unwrap_or(default)
+ }
+ 
+-pub fn unwrap_or<T>(result: Result<T, Box<dyn std::any::Any>>, default: T) -> T {
++pub fn unwrap_or<T, E>(result: Result<T, E>, default: T) -> T {
+     result.unwrap_or(default)
+ }
+ 
+-pub fn or<T>(
+-    first: Result<T, Box<dyn std::any::Any>>,
+-    second: Result<T, Box<dyn std::any::Any>>,
+-) -> Result<T, Box<dyn std::any::Any>> {
++pub fn or<T, E>(first: Result<T, E>, second: Result<T, E>) -> Result<T, E> {
+     first.or(second)
+ }
+ 
+-pub fn and<T, U>(
+-    first: Result<T, Box<dyn std::any::Any>>,
+-    second: Result<U, Box<dyn std::any::Any>>,
+-) -> Result<U, Box<dyn std::any::Any>> {
++pub fn and<T, U, E>(first: Result<T, E>, second: Result<U, E>) -> Result<U, E> {
+     first.and(second)
+ }
+ 
+-pub fn is_ok<T>(result: Result<T, Box<dyn std::any::Any>>) -> bool {
++pub fn is_ok<T, E>(result: Result<T, E>) -> bool {
+     result.is_ok()
+ }
+ 
+-pub fn is_error<T>(result: Result<T, Box<dyn std::any::Any>>) -> bool {
++pub fn is_error<T, E>(result: Result<T, E>) -> bool {
+     result.is_err()
+ }
+ 
+-pub fn replace<T, U>(
+-    result: Result<T, Box<dyn std::any::Any>>,
+-    value: U,
+-) -> Result<U, Box<dyn std::any::Any>> {
++pub fn replace<T, U, E>(result: Result<T, E>, value: U) -> Result<U, E> {
+     result.map(|_| value)
+ }
+ 
+-pub fn map2<A, B, C>(
+-    first: Result<A, Box<dyn std::any::Any>>,
+-    second: Result<B, Box<dyn std::any::Any>>,
++pub fn map2<A, B, C, E>(
++    first: Result<A, E>,
++    second: Result<B, E>,
+     fun: impl Fn(A, B) -> C,
+-) -> Result<C, Box<dyn std::any::Any>> {
++) -> Result<C, E> {
+     first.and_then(|a| second.map(|b| fun(a, b)))
+ }
++
++pub fn all<T, E>(results: Vec<Result<T, E>>) -> Result<Vec<T>, E> {
++    results.into_iter().collect()
++}
++
++pub fn values<T, E>(results: Vec<Result<T, E>>) -> Vec<T> {
++    results.into_iter().filter_map(|r| r.ok()).collect()
++}
+diff --git a/crates/glust-stdlib/src/gleam_set.rs b/crates/glust-stdlib/src/gleam_set.rs
+index 4a8e30d..4078b49 100644
+--- a/crates/glust-stdlib/src/gleam_set.rs
++++ b/crates/glust-stdlib/src/gleam_set.rs
+@@ -15,12 +15,12 @@ pub fn insert<K: PartialEq>(mut set: Vec<K>, member: K) -> Vec<K> {
+     set
+ }
+ 
+-pub fn contains<K: PartialEq>(set: Vec<K>, member: &K) -> bool {
+-    set.contains(member)
++pub fn contains<K: PartialEq>(set: Vec<K>, member: K) -> bool {
++    set.contains(&member)
+ }
+ 
+-pub fn delete<K: PartialEq>(mut set: Vec<K>, member: &K) -> Vec<K> {
+-    set.retain(|e| e != member);
++pub fn delete<K: PartialEq>(mut set: Vec<K>, member: K) -> Vec<K> {
++    set.retain(|e| *e != member);
+     set
+ }
+ 
+@@ -40,16 +40,16 @@ pub fn size<K>(set: Vec<K>) -> i64 {
+     set.len() as i64
+ }
+ 
+-pub fn fold<K, T>(set: Vec<K>, initial: T, fun: impl Fn(T, &K) -> T) -> T {
+-    set.iter().fold(initial, |acc, k| fun(acc, k))
++pub fn fold<K, T>(set: Vec<K>, initial: T, fun: impl Fn(T, K) -> T) -> T {
++    set.into_iter().fold(initial, |acc, k| fun(acc, k))
+ }
+ 
+-pub fn any<K>(set: Vec<K>, predicate: impl Fn(&K) -> bool) -> bool {
+-    set.iter().any(predicate)
++pub fn any<K>(set: Vec<K>, predicate: impl Fn(K) -> bool) -> bool {
++    set.into_iter().any(predicate)
+ }
+ 
+-pub fn all<K>(set: Vec<K>, predicate: impl Fn(&K) -> bool) -> bool {
+-    set.iter().all(predicate)
++pub fn all<K>(set: Vec<K>, predicate: impl Fn(K) -> bool) -> bool {
++    set.into_iter().all(predicate)
+ }
+ 
+ pub fn map<K: PartialEq + Clone, U: PartialEq + Clone>(
+@@ -59,8 +59,8 @@ pub fn map<K: PartialEq + Clone, U: PartialEq + Clone>(
+     set.into_iter().map(fun).collect()
+ }
+ 
+-pub fn filter<K: PartialEq + Clone>(set: Vec<K>, predicate: impl Fn(&K) -> bool) -> Vec<K> {
+-    set.into_iter().filter(|e| predicate(e)).collect()
++pub fn filter<K: PartialEq + Clone>(set: Vec<K>, predicate: impl Fn(K) -> bool) -> Vec<K> {
++    set.into_iter().filter(|e| predicate(e.clone())).collect()
+ }
+ 
+ pub fn take<K: PartialEq + Clone>(set: Vec<K>, members: Vec<K>) -> Vec<K> {
+-- 
+2.43.0
+

@@ -1,0 +1,46 @@
+From 948403cee5d0b9b7de27b9ccb03798bac627b64d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 21:25:19 +0000
+Subject: [PATCH 2/2] Add result.try to the stdlib
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam/result.gleam | 4 ++++
+ crates/glust-stdlib/src/gleam_result.rs    | 6 ++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/crates/glust-stdlib/src/gleam/result.gleam b/crates/glust-stdlib/src/gleam/result.gleam
+index b38fc88..c198a3e 100644
+--- a/crates/glust-stdlib/src/gleam/result.gleam
++++ b/crates/glust-stdlib/src/gleam/result.gleam
+@@ -6,6 +6,10 @@ pub fn map_error(result: Result(a, e), fun: fn(e) -> f) -> Result(a, f) {
+   todo
+ }
+ 
++pub fn try(result: Result(a, e), fun: fn(a) -> Result(b, e)) -> Result(b, e) {
++  todo
++}
++
+ pub fn then(result: Result(a, e), fun: fn(a) -> Result(b, e)) -> Result(b, e) {
+   todo
+ }
+diff --git a/crates/glust-stdlib/src/gleam_result.rs b/crates/glust-stdlib/src/gleam_result.rs
+index a7f6b70..36c753f 100644
+--- a/crates/glust-stdlib/src/gleam_result.rs
++++ b/crates/glust-stdlib/src/gleam_result.rs
+@@ -13,6 +13,12 @@ pub fn then<T, U, E>(result: Result<T, E>, fun: impl Fn(T) -> Result<U, E>) -> R
+     result.and_then(fun)
+ }
+ 
++/// `try` is a Rust keyword, so the function is spelled `r#try` here; generated
++/// code calls it as `result::r#try`.
++pub fn r#try<T, U, E>(result: Result<T, E>, fun: impl Fn(T) -> Result<U, E>) -> Result<U, E> {
++    result.and_then(fun)
++}
++
+ pub fn unwrap<T, E>(result: Result<T, E>, default: T) -> T {
+     result.unwrap_or(default)
+ }
+-- 
+2.43.0
+
