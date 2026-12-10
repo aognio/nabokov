@@ -1,0 +1,8 @@
+[package]
+name = "glust_json"
+version = "0.1.0"
+
+# Crates used by ports/ports_glust_json.rs. Apps that depend on this package
+# get these mappings merged into their own (theirs win on the same key).
+[ffi.mappings]
+serde_json = { crate_name = "serde_json", version = "1", features = ["preserve_order"] }

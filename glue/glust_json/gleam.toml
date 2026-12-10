@@ -1,0 +1,4 @@
+name = "glust_json"
+version = "0.1.0"
+description = "JSON values for Glust programs, over serde_json"
+target = "erlang"

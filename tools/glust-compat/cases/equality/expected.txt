@@ -1,0 +1,5 @@
+tree: equal
+tree 2: different
+generic: equal
+generic 2: equal
+record: equal

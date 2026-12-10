@@ -12,6 +12,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0004 | New `glust test` command; `let` and `let assert` at the end of a block return their value; `panic as` with any message |
 | 0005 | Missing stdlib functions; a test that keeps the Gleam and Rust halves of the stdlib in step; bit array literals as bytes; variables cloned into lists and tuples; `--path .` crate name |
 | 0006 | Path dependencies from `gleam.toml` (src, ports, crate mappings); clearer import errors; type errors no longer hidden by the untyped fallback |
+| 0007 | Imported constructors used by bare name (`import shapes.{Dot}`) |
+| 0008 | `==` on custom types: generated types derive `PartialEq` |
 
 Apply them with:
 

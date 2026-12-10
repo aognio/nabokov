@@ -11,3 +11,4 @@ target/
 *.db-shm
 .log
 docs/book/
+.test.log

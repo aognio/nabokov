@@ -19,15 +19,17 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-10, with patches 0001 to 0005: **13 of 13 pass**.
+Result on 2026-12-10, with patches 0001 to 0008: **15 of 15 pass**.
 
 | Case | Covers |
 |---|---|
 | `custom_types` | Custom types, labelled and unlabelled fields |
 | `deep_recursion` | One million nested calls |
 | `dicts` | `gleam/dict` |
+| `equality` | `==` and `!=` on custom, generic and record types |
 | `ffi_port` | A Rust port called through `@external` |
 | `generics` | Generic functions and types |
+| `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
 | `keyword_names` | Gleam names that are Rust keywords |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
 | `modules` | Imports between modules |

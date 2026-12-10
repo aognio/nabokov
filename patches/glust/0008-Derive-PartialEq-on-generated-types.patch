@@ -1,0 +1,61 @@
+From 0919edcfe4a2e04e6f34150137f7977d7463598a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 22:30:23 +0000
+Subject: [PATCH] Derive PartialEq on generated types
+
+Gleam's == is structural on every value, but generated types derived only
+Clone and Debug, so comparing two custom values failed with E0369. Generated
+types and the stdlib's StringTree and BytesTree now derive PartialEq
+(function fields are fn pointers, which support it). Generic functions still
+do not add a PartialEq bound, so == on a bare type parameter is not covered.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs            | 5 +++--
+ crates/glust-stdlib/src/gleam_bytes_tree.rs  | 2 +-
+ crates/glust-stdlib/src/gleam_string_tree.rs | 2 +-
+ 3 files changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 7ba1a76..b4f85d8 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -156,8 +156,9 @@ fn generate_custom_type(
+     let field_publicity = if is_opaque { "" } else { publicity };
+ 
+     // Gleam values are freely copyable, so generated types derive `Clone` (and
+-    // `Debug`, for `io.debug`'s `T: Debug` generic).
+-    out.push_line("#[derive(Clone, Debug)]");
++    // `Debug`, for `io.debug`'s `T: Debug` generic). Gleam's `==` is
++    // structural on every value, so they derive `PartialEq` too.
++    out.push_line("#[derive(Clone, Debug, PartialEq)]");
+ 
+     let params = typed_params(&ty.typed_parameters);
+     let generic = if params.is_empty() {
+diff --git a/crates/glust-stdlib/src/gleam_bytes_tree.rs b/crates/glust-stdlib/src/gleam_bytes_tree.rs
+index 71e67d5..442c49d 100644
+--- a/crates/glust-stdlib/src/gleam_bytes_tree.rs
++++ b/crates/glust-stdlib/src/gleam_bytes_tree.rs
+@@ -1,6 +1,6 @@
+ //! Rust implementation of `gleam/bytes_tree`.
+ 
+-#[derive(Debug, Clone)]
++#[derive(Debug, Clone, PartialEq)]
+ pub struct BytesTree {
+     data: Vec<u8>,
+ }
+diff --git a/crates/glust-stdlib/src/gleam_string_tree.rs b/crates/glust-stdlib/src/gleam_string_tree.rs
+index e7c7460..7665229 100644
+--- a/crates/glust-stdlib/src/gleam_string_tree.rs
++++ b/crates/glust-stdlib/src/gleam_string_tree.rs
+@@ -1,6 +1,6 @@
+ //! Rust implementation of `gleam/string_tree`.
+ 
+-#[derive(Debug, Clone)]
++#[derive(Debug, Clone, PartialEq)]
+ pub struct StringTree {
+     parts: Vec<String>,
+ }
+-- 
+2.43.0
+

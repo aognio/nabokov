@@ -1,0 +1,56 @@
+From 352db52da73862627c3648214aa66262b328c81d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 22:27:51 +0000
+Subject: [PATCH] Resolve imported constructors used by bare name
+
+`import shapes.{Dot}` then `Dot` rendered as a bare `Dot`, which Rust
+cannot find (E0425). A bare name whose constructor is a record from another
+module now renders as its full path, also when used as a function value.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index c64e611..7ba1a76 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -638,6 +638,8 @@ fn expr_to_rust(
+                 } else {
+                     Ok(format!("{name}.clone()"))
+                 }
++            } else if let Some(path) = imported_record_path(name, constructor, ctx) {
++                Ok(path)
+             } else {
+                 Ok(var_to_rust(name, ctx))
+             }
+@@ -2407,3 +2409,25 @@ fn render_bit_array(parts: &[(String, BitSegment)]) -> String {
+     out.push_str("__bits }");
+     out
+ }
++
++/// The Rust path of a record constructor used by its bare name, such as
++/// `Null` after `import glust_json.{Null}`. Local constructors and the
++/// prelude's are left to `var_to_rust`.
++fn imported_record_path(
++    name: &str,
++    constructor: &gleam_core::type_::ValueConstructor,
++    ctx: &Context,
++) -> Option<String> {
++    use gleam_core::type_::ValueConstructorVariant;
++    let ValueConstructorVariant::Record { module, .. } = &constructor.variant else {
++        return None;
++    };
++    if module.as_str() == ctx.current_module || prelude_constructor(name).is_some() {
++        return None;
++    }
++    let result_type = match constructor.type_.as_ref() {
++        Type::Fn { return_, .. } => return_.clone(),
++        _ => constructor.type_.clone(),
++    };
++    record_info(name, &result_type, ctx).map(|info| info.path)
++}
+-- 
+2.43.0
+

@@ -28,3 +28,27 @@ Glust compiles path dependencies with patch 0006: each package's `src/`
 app's own mapping wins). Two packages may not define the same module name
 or ship the same port file, so name modules after the package
 (`glust_sqlite/...`) and ports `ports_<package>.rs`.
+
+## Making a glue package
+
+Copy the layout of `glust_json`:
+
+```text
+glue/glust_<name>/
+  gleam.toml        name = "glust_<name>"; path dependencies only
+  glust.toml        [ffi.mappings] for the crates the port uses
+  src/glust_<name>.gleam        public API; more modules go under src/glust_<name>/
+  ports/ports_glust_<name>.rs   the Rust port (the only Rust in the package)
+  test/glust_<name>_test.gleam  `pub fn *_test()` functions for `glust test`
+  README.md         what it offers, its limits, how to test
+```
+
+Rules:
+
+- Module names and port file names start with the package name. Glust
+  compiles an app and all its dependencies into one crate, so two packages
+  cannot share a module or port name.
+- The Gleam API speaks in plain Gleam types (`Result`, custom types). Rust
+  types never leak into it.
+- No Nabokov words in a glue package: it must be usable by any app.
+- Run all glue tests with `bash tools/glue-test.sh`.
