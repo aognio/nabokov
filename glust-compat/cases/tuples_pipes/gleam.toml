@@ -1,0 +1,3 @@
+name = "tuples_pipes"
+version = "0.1.0"
+target = "erlang"

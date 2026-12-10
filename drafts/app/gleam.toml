@@ -1,0 +1,4 @@
+name = "nabokov"
+version = "0.1.0"
+description = "Nabokov: a local-first repository for Agentic Nonlinear Narrative Engineering (ANNE)"
+target = "erlang"

@@ -1,0 +1,97 @@
+//// A minimal JSON encoder. Event payloads and `--json` output use it.
+//// Decoding is not needed yet: payloads are written by Nabokov and read back
+//// through SQL projections.
+
+import gleam/int
+import gleam/list
+import gleam/string
+import nabokov/support/text
+
+pub type Json {
+  JNull
+  JBool(Bool)
+  JInt(Int)
+  JString(String)
+  JArray(List(Json))
+  JObject(List(#(String, Json)))
+}
+
+pub fn to_string(value: Json) -> String {
+  case value {
+    JNull -> "null"
+    JBool(True) -> "true"
+    JBool(False) -> "false"
+    JInt(n) -> int.to_string(n)
+    JString(s) -> quote(s)
+    JArray(items) -> "[" <> text.join(list.map(items, to_string), ",") <> "]"
+    JObject(fields) ->
+      "{"
+      <> text.join(
+        list.map(fields, fn(field) {
+          let #(key, inner) = field
+          quote(key) <> ":" <> to_string(inner)
+        }),
+        ",",
+      )
+      <> "}"
+  }
+}
+
+/// Pretty-print with two-space indentation, for people reading CLI output.
+pub fn to_pretty_string(value: Json) -> String {
+  pretty(value, 0)
+}
+
+fn pretty(value: Json, depth: Int) -> String {
+  let pad = text.repeat("  ", depth + 1)
+  let close = text.repeat("  ", depth)
+  case value {
+    JArray([]) -> "[]"
+    JObject([]) -> "{}"
+    JArray(items) ->
+      "[\n"
+      <> text.join(list.map(items, fn(item) { pad <> pretty(item, depth + 1) }), ",\n")
+      <> "\n"
+      <> close
+      <> "]"
+    JObject(fields) ->
+      "{\n"
+      <> text.join(
+        list.map(fields, fn(field) {
+          let #(key, inner) = field
+          pad <> quote(key) <> ": " <> pretty(inner, depth + 1)
+        }),
+        ",\n",
+      )
+      <> "\n"
+      <> close
+      <> "}"
+    other -> to_string(other)
+  }
+}
+
+fn quote(s: String) -> String {
+  "\"" <> escape(s) <> "\""
+}
+
+fn escape(s: String) -> String {
+  s
+  |> string.split("")
+  |> list.map(escape_char)
+  |> string.concat
+}
+
+fn escape_char(c: String) -> String {
+  case c {
+    "\"" -> "\\\""
+    "\\" -> "\\\\"
+    "\n" -> "\\n"
+    "\r" -> "\\r"
+    "\t" -> "\\t"
+    _ -> c
+  }
+}
+
+pub fn string_list(items: List(String)) -> Json {
+  JArray(list.map(items, JString))
+}

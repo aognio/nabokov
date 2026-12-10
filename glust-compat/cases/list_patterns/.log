@@ -1,0 +1,31 @@
+[2m2026-12-10T21:16:02.799055Z[0m [32m INFO[0m found 1 module(s)
+[2m2026-12-10T21:16:02.848160Z[0m [32m INFO[0m running `cargo debug` in /home/user/work/nabokov/glust-compat/cases/list_patterns/.glust
+warning: unused variable: `x`
+   --> src/gleam_int.rs:137:18
+    |
+137 | pub fn byte_size(x: i64) -> i64 {
+    |                  ^ help: if this is intentional, prefix it with an underscore: `_x`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `x`
+   --> src/gleam_int.rs:141:17
+    |
+141 | pub fn bit_size(x: i64) -> i64 {
+    |                 ^ help: if this is intentional, prefix it with an underscore: `_x`
+
+[2m2026-12-10T21:16:03.289572Z[0m [32m INFO[0m build succeeded (debug); project generated at /home/user/work/nabokov/glust-compat/cases/list_patterns/.glust
+warning: unused variable: `x`
+   --> src/gleam_int.rs:137:18
+    |
+137 | pub fn byte_size(x: i64) -> i64 {
+    |                  ^ help: if this is intentional, prefix it with an underscore: `_x`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `x`
+   --> src/gleam_int.rs:141:17
+    |
+141 | pub fn bit_size(x: i64) -> i64 {
+    |                 ^ help: if this is intentional, prefix it with an underscore: `_x`
+
