@@ -1,0 +1,4 @@
+name = "glust_sqlite"
+version = "0.1.0"
+description = "SQLite for Glust programs, over rusqlite (bundled SQLite)"
+target = "erlang"

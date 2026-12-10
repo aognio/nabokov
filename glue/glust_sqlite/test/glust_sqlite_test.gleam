@@ -1,0 +1,117 @@
+import glust_sqlite.{Blob, Float, Int, Null, SqlError, Text}
+
+fn setup() -> glust_sqlite.Connection {
+  let assert Ok(db) = glust_sqlite.open(":memory:")
+  let assert Ok(Nil) =
+    glust_sqlite.execute_batch(
+      db,
+      "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, score REAL, data BLOB, extra TEXT);",
+    )
+  db
+}
+
+fn count(db: glust_sqlite.Connection) -> Int {
+  let assert Ok([[Int(n)]]) = glust_sqlite.query(db, "SELECT count(*) FROM notes", [])
+  n
+}
+
+pub fn insert_and_query_all_types_test() {
+  let db = setup()
+  let assert Ok(1) =
+    glust_sqlite.execute(
+      db,
+      "INSERT INTO notes (title, score, data, extra) VALUES (?, ?, ?, ?)",
+      [Text("Gödel 🦋"), Float(0.25), Blob(<<1, 2, 255>>), Null],
+    )
+  let assert Ok(rows) =
+    glust_sqlite.query(db, "SELECT id, title, score, data, extra FROM notes WHERE title = ?", [
+      Text("Gödel 🦋"),
+    ])
+  let assert True = rows == [[Int(1), Text("Gödel 🦋"), Float(0.25), Blob(<<1, 2, 255>>), Null]]
+}
+
+pub fn rollback_leaves_no_rows_test() {
+  let db = setup()
+  let assert Error(SqlError("stop")) =
+    glust_sqlite.transaction(db, fn(tx) {
+      let assert Ok(1) = glust_sqlite.execute(tx, "INSERT INTO notes (title) VALUES (?)", [Text("a")])
+      Error(SqlError("stop"))
+    })
+  let assert 0 = count(db)
+}
+
+pub fn commit_keeps_rows_test() {
+  let db = setup()
+  let assert Ok("done") =
+    glust_sqlite.transaction(db, fn(tx) {
+      let assert Ok(1) = glust_sqlite.execute(tx, "INSERT INTO notes (title) VALUES (?)", [Text("a")])
+      let assert Ok(1) = glust_sqlite.execute(tx, "INSERT INTO notes (title) VALUES (?)", [Text("b")])
+      Ok("done")
+    })
+  let assert 2 = count(db)
+}
+
+pub fn failed_statement_inside_transaction_rolls_back_test() {
+  let db = setup()
+  let assert Error(SqlError(_)) =
+    glust_sqlite.transaction(db, fn(tx) {
+      let assert Ok(1) = glust_sqlite.execute(tx, "INSERT INTO notes (title) VALUES (?)", [Text("a")])
+      // NOT NULL constraint fails.
+      glust_sqlite.execute(tx, "INSERT INTO notes (title) VALUES (?)", [Null])
+    })
+  let assert 0 = count(db)
+}
+
+pub fn fts5_query_test() {
+  let db = setup()
+  let assert Ok(Nil) =
+    glust_sqlite.execute_batch(db, "CREATE VIRTUAL TABLE fragments USING fts5(body);")
+  let assert Ok(_) =
+    glust_sqlite.execute(db, "INSERT INTO fragments (body) VALUES (?), (?), (?)", [
+      Text("the river at dawn"),
+      Text("a letter from Vera"),
+      Text("dawn again, by the river"),
+    ])
+  let assert Ok(rows) =
+    glust_sqlite.query(db, "SELECT body FROM fragments WHERE fragments MATCH ? ORDER BY rank", [
+      Text("river AND dawn"),
+    ])
+  let assert 2 = list_length(rows)
+}
+
+pub fn foreign_keys_are_enforced_test() {
+  let db = setup()
+  let assert Ok(Nil) =
+    glust_sqlite.execute_batch(
+      db,
+      "CREATE TABLE tags (note_id INTEGER NOT NULL REFERENCES notes(id), tag TEXT);",
+    )
+  let assert Error(SqlError(message)) =
+    glust_sqlite.execute(db, "INSERT INTO tags (note_id, tag) VALUES (?, ?)", [Int(99), Text("x")])
+  let assert True = message == "FOREIGN KEY constraint failed"
+}
+
+pub fn bad_sql_is_an_error_test() {
+  let db = setup()
+  let assert Error(SqlError(_)) = glust_sqlite.query(db, "SELEC nonsense", [])
+}
+
+pub fn closed_connection_is_an_error_test() {
+  let db = setup()
+  let assert Ok(Nil) = glust_sqlite.close(db)
+  let assert Error(SqlError(_)) = glust_sqlite.query(db, "SELECT 1", [])
+  let assert Error(SqlError(_)) = glust_sqlite.close(db)
+}
+
+pub fn file_database_uses_wal_test() {
+  let assert Ok(db) = glust_sqlite.open("/tmp/glust_sqlite_wal_test.db")
+  let assert Ok([[Text("wal")]]) = glust_sqlite.query(db, "PRAGMA journal_mode", [])
+  let assert Ok(Nil) = glust_sqlite.close(db)
+}
+
+fn list_length(items: List(a)) -> Int {
+  case items {
+    [] -> 0
+    [_, ..rest] -> 1 + list_length(rest)
+  }
+}

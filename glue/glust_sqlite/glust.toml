@@ -1,0 +1,8 @@
+[package]
+name = "glust_sqlite"
+version = "0.1.0"
+
+# Crates used by ports/ports_glust_sqlite.rs. `bundled` compiles SQLite
+# into the program, with FTS5.
+[ffi.mappings]
+rusqlite = { crate_name = "rusqlite", version = "0.37", features = ["bundled"] }

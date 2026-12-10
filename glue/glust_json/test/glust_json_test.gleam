@@ -37,9 +37,7 @@ pub fn nesting_test() {
   let assert Ok(json) = glust_json.parse("{\"a\": {\"b\": [1, {\"c\": 2.5}]}}")
   let assert Ok(a) = glust_json.field(json, "a")
   let assert Ok(b) = glust_json.field(a, "b")
-  // Glust cannot match a list inside `Ok(...)` yet (TASKS G0.21).
-  let assert Ok(items) = glust_json.as_list(b)
-  let assert [first, second] = items
+  let assert Ok([first, second]) = glust_json.as_list(b)
   let assert Ok(1) = glust_json.as_int(first)
   let assert Ok(c) = glust_json.field(second, "c")
   let assert Ok(2.5) = glust_json.as_float(c)

@@ -19,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-10, with patches 0001 to 0008: **15 of 15 pass**.
+Result on 2026-12-10, with patches 0001 to 0010: **16 of 16 pass**.
 
 | Case | Covers |
 |---|---|
@@ -33,6 +33,7 @@ Result on 2026-12-10, with patches 0001 to 0008: **15 of 15 pass**.
 | `keyword_names` | Gleam names that are Rust keywords |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
 | `modules` | Imports between modules |
+| `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree` |

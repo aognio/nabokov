@@ -1,0 +1,12 @@
+big single
+pair then one: 6
+empty
+other
+boom
+error
+solo Vera
+pair starts with Ada (two)
+none is empty
+6
+xy
+failed: stop

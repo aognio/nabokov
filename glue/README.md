@@ -6,14 +6,12 @@ A glue package is a small Gleam package that gives one generic need a Gleam
 API, backed by one Rust crate through a Glust port. Apps use glue packages and
 never call a crate themselves.
 
-Planned packages (none exists yet):
-
-| Package | Need | Crate |
-|---|---|---|
-| `glust_json` | Encode and decode JSON | serde_json |
-| `glust_sqlite` | SQLite with transactions and full-text search | rusqlite (bundled) |
-| `glust_fs` | Files, stdin, arguments, environment, exit codes | Rust std |
-| `glust_http` (later) | HTTP server for the web interface | to be chosen |
+| Package | Need | Crate | State |
+|---|---|---|---|
+| `glust_json` | Encode and decode JSON | serde_json | done, 8 tests |
+| `glust_sqlite` | SQLite with transactions and full-text search | rusqlite (bundled) | done, 9 tests |
+| `glust_fs` | Files, stdin, arguments, environment, exit codes | Rust std | planned |
+| `glust_http` (later) | HTTP server for the web interface | to be chosen | planned |
 
 Each package has its own `gleam.toml`, `glust.toml`, `src/`, `ports/`,
 `test/` and README. Apps depend on them by path:
@@ -51,4 +49,7 @@ Rules:
 - The Gleam API speaks in plain Gleam types (`Result`, custom types). Rust
   types never leak into it.
 - No Nabokov words in a glue package: it must be usable by any app.
+- A Gleam type cannot hold a Rust value (a connection, a file handle). Keep
+  such values in a table inside the port and give Gleam an opaque type that
+  holds the id, as `glust_sqlite` does with `Connection`.
 - Run all glue tests with `bash tools/glue-test.sh`.

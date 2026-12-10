@@ -14,6 +14,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0006 | Path dependencies from `gleam.toml` (src, ports, crate mappings); clearer import errors; type errors no longer hidden by the untyped fallback |
 | 0007 | Imported constructors used by bare name (`import shapes.{Dot}`) |
 | 0008 | `==` on custom types: generated types derive `PartialEq` |
+| 0009 | Lists nested inside other patterns (`Ok([a])`, `[[a]]`); guarded `case` gets a final arm Rust accepts |
+| 0010 | `Error(e)` whose `Ok` type nothing fixes: the unfixed side becomes `()` |
 
 Apply them with:
 
