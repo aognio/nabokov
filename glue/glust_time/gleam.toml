@@ -1,0 +1,4 @@
+name = "glust_time"
+version = "0.1.0"
+description = "UTC time for Glust programs: now, and RFC 3339 text"
+target = "erlang"

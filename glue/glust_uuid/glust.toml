@@ -1,0 +1,6 @@
+[package]
+name = "glust_uuid"
+version = "0.1.0"
+
+[ffi.mappings]
+uuid = { crate_name = "uuid", version = "1", features = ["v7"] }

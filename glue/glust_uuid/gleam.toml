@@ -1,0 +1,4 @@
+name = "glust_uuid"
+version = "0.1.0"
+description = "UUIDs for Glust programs (version 7 and parsing), over the uuid crate"
+target = "erlang"

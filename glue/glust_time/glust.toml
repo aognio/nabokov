@@ -1,0 +1,6 @@
+[package]
+name = "glust_time"
+version = "0.1.0"
+
+# ports/ports_glust_time.rs uses only the Rust standard library.
+[ffi.mappings]

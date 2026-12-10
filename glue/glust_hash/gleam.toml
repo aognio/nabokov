@@ -1,0 +1,4 @@
+name = "glust_hash"
+version = "0.1.0"
+description = "SHA-256 hashes for Glust programs, over the sha2 crate"
+target = "erlang"
