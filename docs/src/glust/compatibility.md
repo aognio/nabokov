@@ -1,5 +1,12 @@
 # Glust compatibility suite
 
+Unit tests for a Gleam package run with `glust test --path <package>`: every
+public, zero-argument `*_test` function under `test/` runs, failures (a failed
+`let assert`, `panic`, `todo`) are reported one per line, and the command
+exits 1 if any test fails. This needs patch 0004.
+
+## The suite
+
 `tools/glust-compat/` holds one small Gleam program per language feature,
 with the output it must print. `run.sh` transpiles, compiles and runs each
 one and prints a table.
@@ -12,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-10, with patches 0001 to 0003: **12 of 12 pass**.
+Result on 2026-12-10, with patches 0001 to 0004: **12 of 12 pass**.
 
 | Case | Covers |
 |---|---|

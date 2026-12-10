@@ -1,0 +1,518 @@
+From dc493c7b4992aa3cce5f72e76de95f6f03b89ea9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 22:08:26 +0000
+Subject: [PATCH] Add glust test; fix tail let/let assert values and panic
+ messages
+
+glust test --path P builds the package, generates a runner that calls every
+public zero-argument *_test function in test/, catches panics (failed let
+assert, panic, todo), prints one line per test and a summary, and exits 1
+when any test fails. Modules under test/ are named relative to test/, as in
+Gleam. A test whose return type is a bare type variable is run as ().
+
+Codegen fixes found while writing the first tests:
+- let and let assert as the last statement now evaluate to their value.
+- let assert with a list pattern that binds nothing matches via as_slice.
+- panic as <expr> renders panic!("{}", expr) (non-literal messages failed).
+
+Regression tests: glust-cli integration test glust_test.rs and codegen
+fixture typed_asserts.gleam.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                                    |   2 +
+ crates/glust-cli/Cargo.toml                   |   5 +-
+ crates/glust-cli/src/main.rs                  | 145 +++++++++++++++++-
+ .../tests/fixtures/testing/gleam.toml         |   3 +
+ .../tests/fixtures/testing/src/calc.gleam     |   3 +
+ .../fixtures/testing/test/calc_test.gleam     |  27 ++++
+ crates/glust-cli/tests/glust_test.rs          |  43 ++++++
+ crates/glust-codegen/src/typed.rs             |  49 +++++-
+ .../tests/fixtures/typed_asserts.gleam        |  22 +++
+ crates/glust-parser/src/lib.rs                |   6 +-
+ 10 files changed, 296 insertions(+), 9 deletions(-)
+ create mode 100644 crates/glust-cli/tests/fixtures/testing/gleam.toml
+ create mode 100644 crates/glust-cli/tests/fixtures/testing/src/calc.gleam
+ create mode 100644 crates/glust-cli/tests/fixtures/testing/test/calc_test.gleam
+ create mode 100644 crates/glust-cli/tests/glust_test.rs
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_asserts.gleam
+
+diff --git a/Cargo.lock b/Cargo.lock
+index db55f06..b55b65c 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1835,10 +1835,12 @@ dependencies = [
+  "anyhow",
+  "camino",
+  "clap",
++ "gleam-core",
+  "glust-codegen",
+  "glust-llm",
+  "glust-parser",
+  "serde",
++ "tempfile",
+  "toml 0.8.23",
+  "tracing",
+  "tracing-subscriber",
+diff --git a/crates/glust-cli/Cargo.toml b/crates/glust-cli/Cargo.toml
+index 45a69f8..0d93dc7 100644
+--- a/crates/glust-cli/Cargo.toml
++++ b/crates/glust-cli/Cargo.toml
+@@ -15,7 +15,10 @@ clap.workspace = true
+ glust-codegen = { path = "../glust-codegen" }
+ glust-llm = { path = "../glust-llm" }
+ glust-parser = { path = "../glust-parser" }
++gleam-core.workspace = true
+ serde = { version = "1.0", features = ["derive"] }
+ toml.workspace = true
+ tracing.workspace = true
+-tracing-subscriber.workspace = true
+\ No newline at end of file
++tracing-subscriber.workspace = true
++[dev-dependencies]
++tempfile = "3"
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 2bba7b5..67e3193 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -34,6 +34,13 @@ enum Commands {
+         #[arg(long)]
+         release: bool,
+     },
++    /// Build the package with its tests and run every public, zero-argument
++    /// `*_test` function under `test/`; exits non-zero if any test fails
++    Test {
++        /// Path to the project directory (default: current directory)
++        #[arg(long)]
++        path: Option<PathBuf>,
++    },
+     /// FFI helpers
+     Ffi {
+         #[command(subcommand)]
+@@ -75,7 +82,11 @@ fn main() -> Result<()> {
+         }
+         Commands::Build { path, release } => {
+             let root = path.unwrap_or_else(|| PathBuf::from("."));
+-            build_package(&root, release)
++            build_package(&root, Mode::Build { release })
++        }
++        Commands::Test { path } => {
++            let root = path.unwrap_or_else(|| PathBuf::from("."));
++            build_package(&root, Mode::Test)
+         }
+         Commands::Ffi { command } => match command {
+             FfiCommands::Resolve { path, dry_run } => {
+@@ -86,8 +97,19 @@ fn main() -> Result<()> {
+     }
+ }
+ 
++/// What `build_package` does once the Cargo project is generated.
++#[derive(Clone, Copy)]
++enum Mode {
++    /// Check (debug) or build (release) the package.
++    Build { release: bool },
++    /// Generate a test-runner entrypoint, build it and run it; the process
++    /// exits with the runner's status.
++    Test,
++}
++
+ /// Transpile every `.gleam` file under `root` into a Cargo project and build it.
+-fn build_package(root: &Path, release: bool) -> Result<()> {
++fn build_package(root: &Path, mode: Mode) -> Result<()> {
++    let release = matches!(mode, Mode::Build { release: true });
+     let root = Utf8PathBuf::from_path_buf(root.to_path_buf())
+         .map_err(|_| anyhow::anyhow!("project path is not valid UTF-8"))?;
+     if !root.is_dir() {
+@@ -237,6 +259,25 @@ fn build_package(root: &Path, release: bool) -> Result<()> {
+     }
+     fs::write(src_dir.join("lib.rs"), lib).context("write lib.rs")?;
+ 
++    if let Mode::Test = mode {
++        let Some(typed) = &typed else {
++            bail!("`glust test` needs type analysis, which failed for this package");
++        };
++        let tests = collect_tests(typed, &sources, &root);
++        if tests.is_empty() {
++            bail!("no tests found: add `pub fn name_test()` functions to `.gleam` files under {root}/test");
++        }
++        info!("found {} test(s)", tests.len());
++        fs::write(src_dir.join("main.rs"), test_runner(&name, &tests))
++            .context("write test runner")?;
++        let status = std::process::Command::new("cargo")
++            .args(["run", "--quiet"])
++            .current_dir(build_dir.as_std_path())
++            .status()
++            .context("failed to run cargo")?;
++        std::process::exit(status.code().unwrap_or(101));
++    }
++
+     // If the package defines a `main` function, emit a thin binary crate root
+     // so the result is a runnable executable (`cargo run`).
+     let main_module = transpiled
+@@ -504,6 +545,105 @@ fn glust_stdlib_sources() -> Result<Vec<(String, String)>> {
+     Ok(out)
+ }
+ 
++/// `(rust module, gleam module, function, generic return)` for every public,
++/// zero-argument function whose name ends in `_test`, in modules under
++/// `root/test/`. A test whose return type is a bare type variable (e.g. it
++/// only panics) is called with that type fixed to `()`.
++fn collect_tests(
++    typed: &[(String, TypedModule)],
++    sources: &[Utf8PathBuf],
++    root: &Utf8PathBuf,
++) -> Vec<(String, String, String, bool)> {
++    let test_dir = root.join("test");
++    let test_modules: Vec<String> = sources
++        .iter()
++        .filter(|path| path.starts_with(&test_dir))
++        .map(|path| glust_parser::gleam_module_name(path, root))
++        .collect();
++    let mut tests = Vec::new();
++    for (module, typed_module) in typed {
++        if !test_modules.contains(module) {
++            continue;
++        }
++        for function in &typed_module.definitions.functions {
++            let Some((_, name)) = &function.name else {
++                continue;
++            };
++            let public = matches!(function.publicity, gleam_core::ast::Publicity::Public);
++            if public && function.arguments.is_empty() && name.ends_with("_test") {
++                tests.push((
++                    rust_module_name(module),
++                    module.clone(),
++                    name.to_string(),
++                    is_type_variable(&function.return_type),
++                ));
++            }
++        }
++    }
++    tests.sort();
++    tests
++}
++
++/// Whether a type is an unresolved type variable (`fn() -> a`).
++fn is_type_variable(type_: &gleam_core::type_::Type) -> bool {
++    use gleam_core::type_::{Type, TypeVar};
++    match type_ {
++        Type::Var { type_ } => match &*type_.borrow() {
++            TypeVar::Link { type_ } => is_type_variable(type_),
++            TypeVar::Generic { .. } | TypeVar::Unbound { .. } => true,
++        },
++        _ => false,
++    }
++}
++
++/// A `main.rs` that runs each test, catching panics (failed `let assert`,
++/// `panic`, `todo`), prints one line per test and a summary, and exits 1 when
++/// any test failed.
++fn test_runner(crate_name: &str, tests: &[(String, String, String, bool)]) -> String {
++    let mut table = String::new();
++    for (rust_module, gleam_module, function, generic) in tests {
++        let binding = if *generic { "let _: ()" } else { "let _" };
++        table.push_str(&format!(
++            "        (\"{gleam_module}.{function}\", || {{ {binding} = {crate_name}::{rust_module}::{function}(); }}),\n"
++        ));
++    }
++    format!(
++        r#"fn main() {{
++    // Same large stack as `glust build`: Gleam loops by recursion.
++    let runner = std::thread::Builder::new()
++        .stack_size(1 << 30)
++        .spawn(run)
++        .expect("spawn test thread");
++    std::process::exit(runner.join().unwrap_or(101));
++}}
++
++fn run() -> i32 {{
++    let tests: Vec<(&str, fn())> = vec![
++{table}    ];
++    // Report failures ourselves, one line each.
++    std::panic::set_hook(Box::new(|_| {{}}));
++    let mut failed = 0;
++    for (name, test) in &tests {{
++        match std::panic::catch_unwind(*test) {{
++            Ok(()) => println!("ok   {{name}}"),
++            Err(payload) => {{
++                failed += 1;
++                let message = payload
++                    .downcast_ref::<String>()
++                    .cloned()
++                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
++                    .unwrap_or_default();
++                println!("FAIL {{name}}: {{message}}");
++            }}
++        }}
++    }}
++    println!("{{}} passed, {{}} failed", tests.len() - failed, failed);
++    if failed > 0 {{ 1 }} else {{ 0 }}
++}}
++"#
++    )
++}
++
+ /// Recursively collect `.gleam` files under `root`, skipping hidden/build dirs.
+ fn find_gleam_files(root: &Utf8PathBuf) -> Result<Vec<Utf8PathBuf>> {
+     let mut sources = Vec::new();
+@@ -544,6 +684,7 @@ fn module_name(path: &Utf8PathBuf, root: &Utf8PathBuf) -> String {
+     // A project's source lives under `src/`; the module name is relative to it.
+     let relative = relative
+         .strip_prefix("src/")
++        .or_else(|| relative.strip_prefix("test/"))
+         .unwrap_or(relative)
+         .strip_suffix(".gleam")
+         .unwrap_or(relative);
+diff --git a/crates/glust-cli/tests/fixtures/testing/gleam.toml b/crates/glust-cli/tests/fixtures/testing/gleam.toml
+new file mode 100644
+index 0000000..e127e0e
+--- /dev/null
++++ b/crates/glust-cli/tests/fixtures/testing/gleam.toml
+@@ -0,0 +1,3 @@
++name = "testing"
++version = "0.1.0"
++target = "erlang"
+diff --git a/crates/glust-cli/tests/fixtures/testing/src/calc.gleam b/crates/glust-cli/tests/fixtures/testing/src/calc.gleam
+new file mode 100644
+index 0000000..258dd3e
+--- /dev/null
++++ b/crates/glust-cli/tests/fixtures/testing/src/calc.gleam
+@@ -0,0 +1,3 @@
++pub fn add(a: Int, b: Int) -> Int {
++  a + b
++}
+diff --git a/crates/glust-cli/tests/fixtures/testing/test/calc_test.gleam b/crates/glust-cli/tests/fixtures/testing/test/calc_test.gleam
+new file mode 100644
+index 0000000..cffbf1e
+--- /dev/null
++++ b/crates/glust-cli/tests/fixtures/testing/test/calc_test.gleam
+@@ -0,0 +1,27 @@
++import calc
++
++pub fn add_test() {
++  let assert 5 = calc.add(2, 3)
++}
++
++pub fn add_zero_test() {
++  let assert 7 = calc.add(7, 0)
++}
++
++pub fn wrong_sum_test() {
++  let assert 6 = calc.add(2, 3)
++}
++
++pub fn panics_with_message_test() {
++  panic as "boom"
++}
++
++// Not a test: takes an argument.
++pub fn helper_test(x: Int) -> Int {
++  x
++}
++
++// Not a test: private.
++fn private_test() {
++  panic
++}
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+new file mode 100644
+index 0000000..76c5a3c
+--- /dev/null
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -0,0 +1,43 @@
++//! `glust test`: runs every public, zero-argument `*_test` function under
++//! `test/`, reports each one, and exits non-zero when any fails.
++
++use std::process::Command;
++
++#[test]
++fn runs_tests_reports_failures_and_exit_code() {
++    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/testing");
++    let work = tempfile::TempDir::new().expect("temp dir");
++    let project = work.path().join("testing");
++    copy_dir(std::path::Path::new(fixture), &project);
++
++    let output = Command::new(env!("CARGO_BIN_EXE_glust"))
++        .args(["test", "--path"])
++        .arg(&project)
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .output()
++        .expect("run glust test");
++    let stdout = String::from_utf8_lossy(&output.stdout);
++    let stderr = String::from_utf8_lossy(&output.stderr);
++
++    assert_eq!(output.status.code(), Some(1), "stdout:\n{stdout}\nstderr:\n{stderr}");
++    assert!(stdout.contains("ok   calc_test.add_test"), "{stdout}");
++    assert!(stdout.contains("ok   calc_test.add_zero_test"), "{stdout}");
++    assert!(stdout.contains("FAIL calc_test.wrong_sum_test"), "{stdout}");
++    assert!(stdout.contains("FAIL calc_test.panics_with_message_test: boom"), "{stdout}");
++    assert!(!stdout.contains("helper_test"), "{stdout}");
++    assert!(!stdout.contains("private_test"), "{stdout}");
++    assert!(stdout.contains("2 passed, 2 failed"), "{stdout}");
++}
++
++fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
++    std::fs::create_dir_all(to).unwrap();
++    for entry in std::fs::read_dir(from).unwrap() {
++        let entry = entry.unwrap();
++        let target = to.join(entry.file_name());
++        if entry.path().is_dir() {
++            copy_dir(&entry.path(), &target);
++        } else {
++            std::fs::copy(entry.path(), target).unwrap();
++        }
++    }
++}
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 4863a8a..58afea4 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -452,8 +452,16 @@ fn emit_statements(
+                 let mut renderer = PatternRender::new(ctx);
+                 let pattern = renderer.render(&assignment.pattern)?;
+                 let value = expr_to_rust(&assignment.value, generics, ctx)?;
+-                let sep = if i == last { "" } else { ";" };
+-                out.push_line(format!("let {pattern} = {value}{sep}"));
++                if i == last {
++                    // A `let` that ends a block evaluates to its value.
++                    out.push_line("{");
++                    out.push_line(format!("let __value = {value};"));
++                    out.push_line(format!("let {pattern} = __value.clone();"));
++                    out.push_line("__value");
++                    out.push_line("}");
++                } else {
++                    out.push_line(format!("let {pattern} = {value};"));
++                }
+             }
+             Statement::Use(use_) => {
+                 // In the typed AST `use` is already desugared into a call whose
+@@ -514,7 +522,7 @@ fn emit_assert(
+     // borrowed subject; its bindings are then references.
+     let mut borrowed = Vec::new();
+     collect_list_bindings(&assignment.pattern, &mut borrowed);
+-    let borrow_subject = !borrowed.is_empty();
++    let borrow_subject = !borrowed.is_empty() || is_list_pattern(&assignment.pattern);
+     for name in &borrowed {
+         ctx.borrowed_bindings.borrow_mut().insert(name.clone());
+     }
+@@ -526,9 +534,24 @@ fn emit_assert(
+         None => String::new(),
+     };
+ 
++    // As the last statement, `let assert` evaluates to the asserted value
++    // (Gleam's `let` returns its value). Keep the value, check a clone.
++    let tail = rest.is_empty();
++    let (value, subject) = if tail {
++        out.push_line("{");
++        out.push_line(format!("let __asserted = {value};"));
++        ("__asserted.clone()".to_string(), "__asserted".to_string())
++    } else {
++        (value, String::new())
++    };
++
+     // Irrefutable patterns are plain `let` bindings.
+     if pattern_is_irrefutable(&assignment.pattern) {
+         out.push_line(format!("let {pattern} = {value};"));
++        if tail {
++            out.push_line(subject);
++            out.push_line("}");
++        }
+         for name in &borrowed {
+             ctx.borrowed_bindings.borrow_mut().remove(name);
+         }
+@@ -558,6 +581,10 @@ fn emit_assert(
+         out.push_line(format!("_ => panic!(\"{panic_message}\"),"));
+     }
+     out.push_line("}");
++    if tail {
++        out.push_line(subject);
++        out.push_line("}");
++    }
+ 
+     for name in &borrowed {
+         ctx.borrowed_bindings.borrow_mut().remove(name);
+@@ -798,7 +825,11 @@ fn expr_to_rust(
+             None => Ok("todo!()".to_string()),
+         },
+         TypedExpr::Panic { message, .. } => match message {
+-            Some(message) => Ok(format!("panic!({})", expr_to_rust(message, generics, ctx)?)),
++            // `panic!` takes a format string; a Gleam message is a value.
++            Some(message) => Ok(format!(
++                "panic!(\"{{}}\", {})",
++                expr_to_rust(message, generics, ctx)?
++            )),
+             None => Ok("panic!()".to_string()),
+         },
+         TypedExpr::Echo {
+@@ -1524,6 +1555,16 @@ fn collect_list_subject_bindings(pattern: &Pattern<Arc<Type>>, out: &mut Vec<Str
+ /// Collect every variable bound anywhere inside a `Pattern::List` subtree.
+ /// Such variables are matched against a borrowed subject (`match &vec`), so
+ /// they are Rust references at runtime.
++/// Whether a pattern is a list pattern (possibly behind `as`), which matches a
++/// `Vec` only through `as_slice()`.
++fn is_list_pattern(pattern: &Pattern<Arc<Type>>) -> bool {
++    match pattern {
++        Pattern::List { .. } => true,
++        Pattern::Assign { pattern, .. } => is_list_pattern(pattern),
++        _ => false,
++    }
++}
++
+ fn collect_list_bindings(pattern: &Pattern<Arc<Type>>, out: &mut Vec<String>) {
+     match pattern {
+         Pattern::List { elements, tail, .. } => {
+diff --git a/crates/glust-codegen/tests/fixtures/typed_asserts.gleam b/crates/glust-codegen/tests/fixtures/typed_asserts.gleam
+new file mode 100644
+index 0000000..654cd1f
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_asserts.gleam
+@@ -0,0 +1,22 @@
++// `let assert` as the last statement evaluates to the asserted value, and
++// `panic as` takes any String expression.
++
++pub fn last_assert(n: Int) -> Int {
++  let assert 5 = n
++}
++
++pub fn last_assert_list(xs: List(Int)) -> List(Int) {
++  let assert [_, ..] = xs
++}
++
++pub fn last_let(n: Int) -> Int {
++  let m = n + 1
++}
++
++pub fn fail(reason: String) -> Int {
++  panic as reason
++}
++
++pub fn fail_literal() -> Int {
++  panic as "stop"
++}
+diff --git a/crates/glust-parser/src/lib.rs b/crates/glust-parser/src/lib.rs
+index dc3c001..2d34499 100644
+--- a/crates/glust-parser/src/lib.rs
++++ b/crates/glust-parser/src/lib.rs
+@@ -39,8 +39,9 @@ pub fn parse_file(path: &Utf8PathBuf) -> Result<Parsed> {
+ 
+ /// The Gleam module name for a file, e.g. `src/my/mod.gleam` → `my/mod`.
+ ///
+-/// This is the path relative to the package root's `src/` directory, which is
+-/// also how imports refer to modules (`import my/mod`).
++/// This is the path relative to the package root's `src/` (or, for tests,
++/// `test/`) directory, which is also how imports refer to modules
++/// (`import my/mod`).
+ pub fn gleam_module_name(path: &Utf8PathBuf, root: &Utf8PathBuf) -> String {
+     let relative = path
+         .strip_prefix(root)
+@@ -48,6 +49,7 @@ pub fn gleam_module_name(path: &Utf8PathBuf, root: &Utf8PathBuf) -> String {
+         .as_str();
+     relative
+         .strip_prefix("src/")
++        .or_else(|| relative.strip_prefix("test/"))
+         .unwrap_or(relative)
+         .strip_suffix(".gleam")
+         .unwrap_or(relative)
+-- 
+2.43.0
+

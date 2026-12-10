@@ -9,6 +9,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0001 | Type errors were hidden; generic `Clone` bounds; string escapes; list patterns; labelled variants; tuple structs; `option.Some`; Rust keywords as names; deep recursion stack; stdlib signatures |
 | 0002 | Adds `result.try` |
 | 0003 | Closures clone what they capture and are `move`, so a closure can return a closure; functions can return closures (`impl Fn`) |
+| 0004 | New `glust test` command; `let` and `let assert` at the end of a block return their value; `panic as` with any message |
 
 Apply them with:
 
