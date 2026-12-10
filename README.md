@@ -1,5 +1,7 @@
 # Nabokov monorepo
 
+How we build software here: [`ENGINEERING.md`](ENGINEERING.md). Notes for agents: [`AGENTS.md`](AGENTS.md).
+
 Nabokov is a local-first tool for writing a novel with AI help. It is written
 in Gleam and compiled to a native program with Glust (Gleam to Rust).
 

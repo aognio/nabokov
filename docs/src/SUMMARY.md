@@ -1,6 +1,7 @@
 # Summary
 
 [Introduction](introduction.md)
+[Engineering doctrine](engineering.md)
 
 # Architecture
 
