@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Runs every Glust compatibility case: transpile, compile, run, compare output.
 # Usage: run.sh [case...]   Needs `glust` and `cargo` on PATH.
+# All cases share one Cargo target folder, outside the repo, so dependencies
+# are built once and binaries can run even where the repo's disk forbids
+# running programs. Set GLUST_COMPAT_TARGET to choose the folder.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
+export CARGO_TARGET_DIR="${GLUST_COMPAT_TARGET:-${TMPDIR:-/tmp}/glust-compat-target}"
 cd "$here/cases"
 cases=("$@"); [ ${#cases[@]} -eq 0 ] && cases=(*)
 printf "%-22s %-10s %-10s %-6s %s\n" CASE TRANSPILE COMPILE RUN OUTPUT
@@ -14,7 +18,7 @@ for c in "${cases[@]}"; do
     t=ok; k=fail
     if (cd "$dir/.glust" && cargo build -q >>"$log" 2>&1); then
       k=ok; r=fail
-      bin="$dir/.glust/target/debug/$c"
+      bin="$CARGO_TARGET_DIR/debug/$c"
       if out=$(cd "$dir" && timeout 20 "$bin" 2>>"$log"); then r=ok; fi
       if [ "$out" == "$(cat "$dir/expected.txt")" ]; then o=match; else o=diff; fi
     fi
