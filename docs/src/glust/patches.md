@@ -16,6 +16,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0008 | `==` on custom types: generated types derive `PartialEq` |
 | 0009 | Lists nested inside other patterns (`Ok([a])`, `[[a]]`); guarded `case` gets a final arm Rust accepts |
 | 0010 | `Error(e)` whose `Ok` type nothing fixes: the unfixed side becomes `()` |
+| 0011 | `io.print_error` and `io.println_error` |
+| 0012 | Bit array patterns (`<<1, x, rest:bytes>>`) match as byte slices |
 
 Apply them with:
 

@@ -12,3 +12,4 @@ target/
 .log
 docs/book/
 .test.log
+.build.log

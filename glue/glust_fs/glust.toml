@@ -1,0 +1,6 @@
+[package]
+name = "glust_fs"
+version = "0.1.0"
+
+# ports/ports_glust_fs.rs uses only the Rust standard library.
+[ffi.mappings]

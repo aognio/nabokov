@@ -1,0 +1,4 @@
+name = "glust_fs"
+version = "0.1.0"
+description = "Files, folders, standard input, arguments, environment and exit codes for Glust programs"
+target = "erlang"

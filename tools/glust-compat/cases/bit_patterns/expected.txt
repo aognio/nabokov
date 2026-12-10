@@ -1,0 +1,7 @@
+glue v3
+jpeg
+empty
+high 200
+unknown
+256
+20

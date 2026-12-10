@@ -1,0 +1,49 @@
+From 27e1d0703770dbdbc829ec70cb364c6ba9613fcb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 22:48:25 +0000
+Subject: [PATCH 1/2] Add io.print_error and io.println_error
+
+Gleam's gleam/io has both; programs that report errors to standard error
+did not compile without them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam/io.gleam | 8 ++++++++
+ crates/glust-stdlib/src/gleam_io.rs    | 8 ++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/crates/glust-stdlib/src/gleam/io.gleam b/crates/glust-stdlib/src/gleam/io.gleam
+index 1e2e359..2f4dd44 100644
+--- a/crates/glust-stdlib/src/gleam/io.gleam
++++ b/crates/glust-stdlib/src/gleam/io.gleam
+@@ -9,3 +9,11 @@ pub fn print(s: String) -> Nil {
+ pub fn debug(term: a) -> a {
+   todo
+ }
++
++pub fn print_error(s: String) -> Nil {
++  todo
++}
++
++pub fn println_error(s: String) -> Nil {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_io.rs b/crates/glust-stdlib/src/gleam_io.rs
+index 36e08e5..76de988 100644
+--- a/crates/glust-stdlib/src/gleam_io.rs
++++ b/crates/glust-stdlib/src/gleam_io.rs
+@@ -12,3 +12,11 @@ pub fn debug<T: std::fmt::Debug>(term: T) -> T {
+     eprintln!("{term:?}");
+     term
+ }
++
++pub fn print_error(s: String) {
++    eprint!("{s}");
++}
++
++pub fn println_error(s: String) {
++    eprintln!("{s}");
++}
+-- 
+2.43.0
+

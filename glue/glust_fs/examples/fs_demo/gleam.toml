@@ -1,0 +1,6 @@
+name = "fs_demo"
+version = "0.1.0"
+target = "erlang"
+
+[dependencies]
+glust_fs = { path = "../.." }

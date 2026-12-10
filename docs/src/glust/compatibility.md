@@ -19,10 +19,11 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-10, with patches 0001 to 0010: **16 of 16 pass**.
+Result on 2026-12-10, with patches 0001 to 0012: **17 of 17 pass**.
 
 | Case | Covers |
 |---|---|
+| `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
 | `custom_types` | Custom types, labelled and unlabelled fields |
 | `deep_recursion` | One million nested calls |
 | `dicts` | `gleam/dict` |

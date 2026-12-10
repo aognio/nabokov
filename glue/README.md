@@ -10,7 +10,7 @@ never call a crate themselves.
 |---|---|---|---|
 | `glust_json` | Encode and decode JSON | serde_json | done, 8 tests |
 | `glust_sqlite` | SQLite with transactions and full-text search | rusqlite (bundled) | done, 9 tests |
-| `glust_fs` | Files, stdin, arguments, environment, exit codes | Rust std | planned |
+| `glust_fs` | Files, stdin, arguments, environment, exit codes | Rust std | done, 9 tests + 6 checks |
 | `glust_http` (later) | HTTP server for the web interface | to be chosen | planned |
 
 Each package has its own `gleam.toml`, `glust.toml`, `src/`, `ports/`,
@@ -52,4 +52,6 @@ Rules:
 - A Gleam type cannot hold a Rust value (a connection, a file handle). Keep
   such values in a table inside the port and give Gleam an opaque type that
   holds the id, as `glust_sqlite` does with `Connection`.
-- Run all glue tests with `bash tools/glue-test.sh`.
+- Run all glue tests with `bash tools/glue-test.sh`. A package may add
+  `examples/check.sh` for what a test inside the program cannot see
+  (standard input, exit codes); the script runs it after the tests.
