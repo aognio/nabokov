@@ -1,0 +1,14 @@
+a, b, c
+lt
+1,1,2,3
+apple fig pear
+any yes
+all no
+1,10,2,20
+1,3
+eq
+7
+10
+42
+22,5,5
+abc

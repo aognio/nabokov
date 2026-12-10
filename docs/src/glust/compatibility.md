@@ -19,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-10, with patches 0001 to 0004: **12 of 12 pass**.
+Result on 2026-12-10, with patches 0001 to 0005: **13 of 13 pass**.
 
 | Case | Covers |
 |---|---|
@@ -33,5 +33,6 @@ Result on 2026-12-10, with patches 0001 to 0004: **12 of 12 pass**.
 | `modules` | Imports between modules |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `qualified_constructor` | `option.Some` written with its module |
+| `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree` |
 | `strings` | Escapes and string functions |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |

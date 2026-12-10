@@ -1,0 +1,860 @@
+From 5ec7549d3b7e9aff136331e7589370559e11eba0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 22:19:20 +0000
+Subject: [PATCH] Fill stdlib gaps; check Gleam and Rust stdlib stay in step
+
+- Add string.join/compare, list.sort/any/all/flat_map/filter_map, and expose
+  int.parse/compare/absolute_value/clamp/to_float.
+- io.debug takes one argument, as in Gleam.
+- dict: implement update and combine; rename map to map_values; drop push
+  and fetch, which are not Gleam functions.
+- string_tree and bytes_tree: free functions with Gleam's signatures.
+- New test: every todo-bodied Gleam declaration has a Rust function, and
+  every Rust function is declared (or listed as Rust-only with a reason).
+- Codegen: bit array literals become bytes (u8, utf8, bits segments);
+  variables placed in lists and tuples are cloned.
+- CLI: --path . names the crate after the real folder.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs                  |   6 +-
+ crates/glust-codegen/src/typed.rs             |  97 ++++++++++++++---
+ .../tests/fixtures_stdlib/src/more.gleam      |  82 ++++++++++++++
+ .../glust-stdlib/src/gleam/bytes_tree.gleam   |  14 ++-
+ crates/glust-stdlib/src/gleam/dict.gleam      |  16 ++-
+ crates/glust-stdlib/src/gleam/int.gleam       |  22 ++++
+ crates/glust-stdlib/src/gleam/io.gleam        |   2 +-
+ crates/glust-stdlib/src/gleam/list.gleam      |  22 ++++
+ crates/glust-stdlib/src/gleam/string.gleam    |  10 +-
+ .../glust-stdlib/src/gleam/string_tree.gleam  |  22 +++-
+ crates/glust-stdlib/src/gleam_bytes_tree.rs   |  34 ++++++
+ crates/glust-stdlib/src/gleam_dict.rs         |  36 +++++++
+ crates/glust-stdlib/src/gleam_int.rs          |   2 +-
+ crates/glust-stdlib/src/gleam_io.rs           |   4 +-
+ crates/glust-stdlib/src/gleam_list.rs         |  26 +++++
+ crates/glust-stdlib/src/gleam_string.rs       |  12 +++
+ crates/glust-stdlib/src/gleam_string_tree.rs  |  50 +++++++++
+ crates/glust-stdlib/tests/interfaces.rs       | 100 ++++++++++++++++++
+ 18 files changed, 518 insertions(+), 39 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/more.gleam
+ create mode 100644 crates/glust-stdlib/tests/interfaces.rs
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 67e3193..094f072 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -131,9 +131,11 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+     fs::create_dir_all(&src_dir).context("create build src directory")?;
+ 
+     // Cargo.toml
++    // `--path .` has no file name; use the folder's real name.
+     let name = root
+-        .file_name()
+-        .map(|n| n.to_string())
++        .canonicalize_utf8()
++        .ok()
++        .and_then(|path| path.file_name().map(|n| n.to_string()))
+         .unwrap_or_else(|| "glust_package".to_string())
+         .replace(['-', ' '], "_");
+ 
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 58afea4..d825864 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -743,12 +743,12 @@ fn expr_to_rust(
+         TypedExpr::List { elements, tail, .. } => {
+             let items = elements
+                 .iter()
+-                .map(|e| expr_to_rust(e, generics, ctx))
++                .map(|e| owned_expr(e, generics, ctx))
+                 .collect::<Result<Vec<_>>>()?;
+             match tail {
+                 // `[1, 2, ..rest]` cons the tail onto the built list.
+                 Some(tail) => {
+-                    let rest = expr_to_rust(tail, generics, ctx)?;
++                    let rest = owned_expr(tail, generics, ctx)?;
+                     let mut out = Emitter::new();
+                     out.push_line("{");
+                     {
+@@ -807,7 +807,7 @@ fn expr_to_rust(
+         TypedExpr::Tuple { elements, .. } => {
+             let items = elements
+                 .iter()
+-                .map(|e| expr_to_rust(e, generics, ctx))
++                .map(|e| owned_expr(e, generics, ctx))
+                 .collect::<Result<Vec<_>>>()?;
+             Ok(format!("({})", items.join(", ")))
+         }
+@@ -889,11 +889,14 @@ fn expr_to_rust(
+             Ok(format!("-({})", expr_to_rust(value, generics, ctx)?))
+         }
+         TypedExpr::BitArray { segments, .. } => {
+-            let items = segments
++            let parts = segments
+                 .iter()
+-                .map(|seg| expr_to_rust(&seg.value, generics, ctx))
++                .map(|seg| {
++                    let kind = bit_segment_kind(&seg.options)?;
++                    Ok((expr_to_rust(&seg.value, generics, ctx)?, kind))
++                })
+                 .collect::<Result<Vec<_>>>()?;
+-            Ok(format!("vec![{}]", items.join(", ")))
++            Ok(render_bit_array(&parts))
+         }
+         TypedExpr::Invalid { .. } => {
+             bail!("invalid expression should never reach code generation")
+@@ -975,8 +978,19 @@ fn render_arg(
+     generics: &mut HashMap<u64, String>,
+     ctx: &Context,
+ ) -> Result<String> {
+-    let code = expr_to_rust(&arg.value, generics, ctx)?;
+-    if arg_needs_clone(&arg.value, ctx) {
++    owned_expr(&arg.value, generics, ctx)
++}
++
++/// An expression whose value is moved into something new (a call argument,
++/// a list or tuple element). A non-Copy variable is cloned, because Gleam
++/// values are immutable and the variable may be used again, as in `[t, t]`.
++fn owned_expr(
++    expr: &TypedExpr,
++    generics: &mut HashMap<u64, String>,
++    ctx: &Context,
++) -> Result<String> {
++    let code = expr_to_rust(expr, generics, ctx)?;
++    if arg_needs_clone(expr, ctx) {
+         Ok(format!("{code}.clone()"))
+     } else {
+         Ok(code)
+@@ -1731,11 +1745,14 @@ fn constant_to_rust(constant: &Constant<Arc<Type>>, ctx: &Context) -> Result<Str
+             Ok(format!("vec![{}]{rest}", items.join(", ")))
+         }
+         Constant::BitArray { segments, .. } => {
+-            let items = segments
++            let parts = segments
+                 .iter()
+-                .map(|seg| constant_to_rust(&seg.value, ctx))
++                .map(|seg| {
++                    let kind = bit_segment_kind(&seg.options)?;
++                    Ok((constant_to_rust(&seg.value, ctx)?, kind))
++                })
+                 .collect::<Result<Vec<_>>>()?;
+-            Ok(format!("vec![{}]", items.join(", ")))
++            Ok(render_bit_array(&parts))
+         }
+         Constant::RecordUpdate { .. } => bail!("record update constants are not supported yet"),
+         Constant::BinaryOperator { .. } => bail!("binary operator constants are not supported yet"),
+@@ -2251,7 +2268,20 @@ mod tests {
+     fn list_cons_appends_tail() {
+         let code = compile("pub fn cons(x: Int, xs: List(Int)) -> List(Int) {\n  [x, ..xs]\n}\n");
+         assert!(code.contains("let mut __cons = vec![x];"), "{code}");
+-        assert!(code.contains("__cons.extend(xs);"), "{code}");
++        assert!(code.contains("__cons.extend(xs.clone());"), "{code}");
++    }
++
++    #[test]
++    fn variables_in_lists_and_tuples_are_cloned() {
++        let code = compile("pub fn twice(s: String) -> #(List(String), String) {\n  #([s, s], s)\n}\n");
++        assert!(code.contains("vec![s.clone(), s.clone()]"), "{code}");
++    }
++
++    #[test]
++    fn bit_array_literals_are_bytes() {
++        let code = compile("pub fn b(n: String) -> BitArray {\n  <<1, n:utf8>>\n}\n");
++        assert!(code.contains("__bits.push((1i64) as u8);"), "{code}");
++        assert!(code.contains("__bits.extend_from_slice((n).as_bytes());"), "{code}");
+     }
+ 
+     #[test]
+@@ -2308,3 +2338,46 @@ mod tests {
+         assert!(code.contains("\"a\\nb\\t\\\"q\\\"\".to_string()"), "{code}");
+     }
+ }
++
++/// How one bit array segment becomes bytes. `BitArray` is `Vec<u8>`.
++#[derive(Clone, Copy, PartialEq)]
++enum BitSegment {
++    /// An `Int` with the default size of 8 bits: one byte.
++    Byte,
++    /// A `String` with `utf8`: its UTF-8 bytes.
++    Utf8,
++    /// A `BitArray` with `bytes` or `bits`: its bytes.
++    Bytes,
++}
++
++fn bit_segment_kind<V>(options: &[gleam_core::ast::BitArrayOption<V>]) -> Result<BitSegment> {
++    use gleam_core::ast::BitArrayOption;
++    match options {
++        [] | [BitArrayOption::Int { .. }] => Ok(BitSegment::Byte),
++        [BitArrayOption::Utf8 { .. }] => Ok(BitSegment::Utf8),
++        [BitArrayOption::Bytes { .. }] | [BitArrayOption::Bits { .. }] => Ok(BitSegment::Bytes),
++        _ => bail!(
++            "bit array segments with size, float, utf16, utf32 or endianness options are not supported yet"
++        ),
++    }
++}
++
++fn render_bit_array(parts: &[(String, BitSegment)]) -> String {
++    if parts.iter().all(|(_, kind)| *kind == BitSegment::Byte) {
++        let items = parts
++            .iter()
++            .map(|(value, _)| format!("({value}) as u8"))
++            .collect::<Vec<_>>();
++        return format!("vec![{}]", items.join(", "));
++    }
++    let mut out = String::from("{ let mut __bits: Vec<u8> = Vec::new(); ");
++    for (value, kind) in parts {
++        match kind {
++            BitSegment::Byte => out.push_str(&format!("__bits.push(({value}) as u8); ")),
++            BitSegment::Utf8 => out.push_str(&format!("__bits.extend_from_slice(({value}).as_bytes()); ")),
++            BitSegment::Bytes => out.push_str(&format!("__bits.extend_from_slice(&({value})); ")),
++        }
++    }
++    out.push_str("__bits }");
++    out
++}
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/more.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/more.gleam
+new file mode 100644
+index 0000000..ee4c665
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/more.gleam
+@@ -0,0 +1,82 @@
++import gleam/bytes_tree
++import gleam/dict
++import gleam/int
++import gleam/io
++import gleam/list
++import gleam/order
++import gleam/string
++import gleam/string_tree
++
++fn order_name(o: order.Order) -> String {
++  case o {
++    order.Lt -> "lt"
++    order.Eq -> "eq"
++    order.Gt -> "gt"
++  }
++}
++
++fn show(xs: List(Int)) -> String {
++  string.join(list.map(xs, int.to_string), ",")
++}
++
++pub fn run() {
++  // strings
++  io.println(string.join(["a", "b", "c"], with: ", "))
++  io.println(order_name(string.compare("apple", "banana")))
++  // lists
++  io.println(show(list.sort([3, 1, 2, 1], by: int.compare)))
++  let words = list.sort(["pear", "fig", "apple"], string.compare)
++  io.println(string.join(words, " "))
++  io.println(case list.any([1, 2, 3], fn(x) { x > 2 }) {
++    True -> "any yes"
++    False -> "any no"
++  })
++  io.println(case list.all([1, 2, 3], fn(x) { x > 2 }) {
++    True -> "all yes"
++    False -> "all no"
++  })
++  io.println(show(list.flat_map([1, 2], fn(x) { [x, x * 10] })))
++  io.println(show(list.filter_map(["1", "x", "3"], int.parse)))
++  // ints
++  io.println(order_name(int.compare(2, 2)))
++  io.println(int.to_string(int.absolute_value(-7)))
++  io.println(int.to_string(int.clamp(15, min: 0, max: 10)))
++  // io.debug returns its argument
++  io.println(int.to_string(io.debug(42)))
++  // dict
++  let d = dict.from_list([#("a", 1), #("b", 2)])
++  let d = dict.update(d, "a", fn(r) {
++    case r {
++      Ok(v) -> v + 10
++      Error(_) -> 0
++    }
++  })
++  let d = dict.map_values(d, fn(_k, v) { v * 2 })
++  let d = dict.combine(d, dict.from_list([#("b", 1), #("c", 5)]), fn(a, b) { a + b })
++  io.println(show(list.map(list.sort(dict.keys(d), string.compare), fn(k) {
++    case dict.get(d, k) {
++      Ok(v) -> v
++      Error(_) -> -1
++    }
++  })))
++  // string_tree
++  let t =
++    string_tree.from_string("b")
++    |> string_tree.append("c")
++    |> string_tree.prepend("a")
++  io.println(string_tree.to_string(t))
++}
++
++pub fn trees() -> BitArray {
++  let t = string_tree.from_strings(["x", "y"]) |> string_tree.append_tree(string_tree.new())
++  let _ = string_tree.is_empty(t)
++  let _ = string_tree.byte_size(string_tree.join([t, t], with: "-"))
++  bytes_tree.new()
++  |> bytes_tree.append(<<1, 2>>)
++  |> bytes_tree.prepend(<<0>>)
++  |> bytes_tree.to_bit_array
++}
++
++pub fn bits(name: String, tail: BitArray) -> BitArray {
++  <<1, 255, name:utf8, tail:bits>>
++}
+diff --git a/crates/glust-stdlib/src/gleam/bytes_tree.gleam b/crates/glust-stdlib/src/gleam/bytes_tree.gleam
+index 95f120c..8697c7e 100644
+--- a/crates/glust-stdlib/src/gleam/bytes_tree.gleam
++++ b/crates/glust-stdlib/src/gleam/bytes_tree.gleam
+@@ -8,22 +8,26 @@ pub fn from_bit_array(bits: BitArray) -> BytesTree {
+   todo
+ }
+ 
+-pub fn append(tree: BytesTree, extra: BytesTree) -> BytesTree {
++pub fn append(to tree: BytesTree, suffix suffix: BitArray) -> BytesTree {
+   todo
+ }
+ 
+-pub fn prepend(extra: BytesTree, tree: BytesTree) -> BytesTree {
++pub fn append_tree(to tree: BytesTree, suffix suffix: BytesTree) -> BytesTree {
+   todo
+ }
+ 
+-pub fn to_bit_array(tree: BytesTree) -> BitArray {
++pub fn prepend(to tree: BytesTree, prefix prefix: BitArray) -> BytesTree {
+   todo
+ }
+ 
+-pub fn byte_size(tree: BytesTree) -> Int {
++pub fn prepend_tree(to tree: BytesTree, prefix prefix: BytesTree) -> BytesTree {
+   todo
+ }
+ 
+-pub fn inspect(tree: BytesTree) -> BytesTree {
++pub fn to_bit_array(tree: BytesTree) -> BitArray {
++  todo
++}
++
++pub fn byte_size(tree: BytesTree) -> Int {
+   todo
+ }
+diff --git a/crates/glust-stdlib/src/gleam/dict.gleam b/crates/glust-stdlib/src/gleam/dict.gleam
+index 39ee54d..94da4bd 100644
+--- a/crates/glust-stdlib/src/gleam/dict.gleam
++++ b/crates/glust-stdlib/src/gleam/dict.gleam
+@@ -60,7 +60,7 @@ pub fn fold(
+   todo
+ }
+ 
+-pub fn map(dict: Dict(key, value), fun: fn(key, value) -> b) -> Dict(key, b) {
++pub fn map_values(in dict: Dict(key, value), with fun: fn(key, value) -> b) -> Dict(key, b) {
+   todo
+ }
+ 
+@@ -88,18 +88,14 @@ pub fn all(dict: Dict(key, value), predicate: fn(key, value) -> Bool) -> Bool {
+   todo
+ }
+ 
+-pub fn combine(a: Dict(key, value), b: Dict(key, value)) -> Dict(key, value) {
++pub fn combine(
++  dict: Dict(key, value),
++  other: Dict(key, value),
++  with fun: fn(value, value) -> value,
++) -> Dict(key, value) {
+   todo
+ }
+ 
+ pub fn singleton(key: key, value: value) -> Dict(key, value) {
+   todo
+ }
+-
+-pub fn push() -> Dict(key, value) {
+-  todo
+-}
+-
+-pub fn fetch(from: Dict(key, value), get: fn(key) -> result) -> Dict(key, result) {
+-  todo
+-}
+diff --git a/crates/glust-stdlib/src/gleam/int.gleam b/crates/glust-stdlib/src/gleam/int.gleam
+index e702c61..992b2c9 100644
+--- a/crates/glust-stdlib/src/gleam/int.gleam
++++ b/crates/glust-stdlib/src/gleam/int.gleam
+@@ -1,3 +1,5 @@
++import gleam/order.{type Order}
++
+ pub fn add(a: Int, b: Int) -> Int {
+   a + b
+ }
+@@ -41,3 +43,23 @@ pub fn max(a: Int, b: Int) -> Int {
+     False -> b
+   }
+ }
++
++pub fn parse(string: String) -> Result(Int, Nil) {
++  todo
++}
++
++pub fn compare(a: Int, with b: Int) -> Order {
++  todo
++}
++
++pub fn absolute_value(x: Int) -> Int {
++  todo
++}
++
++pub fn clamp(x: Int, min min_bound: Int, max max_bound: Int) -> Int {
++  todo
++}
++
++pub fn to_float(x: Int) -> Float {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/io.gleam b/crates/glust-stdlib/src/gleam/io.gleam
+index d2e01f1..1e2e359 100644
+--- a/crates/glust-stdlib/src/gleam/io.gleam
++++ b/crates/glust-stdlib/src/gleam/io.gleam
+@@ -6,6 +6,6 @@ pub fn print(s: String) -> Nil {
+   todo
+ }
+ 
+-pub fn debug(term: a, label: String) -> a {
++pub fn debug(term: a) -> a {
+   todo
+ }
+diff --git a/crates/glust-stdlib/src/gleam/list.gleam b/crates/glust-stdlib/src/gleam/list.gleam
+index 473fa8e..21e07e2 100644
+--- a/crates/glust-stdlib/src/gleam/list.gleam
++++ b/crates/glust-stdlib/src/gleam/list.gleam
+@@ -1,3 +1,5 @@
++import gleam/order.{type Order}
++
+ pub fn map(list: List(a), fun: fn(a) -> b) -> List(b) {
+   todo
+ }
+@@ -49,3 +51,23 @@ pub fn take(list: List(a), n: Int) -> List(a) {
+ pub fn index(list: List(a), i: Int) -> Result(a, Nil) {
+   todo
+ }
++
++pub fn sort(list: List(a), by compare: fn(a, a) -> Order) -> List(a) {
++  todo
++}
++
++pub fn any(in list: List(a), satisfying predicate: fn(a) -> Bool) -> Bool {
++  todo
++}
++
++pub fn all(in list: List(a), satisfying predicate: fn(a) -> Bool) -> Bool {
++  todo
++}
++
++pub fn flat_map(over list: List(a), with fun: fn(a) -> List(b)) -> List(b) {
++  todo
++}
++
++pub fn filter_map(list: List(a), with fun: fn(a) -> Result(b, e)) -> List(b) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/string.gleam b/crates/glust-stdlib/src/gleam/string.gleam
+index 8f2b895..45d803a 100644
+--- a/crates/glust-stdlib/src/gleam/string.gleam
++++ b/crates/glust-stdlib/src/gleam/string.gleam
+@@ -1,3 +1,4 @@
++import gleam/order.{type Order}
+ import gleam/list
+ import gleam/option.{type Option, Some, None}
+ 
+@@ -67,4 +68,11 @@ pub fn at(string: String, index: Int) -> Option(String) {
+ 
+ pub fn substring(string: String, start: Int, end: Int) -> String {
+   todo
+-}
+\ No newline at end of file
++}
++pub fn join(strings: List(String), with separator: String) -> String {
++  todo
++}
++
++pub fn compare(a: String, b: String) -> Order {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/string_tree.gleam b/crates/glust-stdlib/src/gleam/string_tree.gleam
+index 7bb7964..a82fd40 100644
+--- a/crates/glust-stdlib/src/gleam/string_tree.gleam
++++ b/crates/glust-stdlib/src/gleam/string_tree.gleam
+@@ -8,11 +8,23 @@ pub fn from_string(string: String) -> StringTree {
+   todo
+ }
+ 
+-pub fn append(tree: StringTree, extra: StringTree) -> StringTree {
++pub fn from_strings(strings: List(String)) -> StringTree {
+   todo
+ }
+ 
+-pub fn prepend(extra: StringTree, tree: StringTree) -> StringTree {
++pub fn append(to tree: StringTree, suffix suffix: String) -> StringTree {
++  todo
++}
++
++pub fn append_tree(to tree: StringTree, suffix suffix: StringTree) -> StringTree {
++  todo
++}
++
++pub fn prepend(to tree: StringTree, prefix prefix: String) -> StringTree {
++  todo
++}
++
++pub fn prepend_tree(to tree: StringTree, prefix prefix: StringTree) -> StringTree {
+   todo
+ }
+ 
+@@ -24,14 +36,14 @@ pub fn byte_size(tree: StringTree) -> Int {
+   todo
+ }
+ 
+-pub fn inspect(tree: StringTree) -> StringTree {
++pub fn concat(trees: List(StringTree)) -> StringTree {
+   todo
+ }
+ 
+-pub fn concat(trees: List(StringTree)) -> StringTree {
++pub fn join(trees: List(StringTree), with sep: String) -> StringTree {
+   todo
+ }
+ 
+-pub fn join(trees: List(StringTree), with: String) -> StringTree {
++pub fn is_empty(tree: StringTree) -> Bool {
+   todo
+ }
+diff --git a/crates/glust-stdlib/src/gleam_bytes_tree.rs b/crates/glust-stdlib/src/gleam_bytes_tree.rs
+index 808ea5e..71e67d5 100644
+--- a/crates/glust-stdlib/src/gleam_bytes_tree.rs
++++ b/crates/glust-stdlib/src/gleam_bytes_tree.rs
+@@ -44,3 +44,37 @@ impl Default for BytesTree {
+         Self::new()
+     }
+ }
++
++// Free functions: generated code calls `gleam_bytes_tree::<name>(...)`.
++
++pub fn new() -> BytesTree {
++    BytesTree::new()
++}
++
++pub fn from_bit_array(bits: Vec<u8>) -> BytesTree {
++    BytesTree::from_bit_array(bits)
++}
++
++pub fn append(tree: BytesTree, suffix: Vec<u8>) -> BytesTree {
++    tree.append(BytesTree::from_bit_array(suffix))
++}
++
++pub fn append_tree(tree: BytesTree, suffix: BytesTree) -> BytesTree {
++    tree.append(suffix)
++}
++
++pub fn prepend(tree: BytesTree, prefix: Vec<u8>) -> BytesTree {
++    tree.prepend(BytesTree::from_bit_array(prefix))
++}
++
++pub fn prepend_tree(tree: BytesTree, prefix: BytesTree) -> BytesTree {
++    tree.prepend(prefix)
++}
++
++pub fn to_bit_array(tree: BytesTree) -> Vec<u8> {
++    tree.to_bit_array()
++}
++
++pub fn byte_size(tree: BytesTree) -> i64 {
++    tree.byte_size()
++}
+diff --git a/crates/glust-stdlib/src/gleam_dict.rs b/crates/glust-stdlib/src/gleam_dict.rs
+index acaadaa..7bc1f4c 100644
+--- a/crates/glust-stdlib/src/gleam_dict.rs
++++ b/crates/glust-stdlib/src/gleam_dict.rs
+@@ -110,3 +110,39 @@ pub fn all<K, V>(dict: Vec<(K, V)>, predicate: impl Fn(K, V) -> bool) -> bool {
+ pub fn singleton<K, V>(key: K, value: V) -> Vec<(K, V)> {
+     vec![(key, value)]
+ }
++
++pub fn update<K: PartialEq, V>(
++    mut dict: Vec<(K, V)>,
++    key: K,
++    with: impl Fn(Result<V, ()>) -> V,
++) -> Vec<(K, V)> {
++    match dict.iter().position(|(k, _)| *k == key) {
++        Some(pos) => {
++            let (k, v) = dict.remove(pos);
++            let new = with(Ok(v));
++            dict.insert(pos, (k, new));
++        }
++        None => {
++            let new = with(Err(()));
++            dict.push((key, new));
++        }
++    }
++    dict
++}
++
++pub fn combine<K: PartialEq, V>(
++    mut dict: Vec<(K, V)>,
++    other: Vec<(K, V)>,
++    with: impl Fn(V, V) -> V,
++) -> Vec<(K, V)> {
++    for (k, v) in other {
++        match dict.iter().position(|(dk, _)| *dk == k) {
++            Some(pos) => {
++                let (dk, dv) = dict.remove(pos);
++                dict.insert(pos, (dk, with(dv, v)));
++            }
++            None => dict.push((k, v)),
++        }
++    }
++    dict
++}
+diff --git a/crates/glust-stdlib/src/gleam_int.rs b/crates/glust-stdlib/src/gleam_int.rs
+index 0df9319..5826aa1 100644
+--- a/crates/glust-stdlib/src/gleam_int.rs
++++ b/crates/glust-stdlib/src/gleam_int.rs
+@@ -60,7 +60,7 @@ pub fn clamp(x: i64, from: i64, to: i64) -> i64 {
+     x.max(from).min(to)
+ }
+ 
+-pub fn parse(string: &str) -> Result<i64, ()> {
++pub fn parse(string: String) -> Result<i64, ()> {
+     string.parse().map_err(|_| ())
+ }
+ 
+diff --git a/crates/glust-stdlib/src/gleam_io.rs b/crates/glust-stdlib/src/gleam_io.rs
+index 09b1787..36e08e5 100644
+--- a/crates/glust-stdlib/src/gleam_io.rs
++++ b/crates/glust-stdlib/src/gleam_io.rs
+@@ -8,7 +8,7 @@ pub fn print(s: String) {
+     print!("{s}");
+ }
+ 
+-pub fn debug<T: std::fmt::Debug>(term: T, label: String) -> T {
+-    eprintln!("{label}: {term:?}");
++pub fn debug<T: std::fmt::Debug>(term: T) -> T {
++    eprintln!("{term:?}");
+     term
+ }
+diff --git a/crates/glust-stdlib/src/gleam_list.rs b/crates/glust-stdlib/src/gleam_list.rs
+index 0d2cc73..4d07a3c 100644
+--- a/crates/glust-stdlib/src/gleam_list.rs
++++ b/crates/glust-stdlib/src/gleam_list.rs
+@@ -58,3 +58,29 @@ pub fn index<T>(list: Vec<T>, i: i64) -> Result<T, ()> {
+     }
+     list.into_iter().nth(i as usize).ok_or(())
+ }
++
++/// Stable merge sort (Rust's `sort_by` is stable), as Gleam's `list.sort` is.
++pub fn sort<T: Clone>(mut list: Vec<T>, compare: impl Fn(T, T) -> crate::gleam_order::Order) -> Vec<T> {
++    list.sort_by(|a, b| match compare(a.clone(), b.clone()) {
++        crate::gleam_order::Order::Lt => std::cmp::Ordering::Less,
++        crate::gleam_order::Order::Eq => std::cmp::Ordering::Equal,
++        crate::gleam_order::Order::Gt => std::cmp::Ordering::Greater,
++    });
++    list
++}
++
++pub fn any<T>(list: Vec<T>, predicate: impl Fn(T) -> bool) -> bool {
++    list.into_iter().any(predicate)
++}
++
++pub fn all<T>(list: Vec<T>, predicate: impl Fn(T) -> bool) -> bool {
++    list.into_iter().all(predicate)
++}
++
++pub fn flat_map<T, U>(list: Vec<T>, fun: impl Fn(T) -> Vec<U>) -> Vec<U> {
++    list.into_iter().flat_map(fun).collect()
++}
++
++pub fn filter_map<T, U, E>(list: Vec<T>, fun: impl Fn(T) -> Result<U, E>) -> Vec<U> {
++    list.into_iter().filter_map(|x| fun(x).ok()).collect()
++}
+diff --git a/crates/glust-stdlib/src/gleam_string.rs b/crates/glust-stdlib/src/gleam_string.rs
+index c76880e..8cbeee2 100644
+--- a/crates/glust-stdlib/src/gleam_string.rs
++++ b/crates/glust-stdlib/src/gleam_string.rs
+@@ -80,3 +80,15 @@ pub fn substring(string: String, start: i64, end: i64) -> String {
+     }
+     chars[start..end].iter().collect()
+ }
++
++pub fn join(strings: Vec<String>, with: String) -> String {
++    strings.join(&with)
++}
++
++pub fn compare(a: String, b: String) -> crate::gleam_order::Order {
++    match a.cmp(&b) {
++        std::cmp::Ordering::Less => crate::gleam_order::Order::Lt,
++        std::cmp::Ordering::Equal => crate::gleam_order::Order::Eq,
++        std::cmp::Ordering::Greater => crate::gleam_order::Order::Gt,
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_string_tree.rs b/crates/glust-stdlib/src/gleam_string_tree.rs
+index 6024950..e7c7460 100644
+--- a/crates/glust-stdlib/src/gleam_string_tree.rs
++++ b/crates/glust-stdlib/src/gleam_string_tree.rs
+@@ -65,3 +65,53 @@ impl Default for StringTree {
+         Self::new()
+     }
+ }
++
++// Free functions: generated code calls `gleam_string_tree::<name>(...)`.
++
++pub fn new() -> StringTree {
++    StringTree::new()
++}
++
++pub fn from_string(string: String) -> StringTree {
++    StringTree::from_string(string)
++}
++
++pub fn from_strings(strings: Vec<String>) -> StringTree {
++    StringTree { parts: strings }
++}
++
++pub fn append(tree: StringTree, suffix: String) -> StringTree {
++    tree.append(StringTree::from_string(suffix))
++}
++
++pub fn append_tree(tree: StringTree, suffix: StringTree) -> StringTree {
++    tree.append(suffix)
++}
++
++pub fn prepend(tree: StringTree, prefix: String) -> StringTree {
++    tree.prepend(StringTree::from_string(prefix))
++}
++
++pub fn prepend_tree(tree: StringTree, prefix: StringTree) -> StringTree {
++    tree.prepend(prefix)
++}
++
++pub fn to_string(tree: StringTree) -> String {
++    tree.to_string()
++}
++
++pub fn byte_size(tree: StringTree) -> i64 {
++    tree.byte_size()
++}
++
++pub fn concat(trees: Vec<StringTree>) -> StringTree {
++    StringTree::concat(trees)
++}
++
++pub fn join(trees: Vec<StringTree>, with: String) -> StringTree {
++    StringTree::join(trees, with)
++}
++
++pub fn is_empty(tree: StringTree) -> bool {
++    tree.byte_size() == 0
++}
+diff --git a/crates/glust-stdlib/tests/interfaces.rs b/crates/glust-stdlib/tests/interfaces.rs
+new file mode 100644
+index 0000000..4ea4c3e
+--- /dev/null
++++ b/crates/glust-stdlib/tests/interfaces.rs
+@@ -0,0 +1,100 @@
++//! Keeps each `src/gleam/<m>.gleam` declaration and `src/gleam_<m>.rs` in step.
++//!
++//! - A Gleam function whose body is `todo` is implemented in Rust, so the Rust
++//!   module must have a free `pub fn` of the same name. Otherwise user code
++//!   type-checks and then fails in `cargo build` with E0425.
++//! - A free Rust `pub fn` that no Gleam declaration exposes is unreachable from
++//!   Gleam. It must be declared, or listed in `RUST_ONLY` with a reason.
++
++use std::collections::BTreeSet;
++use std::path::Path;
++
++/// Rust functions intentionally not exposed to Gleam (`module::name`).
++/// Their Rust signatures differ from Gleam's stdlib, so exposing them would
++/// mislead. Fix the signature before removing an entry.
++const RUST_ONLY: &[&str] = &[
++    "int::power",    // Gleam: power(Int, of: Float) -> Result(Float, Nil)
++    "int::random",   // Gleam: random(max: Int) -> Int
++    "int::digits",   // Gleam: digits(Int, base: Int) -> Result(List(Int), Nil)
++    "int::undigits", // Gleam: undigits(List(Int), base: Int) -> Result(Int, Nil)
++    "int::to_base",  // Gleam: to_base_string(Int, base: Int) -> Result(String, Nil)
++    "int::byte_size", // not in Gleam's gleam/int
++    "int::bit_size",  // not in Gleam's gleam/int
++];
++
++/// Names of free `pub fn` items in a Rust module (not methods in `impl` blocks).
++fn rust_free_fns(src: &str) -> BTreeSet<String> {
++    src.lines()
++        .filter_map(|line| line.strip_prefix("pub fn "))
++        .map(|rest| {
++            let name: String = rest
++                .chars()
++                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '#')
++                .collect();
++            name.trim_start_matches("r#").to_string()
++        })
++        .collect()
++}
++
++/// Gleam `pub fn` names, split into (body is `todo`, body is Gleam code).
++fn gleam_fns(src: &str) -> (BTreeSet<String>, BTreeSet<String>) {
++    let mut todo = BTreeSet::new();
++    let mut gleam = BTreeSet::new();
++    let mut rest = src;
++    while let Some(start) = rest.find("pub fn ") {
++        let after = &rest[start + "pub fn ".len()..];
++        let name: String = after
++            .chars()
++            .take_while(|c| c.is_alphanumeric() || *c == '_')
++            .collect();
++        // Function types use `fn(..) -> x`, so the first `{` opens the body.
++        let body_start = after.find('{').expect("function has a body");
++        let body = after[body_start + 1..].trim_start();
++        if body.starts_with("todo") {
++            todo.insert(name);
++        } else {
++            gleam.insert(name);
++        }
++        rest = &after[body_start..];
++    }
++    (todo, gleam)
++}
++
++#[test]
++fn gleam_declarations_and_rust_implementations_match() {
++    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
++    let mut problems = Vec::new();
++    let mut modules = 0;
++    for entry in std::fs::read_dir(root.join("gleam")).unwrap() {
++        let path = entry.unwrap().path();
++        let module = path.file_stem().unwrap().to_str().unwrap().to_string();
++        let gleam_src = std::fs::read_to_string(&path).unwrap();
++        let rust_path = root.join(format!("gleam_{module}.rs"));
++        let rust_src = std::fs::read_to_string(&rust_path)
++            .unwrap_or_else(|_| panic!("missing {}", rust_path.display()));
++        modules += 1;
++
++        let (todo, gleam_bodied) = gleam_fns(&gleam_src);
++        let rust = rust_free_fns(&rust_src);
++        for name in &todo {
++            if !rust.contains(name) {
++                problems.push(format!(
++                    "{module}.{name}: declared with `todo` but gleam_{module}.rs has no `pub fn {name}`"
++                ));
++            }
++        }
++        for name in &rust {
++            let key = format!("{module}::{name}");
++            if !todo.contains(name)
++                && !gleam_bodied.contains(name)
++                && !RUST_ONLY.contains(&key.as_str())
++            {
++                problems.push(format!(
++                    "{module}.{name}: gleam_{module}.rs has it but gleam/{module}.gleam does not declare it"
++                ));
++            }
++        }
++    }
++    assert!(modules > 10, "expected the stdlib modules, found {modules}");
++    assert!(problems.is_empty(), "stdlib out of step:\n{}", problems.join("\n"));
++}
+-- 
+2.43.0
+
