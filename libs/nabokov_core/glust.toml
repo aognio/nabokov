@@ -1,0 +1,6 @@
+[package]
+name = "nabokov_core"
+version = "0.1.0"
+
+# No Rust ports: the core is pure Gleam.
+[ffi.mappings]

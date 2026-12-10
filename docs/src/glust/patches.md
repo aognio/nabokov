@@ -18,6 +18,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0010 | `Error(e)` whose `Ok` type nothing fixes: the unfixed side becomes `()` |
 | 0011 | `io.print_error` and `io.println_error` |
 | 0012 | Bit array patterns (`<<1, x, rest:bytes>>`) match as byte slices |
+| 0013 | Seven gaps found by the first ordinary library: string prefix patterns, field reads and case subjects that moved values, block operands, typed constants, empty lists |
 
 Apply them with:
 

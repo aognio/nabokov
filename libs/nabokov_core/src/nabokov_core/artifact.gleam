@@ -4,17 +4,18 @@
 //// and return the new state plus the event that records the change. Storage
 //// happens elsewhere, in one transaction.
 
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import nabokov/domain/dates.{type FuzzyDate}
-import nabokov/domain/event.{type Context, type DomainEvent}
-import nabokov/domain/ids
-import nabokov/domain/kinds.{
+import nabokov_core/dates.{type FuzzyDate}
+import nabokov_core/event.{type Context, type DomainEvent}
+import nabokov_core/ids
+import nabokov_core/kinds.{
   type ArtifactKind, type CanonStatus, type EpistemicStatus, Approved, Author,
   Candidate, Exploratory, NotApplicable, Rejected, Superseded,
 }
-import nabokov/support/json.{JArray, JInt, JNull, JObject, JString}
+import nabokov_core/json.{JArray, JInt, JNull, JObject, JString}
 
 pub const max_title_length = 200
 
@@ -226,7 +227,7 @@ pub fn revise(
 }
 
 fn revision_text(artifact: Artifact) -> String {
-  string.inspect_int(artifact.revision)
+  int.to_string(artifact.revision)
 }
 
 /// Reclassification changes the kind (and so the displayed prefix) but never

@@ -8,7 +8,7 @@
 
 import gleam/int
 import gleam/string
-import nabokov/support/text
+import nabokov_core/text
 
 pub type Precision {
   YearPrecision

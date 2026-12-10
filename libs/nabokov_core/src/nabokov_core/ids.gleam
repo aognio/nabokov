@@ -6,8 +6,8 @@
 
 import gleam/int
 import gleam/string
-import nabokov/domain/kinds.{type ArtifactKind}
-import nabokov/support/text
+import nabokov_core/kinds.{type ArtifactKind}
+import nabokov_core/text
 
 pub fn format_number(number: Int) -> String {
   text.pad_left(int.to_string(number), 6, "0")

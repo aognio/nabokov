@@ -5,7 +5,7 @@
 import gleam/int
 import gleam/list
 import gleam/string
-import nabokov/support/text
+import nabokov_core/text
 
 pub type Json {
   JNull

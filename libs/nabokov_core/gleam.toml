@@ -1,0 +1,4 @@
+name = "nabokov_core"
+version = "0.1.0"
+description = "Nabokov's domain and use cases: pure Gleam, no I/O"
+target = "erlang"

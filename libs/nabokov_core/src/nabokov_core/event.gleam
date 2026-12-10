@@ -3,8 +3,8 @@
 //// transaction as the projections it updates.
 
 import gleam/option.{type Option}
-import nabokov/domain/kinds.{type Actor}
-import nabokov/support/json.{type Json}
+import nabokov_core/kinds.{type Actor}
+import nabokov_core/json.{type Json}
 
 /// Bump when the payload shape of any event changes.
 pub const schema_version = 1

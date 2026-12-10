@@ -1,0 +1,9 @@
+Rain has 2 tags
+Rainfall / Rain
+around 2017 (~)
+until 2018
+exact 2019
+changed works
+leap works
+3
+empty lists work

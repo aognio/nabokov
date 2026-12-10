@@ -1,0 +1,110 @@
+import gleam/option.{None, Some}
+import nabokov_core/artifact.{type Artifact, NewArtifact, Tag}
+import nabokov_core/event.{Context}
+import nabokov_core/kinds.{
+  Agent, Approved, Author, Candidate, Exploratory, Idea, NotApplicable,
+  Rejected, SceneDraft, Superseded, Unverified,
+}
+
+fn author() {
+  Context(Author, "2026-12-10T12:00:00Z", "corr-1")
+}
+
+fn agent() {
+  Context(Agent("researcher"), "2026-12-10T12:05:00Z", "corr-2")
+}
+
+fn new(title: String) {
+  NewArtifact(
+    kind: Idea,
+    title: title,
+    content: "  A lighthouse keeper who collects lost letters.  ",
+    epistemic: Unverified,
+    canon: NotApplicable,
+    tags: [Tag("theme", "loss"), Tag("theme", "loss"), Tag("place", "coast")],
+    dates: [],
+  )
+}
+
+fn captured() -> Artifact {
+  let assert Ok(#(a, _)) =
+    artifact.capture(author(), "p1", 7, new("Lighthouse"), "a1", "h1", "e1")
+  a
+}
+
+pub fn capture_test() {
+  let assert Ok(#(a, evt)) =
+    artifact.capture(author(), "p1", 7, new(" Lighthouse "), "a1", "h1", "e1")
+  let assert "Lighthouse" = a.title
+  // The title is trimmed; the author's text is kept exactly as written.
+  let assert "  A lighthouse keeper who collects lost letters.  " = a.content
+  let assert 1 = a.revision
+  let assert [Tag("theme", "loss"), Tag("place", "coast")] = a.tags
+  let assert "IDE-000007" = artifact.alias(a)
+  let assert "ArtifactCaptured" = evt.event_type
+  let assert "a1" = evt.aggregate_id
+  let assert "corr-1" = evt.correlation_id
+}
+
+pub fn empty_title_is_rejected_test() {
+  let assert Error(_) =
+    artifact.capture(author(), "p1", 1, new("   "), "a1", "h1", "e1")
+}
+
+pub fn agents_cannot_approve_on_capture_test() {
+  let input = NewArtifact(..new("Lighthouse"), canon: Approved)
+  let assert Error(_) =
+    artifact.capture(agent(), "p1", 1, input, "a1", "h1", "e1")
+  let proposal = NewArtifact(..new("Lighthouse"), canon: Candidate)
+  let assert Ok(_) =
+    artifact.capture(agent(), "p1", 1, proposal, "a1", "h1", "e1")
+}
+
+pub fn revise_test() {
+  let a = captured()
+  let assert Ok(#(b, evt)) =
+    artifact.revise(author(), a, Some("Lighthouse letters"), "New text", "h2", "e2")
+  let assert 2 = b.revision
+  let assert "Lighthouse letters" = b.title
+  let assert "a1" = b.id
+  let assert 7 = b.number
+  let assert "ArtifactRevised" = evt.event_type
+  let assert Error(_) = artifact.revise(author(), a, None, "same", "h1", "e3")
+}
+
+pub fn classify_keeps_identity_test() {
+  let a = captured()
+  let assert Ok(#(b, _)) = artifact.classify(author(), a, SceneDraft, "e2")
+  let assert "a1" = b.id
+  let assert 7 = b.number
+  let assert "SCN-000007" = artifact.alias(b)
+  let assert Error(_) = artifact.classify(author(), b, SceneDraft, "e3")
+}
+
+pub fn canon_rules_test() {
+  let assert True = artifact.can_move_canon(Approved, Superseded)
+  let assert False = artifact.can_move_canon(Candidate, Superseded)
+  let assert False = artifact.can_move_canon(Superseded, Approved)
+  let assert True = artifact.can_move_canon(Rejected, Candidate)
+  let assert False = artifact.can_move_canon(Exploratory, Exploratory)
+}
+
+pub fn only_the_author_approves_test() {
+  let a = captured()
+  let assert Error(_) = artifact.change_canon(agent(), a, Approved, "looks good", "e2")
+  let assert Ok(#(b, evt)) = artifact.change_canon(author(), a, Approved, "keep", "e2")
+  let assert Approved = b.canon
+  let assert "CanonDecisionRecorded" = evt.event_type
+}
+
+pub fn add_tags_test() {
+  let a = captured()
+  let assert Error(_) = artifact.add_tags(author(), a, [Tag("place", "coast")], "e2")
+  let assert Ok(#(b, _)) = artifact.add_tags(author(), a, [Tag("mood", "quiet")], "e2")
+  let assert [_, _, Tag("mood", "quiet")] = b.tags
+}
+
+pub fn parse_tag_test() {
+  let assert Ok(Tag("theme", "loss")) = artifact.parse_tag("theme:loss")
+  let assert Error(_) = artifact.parse_tag("loss")
+}
