@@ -23,4 +23,8 @@ Each package has its own `gleam.toml`, `glust.toml`, `src/`, `ports/`,
 glust_sqlite = { path = "../../glue/glust_sqlite" }
 ```
 
-Glust cannot read these path dependencies yet (see the docs).
+Glust compiles path dependencies with patch 0006: each package's `src/`
+(not its tests), its `ports/`, and its `glust.toml` crate mappings (the
+app's own mapping wins). Two packages may not define the same module name
+or ship the same port file, so name modules after the package
+(`glust_sqlite/...`) and ports `ports_<package>.rs`.
