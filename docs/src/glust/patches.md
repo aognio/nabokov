@@ -68,6 +68,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0060 | Gleam's labels on `result.map`, `map_error`, `try`, `dict.insert`, `get`, `fold`; new `result.unwrap_both`, `unwrap_error`, `lazy_unwrap`, `lazy_or`, `flatten`, `replace_error`, `try_recover` and `dict.upsert`, `is_empty`, `each`. Stdlib fixture `results_and_dicts.gleam`, compat case `everyday_more` |
 | 0061 | `gleam/float` gains `parse`, `compare`, `min`, `max`, `clamp`, `negate`, `sum`, `product`, `power`, `square_root`, `modulo`, `loosely_equals`, with Gleam's labels and error cases. Stdlib fixture `floats.gleam`, compat case `everyday_floats` |
 | 0062 | `list.fold_until` and its type `list.ContinueOrStop` (`Continue`, `Stop`). Stdlib fixture `fold_until.gleam`, compat case `fold_until` |
+| 0063 | `string.pop_grapheme`, splitting off the first code point. Stdlib fixture `pop_grapheme.gleam`, compat case `everyday_strings` |
 
 Apply them with:
 

@@ -1,0 +1,81 @@
+From ff8d348bf2a43232012708ba566d532a7727dc88 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:56:31 +0000
+Subject: [PATCH] Add string.pop_grapheme
+
+`string.pop_grapheme` (the first grapheme and the rest, or `Error(Nil)`
+on an empty string) was missing; found by the fifth everyday-Gleam
+probe. Like Glust's `to_graphemes`, it splits by `char`, not by grapheme
+cluster, so a letter with a combining mark comes out as two.
+
+Stdlib compile-gate fixture `pop_grapheme.gleam` failed before; Rust
+unit test `pop_grapheme_splits_off_the_first`; compat case
+`everyday_strings`.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../fixtures_stdlib/src/pop_grapheme.gleam    |  9 ++++++++
+ crates/glust-stdlib/src/gleam/string.gleam    |  4 ++++
+ crates/glust-stdlib/src/gleam_string.rs       | 21 +++++++++++++++++++
+ 3 files changed, 34 insertions(+)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/pop_grapheme.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/pop_grapheme.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/pop_grapheme.gleam
+new file mode 100644
+index 0000000..ebaaea6
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/pop_grapheme.gleam
+@@ -0,0 +1,9 @@
++//// `string.pop_grapheme` (patch 0063).
++import gleam/string
++
++pub fn head(s: String) -> String {
++  case string.pop_grapheme(s) {
++    Ok(#(first, _)) -> first
++    Error(Nil) -> ""
++  }
++}
+diff --git a/crates/glust-stdlib/src/gleam/string.gleam b/crates/glust-stdlib/src/gleam/string.gleam
+index 8023c7d..ef0cc25 100644
+--- a/crates/glust-stdlib/src/gleam/string.gleam
++++ b/crates/glust-stdlib/src/gleam/string.gleam
+@@ -132,3 +132,7 @@ pub fn crop(from string: String, before substring: String) -> String {
+ pub fn inspect(term: anything) -> String {
+   todo
+ }
++
++pub fn pop_grapheme(string: String) -> Result(#(String, String), Nil) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_string.rs b/crates/glust-stdlib/src/gleam_string.rs
+index 7d5ffec..c1c3bcf 100644
+--- a/crates/glust-stdlib/src/gleam_string.rs
++++ b/crates/glust-stdlib/src/gleam_string.rs
+@@ -242,3 +242,24 @@ mod added_tests {
+ pub fn inspect<T: std::fmt::Debug>(term: T) -> String {
+     crate::gleam_inspect::rust(&term)
+ }
++
++/// Gleam's `string.pop_grapheme`: the first grapheme and the rest. Like
++/// `to_graphemes` here, a grapheme is one `char`, so a letter followed by
++/// a combining mark comes out as two.
++pub fn pop_grapheme(string: String) -> Result<(String, String), ()> {
++    let mut chars = string.chars();
++    let first = chars.next().ok_or(())?;
++    Ok((first.to_string(), chars.as_str().to_string()))
++}
++
++#[cfg(test)]
++mod pop_grapheme_tests {
++    use super::*;
++
++    #[test]
++    fn pop_grapheme_splits_off_the_first() {
++        assert_eq!(pop_grapheme("abc".into()), Ok(("a".into(), "bc".into())));
++        assert_eq!(pop_grapheme("é!".into()), Ok(("é".into(), "!".into())));
++        assert_eq!(pop_grapheme(String::new()), Err(()));
++    }
++}
+-- 
+2.43.0
+
