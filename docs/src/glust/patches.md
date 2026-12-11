@@ -47,6 +47,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0039 | Parse and type errors print as `gleam build` prints them (file, line, column, source, hint), not as Rust debug values with byte offsets |
 | 0040 | A constructor passed as a value (`list.map(xs, kit.Pick)`, `list.map2(a, b, Named)`) compiles: its path when Rust can call it, otherwise a closure; a module alias that is a Rust keyword (`import shapes/box`) is written `r#box` |
 | 0041 | A record field read as the value of a case branch (`True -> l.to`) is cloned, so the record can still be read after the `case` |
+| 0042 | When type analysis and the untyped fallback both fail, the type error is shown first; the fallback's unrelated message (such as a missing constant annotation) follows as a note. Tested in `glust-cli/tests/glust_test.rs` |
 
 Apply them with:
 
