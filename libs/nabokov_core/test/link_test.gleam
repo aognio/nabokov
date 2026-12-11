@@ -74,3 +74,44 @@ pub fn unlink_closes_once_test() {
     link.link(ctx(), make("a", 1), Supports, make("b", 2), "", Unverified, [closed], "l4", "e4")
   let assert None = l.closed_at
 }
+
+fn connect(from: String, t, to: String) -> link.Link {
+  link.Link(
+    id: from <> to,
+    project_id: "p1",
+    from_id: from,
+    to_id: to,
+    link_type: t,
+    note: "",
+    epistemic: Unverified,
+    created_by: "author",
+    created_at: "2026-12-11T01:00:00Z",
+    closed_at: None,
+  )
+}
+
+/// a -> b -> c, d -> a, b -> d (a loop), and a closed link a -> e.
+fn graph() -> List(link.Link) {
+  [
+    connect("a", Supports, "b"),
+    connect("b", Supports, "c"),
+    connect("d", Contradicts, "a"),
+    connect("b", Supports, "d"),
+    link.Link(..connect("a", Supports, "e"), closed_at: Some("2026-12-11T02:00:00Z")),
+  ]
+}
+
+pub fn related_one_step_both_directions_test() {
+  let assert [#("b", 1), #("d", 1)] = link.related("a", graph(), None, 1)
+}
+
+pub fn related_depth_two_each_once_test() {
+  // The acceptance test of FR-LNK-005: neighbours of neighbours, once each,
+  // never the start, and never through a closed link.
+  let assert [#("b", 1), #("d", 1), #("c", 2)] = link.related("a", graph(), None, 2)
+}
+
+pub fn related_by_type_test() {
+  let assert [#("d", 1)] = link.related("a", graph(), Some(Contradicts), 3)
+  let assert [] = link.related("a", graph(), None, 0)
+}

@@ -96,7 +96,7 @@ check "fictional is a separate dimension" "$("$n" list --fictional 2017)" "no ar
 check "search with a date range" "$("$n" search synthetic --historical 2019 | head -1 | awk '{print $3}')" "2019"
 check "bad date refused" "$(code "$n" list --historical 2017-13)" 2
 
-# Links (N2.5). SCN-000001 and SCN-000002 exist; RES-000005 is a dated note.
+# Links (N2.5). SCN-000001 and SCN-000002 exist; NOT-000005 is a dated note.
 check "link" "$("$n" link 1 supports 2 --note "same harbour")" "linked SCN-000001 supports SCN-000002"
 check "get shows the outgoing link" "$("$n" get 1 | tail -1)" "  -> supports SCN-000002  (same harbour)"
 check "get shows the incoming link" "$("$n" get 2 | tail -1)" "  <- supports SCN-000001  (same harbour)"
@@ -108,6 +108,15 @@ check "unlink" "$("$n" unlink 1 supports 2)" "unlinked SCN-000001 supports SCN-0
 check "unlinked link no longer current" "$("$n" get 2 --json | grep -o '"links":\[\]')" '"links":[]'
 check "unlink is in the event log" "$("$n" events --artifact 1 | tail -1 | awk '{print $4}')" "ArtifactUnlinked"
 check "unlink twice refused" "$(code "$n" unlink 1 supports 2)" 1
+
+# Related artifacts (N2.6): SCN-000001 -> SCN-000002 -> IDE-000003, and
+# NOT-000005 contradicts SCN-000001.
+"$n" link 1 supports 2 >/dev/null; "$n" link 2 expands 3 >/dev/null; "$n" link 5 contradicts 1 >/dev/null
+check "related one step" "$("$n" related 1 | awk '{print $1}' | tr '\n' ' ')" "SCN-000002 NOT-000005 "
+check "related two steps once each" "$("$n" related 1 --depth 2 | awk '{print $1}' | tr '\n' ' ')" "SCN-000002 NOT-000005 IDE-000003 "
+check "related says how far" "$("$n" related 1 --depth 2 | tail -1 | grep -o '(2 steps)')" "(2 steps)"
+check "related by type" "$("$n" related 1 --type contradicts | awk '{print $1}')" "NOT-000005"
+check "bad depth refused" "$(code "$n" related 1 --depth 9)" 2
 
 # Migration 0002 on an older database: take the column away again, as a
 # schema-1 file would be, and let `init` upgrade it (0003 is already there). The actors must come

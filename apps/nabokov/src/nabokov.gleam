@@ -93,6 +93,8 @@ fn run(a: Args) -> Result(String, Failure) {
     ["events"] -> with_project(a, fn(db, project) { events(db, project, a) })
     ["link", from, link_type, to] ->
       with_project(a, fn(db, project) { link_artifacts(db, project, from, link_type, to, a) })
+    ["related", reference] ->
+      with_project(a, fn(db, project) { related(db, project, reference, a) })
     ["unlink", from, link_type, to] ->
       with_project(a, fn(db, project) { unlink_artifacts(db, project, from, link_type, to, a) })
     ["history", reference] ->
@@ -122,6 +124,7 @@ Commands:
   revise REF [--title TITLE] [--content TEXT]
   history REF      show REF REVISION      events [--artifact REF]
   link FROM TYPE TO [--note TEXT] [--epistemic STATUS]    unlink FROM TYPE TO
+  related REF [--type TYPE] [--depth N]   (both directions; depth 1 to 5)
       TYPE: derived_from inspired_by expands condenses contradicts supports
             revises supersedes combines splits references foreshadows explains
   classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
@@ -440,6 +443,44 @@ fn link_artifacts(
                   )
               }
           }
+      }
+  }
+}
+
+/// FR-LNK-005: neighbours, and neighbours of neighbours, each once.
+fn related(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  let depth = case int.parse(args.flag_or(a, "depth", "1")) {
+    Ok(n) if n >= 1 && n <= 5 -> Ok(n)
+    _ -> Error(Usage("--depth is a number from 1 to 5"))
+  }
+  case find(db, project, reference), optional(a, "type", link.parse_type), depth {
+    Error(f), _, _ -> Error(f)
+    _, Error(f), _ -> Error(f)
+    _, _, Error(f) -> Error(f)
+    Ok(start), Ok(only), Ok(n) ->
+      case store.project_links(db, project.id) {
+        Error(message) -> Error(Storage(message))
+        Ok(links) -> {
+          let found = link.related(start.id, links, only, n)
+          case found {
+            [] -> Ok("nothing linked to " <> artifact.alias(start))
+            _ ->
+              Ok(string.join(
+                list.map(found, fn(pair) {
+                  let #(id, steps) = pair
+                  case store.get(db, project.id, ids.ByMachineId(id)) {
+                    Ok(other) ->
+                      artifact.alias(other) <> "  " <> other.title <> "  (" <> int.to_string(steps) <> case steps {
+                        1 -> " step)"
+                        _ -> " steps)"
+                      }
+                    Error(_) -> id
+                  }
+                }),
+                "\n",
+              ))
+          }
+        }
       }
   }
 }

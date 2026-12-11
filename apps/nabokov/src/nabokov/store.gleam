@@ -775,6 +775,20 @@ fn all_links(rows: List(List(Value)), done: List(Link)) -> Result(List(Link), St
   }
 }
 
+/// Every link of a project, open and closed.
+pub fn project_links(db: Connection, project_id: String) -> Result(List(Link), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT id, project_id, from_id, to_id, link_type, note, epistemic, created_by, created_at, closed_at FROM links WHERE project_id = ? ORDER BY created_at, id",
+      [Text(project_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_links(rows, [])
+  }
+}
+
 /// The current alias of an artifact, by machine id, for showing links.
 pub fn alias_of(db: Connection, artifact_id: String) -> String {
   case

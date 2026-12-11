@@ -155,3 +155,64 @@ pub fn snapshot(l: Link) -> json.Json {
     }),
   ])
 }
+
+/// FR-LNK-005: artifacts linked to `start`, in both directions, up to
+/// `depth` steps away, each once, nearest first. Only current links count;
+/// `only` keeps one link type. Returns machine ids with their distance.
+pub fn related(
+  start: String,
+  links: List(Link),
+  only: Option(LinkType),
+  depth: Int,
+) -> List(#(String, Int)) {
+  let usable =
+    list.filter(links, fn(l) {
+      is_open(l)
+      && case only {
+        None -> True
+        Some(t) -> l.link_type == t
+      }
+    })
+  walk([start], 1, depth, usable, [start], [])
+}
+
+fn walk(
+  frontier: List(String),
+  level: Int,
+  depth: Int,
+  links: List(Link),
+  seen: List(String),
+  found: List(#(String, Int)),
+) -> List(#(String, Int)) {
+  case frontier, level > depth {
+    [], _ -> list.reverse(found)
+    _, True -> list.reverse(found)
+    _, False -> {
+      let next =
+        list.fold(list.flat_map(frontier, fn(id) { neighbours(id, links) }), [], fn(acc, id) {
+          case list.contains(seen, id) || list.contains(acc, id) {
+            True -> acc
+            False -> list.append(acc, [id])
+          }
+        })
+      walk(
+        next,
+        level + 1,
+        depth,
+        links,
+        list.append(seen, next),
+        list.append(list.reverse(list.map(next, fn(id) { #(id, level) })), found),
+      )
+    }
+  }
+}
+
+fn neighbours(id: String, links: List(Link)) -> List(String) {
+  list.filter_map(links, fn(l) {
+    case l.from_id == id, l.to_id == id {
+      True, _ -> Ok(l.to_id)
+      _, True -> Ok(l.from_id)
+      _, _ -> Error(Nil)
+    }
+  })
+}
