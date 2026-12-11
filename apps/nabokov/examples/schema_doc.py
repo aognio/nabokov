@@ -1,0 +1,92 @@
+"""Write the database schema page (docs/src/nabokov/schema.md) from a live database.
+
+Usage: python3 -I schema_doc.py PATH/TO/nabokov > schema.md
+
+It runs `nabokov init` on a fresh database and reads SQLite's own record of
+the schema, so the page shows exactly what the program creates. Each table
+gets a short description from DESCRIPTIONS below; a table without one makes
+the script fail, so a new table cannot be left out. Needs nothing but the
+Python standard library.
+"""
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+DESCRIPTIONS = {
+    "schema_migrations": "One row per migration that has run. `nabokov init` runs the missing ones in order, each in its own transaction.",
+    "projects": "A project is one novel or body of work. Its name is unique.",
+    "counters": "The last number given out in each project, for artifacts, sources and compositions. Numbers are never reused, even when a transaction fails before it commits.",
+    "artifacts": "The current state of each artifact: an idea, scene, note, research item and so on. `tags`, `dates` and `metadata` hold JSON. The alias (such as `IDE-000001`) is not stored: it comes from `kind` and `number`. This table is a projection of the events and can be rebuilt from them (`doctor --replay` checks this).",
+    "artifact_revisions": "Every revision of every artifact. Revision 1 is the capture; the program never changes a revision once it is written.",
+    "domain_events": "The event log: one row per change, in order (`seq`). `actor` is `author` or `agent:<client name>`. `payload` is JSON. Triggers refuse any update or delete, so the log only grows.",
+    "links": "Typed links between two artifacts of a project, such as `inspired_by`. Unlinking sets `closed_at`; the row is kept.",
+    "sources": "Where material came from: a book, an article, a conversation and so on, numbered `SRC-000001` in each project.",
+    "conversations": "The extra fields of a source that is an imported conversation: its format, the original text as imported, and a hash of its messages, so the same conversation is imported once per project.",
+    "messages": "The messages of an imported conversation, in order, with a hash of each text.",
+    "source_spans": "Where an artifact came from: a span of characters in one message, or a locator and quote in another kind of source. The checks keep offsets complete and in order.",
+    "compositions": "An ordered arrangement of artifacts, such as a chapter or a sequence, numbered `CMP-000001`. `version` grows with each change, so a stale change is refused.",
+    "composition_items": "The artifacts in a composition, by position. An item either follows the artifact's latest revision (`pinned_revision` is null) or shows a pinned one.",
+    "artifact_search": "Full-text index (SQLite FTS5) of artifact titles and text. It is written in the same transaction as the artifact.",
+    "artifact_search_rows": "Which index row belongs to each artifact, so a new revision replaces its row by rowid. `doctor` checks that every artifact has exactly one row.",
+    "source_search": "Full-text index of source titles, authors and notes, and of imported messages. Triggers fill it as sources and messages are added.",
+}
+
+# Tables SQLite makes for itself or for an FTS5 index.
+INTERNAL_SUFFIXES = ("_data", "_idx", "_content", "_docsize", "_config")
+
+
+def main():
+    binary = sys.argv[1]
+    with tempfile.TemporaryDirectory() as folder:
+        db = os.path.join(folder, "schema.db")
+        subprocess.run([binary, "--db", db, "init"], check=True, capture_output=True)
+        con = sqlite3.connect(db)
+        rows = con.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid").fetchall()
+        migrations = con.execute("SELECT version, name FROM schema_migrations ORDER BY version").fetchall()
+        con.close()
+
+    fts = [name for kind, name, _, sql in rows if kind == "table" and "USING fts5" in sql]
+    tables = [(name, sql) for kind, name, _, sql in rows
+              if kind == "table" and name != "sqlite_sequence"
+              and not any(name == f + s for f in fts for s in INTERNAL_SUFFIXES)]
+    missing = [name for name, _ in tables if name not in DESCRIPTIONS]
+    if missing:
+        sys.exit("no description for: " + ", ".join(missing))
+
+    out = []
+    out.append("# Database schema\n")
+    out.append("Status: built. This page is made from a fresh database by\n"
+               "`apps/nabokov/examples/schema_doc.py`, and `check.sh` fails if it no longer\n"
+               "matches what `nabokov init` creates.\n")
+    out.append("A Nabokov database is one SQLite file (`nabokov.db` by default). It holds\n"
+               "every project. The program opens it in WAL mode with foreign keys on.\n"
+               "The event log (`domain_events`) is the record of every change; the other\n"
+               "tables hold the current state and are written in the same transaction as\n"
+               "the events. Ids are UUIDs (version 7) stored as text. Times are UTC in\n"
+               "ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in\n"
+               "`schema_migrations`, which is SQLite's own `datetime('now')`.\n")
+    out.append(f"Schema version {migrations[-1][0]}. The migrations, in order:\n")
+    out.append("| Version | What it adds |")
+    out.append("|---|---|")
+    for version, name in migrations:
+        out.append(f"| {version} | {name} |")
+    out.append("")
+    out.append("## Tables\n")
+    for name, sql in tables:
+        out.append(f"### `{name}`\n")
+        out.append(DESCRIPTIONS[name] + "\n")
+        out.append("```sql")
+        out.append(sql.strip() + ";")
+        for kind, other, table, other_sql in rows:
+            if kind in ("index", "trigger") and table == name:
+                out.append(other_sql.strip() + ";")
+        out.append("```\n")
+    out.append("SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the\n"
+               "internal tables of each full-text index (`artifact_search_data` and so on).\n")
+    print("\n".join(out).rstrip())
+
+
+main()

@@ -1,0 +1,317 @@
+# Database schema
+
+Status: built. This page is made from a fresh database by
+`apps/nabokov/examples/schema_doc.py`, and `check.sh` fails if it no longer
+matches what `nabokov init` creates.
+
+A Nabokov database is one SQLite file (`nabokov.db` by default). It holds
+every project. The program opens it in WAL mode with foreign keys on.
+The event log (`domain_events`) is the record of every change; the other
+tables hold the current state and are written in the same transaction as
+the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
+ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
+`schema_migrations`, which is SQLite's own `datetime('now')`.
+
+Schema version 11. The migrations, in order:
+
+| Version | What it adds |
+|---|---|
+| 1 | artifacts and events |
+| 2 | who made each revision |
+| 3 | links between artifacts |
+| 4 | sources |
+| 5 | artifact details |
+| 6 | imported conversations |
+| 7 | source spans |
+| 8 | search over sources and messages |
+| 9 | compositions |
+| 10 | indexes for large projects |
+| 11 | where each artifact is in the search index |
+
+## Tables
+
+### `schema_migrations`
+
+One row per migration that has run. `nabokov init` runs the missing ones in order, each in its own transaction.
+
+```sql
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+```
+
+### `projects`
+
+A project is one novel or body of work. Its name is unique.
+
+```sql
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
+```
+
+### `counters`
+
+The last number given out in each project, for artifacts, sources and compositions. Numbers are never reused, even when a transaction fails before it commits.
+
+```sql
+CREATE TABLE counters (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id),
+  last_number INTEGER NOT NULL
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0);
+```
+
+### `artifacts`
+
+The current state of each artifact: an idea, scene, note, research item and so on. `tags`, `dates` and `metadata` hold JSON. The alias (such as `IDE-000001`) is not stored: it comes from `kind` and `number`. This table is a projection of the events and can be rebuilt from them (`doctor --replay` checks this).
+
+```sql
+CREATE TABLE artifacts (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  epistemic TEXT NOT NULL,
+  canon TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  tags TEXT NOT NULL,
+  dates TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL, subtype TEXT, importance TEXT, language TEXT, editorial TEXT, metadata TEXT NOT NULL DEFAULT '{}',
+  UNIQUE (project_id, number)
+);
+CREATE INDEX artifacts_hash ON artifacts(project_id, content_hash, number);
+```
+
+### `artifact_revisions`
+
+Every revision of every artifact. Revision 1 is the capture; the program never changes a revision once it is written.
+
+```sql
+CREATE TABLE artifact_revisions (
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  revision INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL, created_by TEXT NOT NULL DEFAULT 'unknown',
+  PRIMARY KEY (artifact_id, revision)
+);
+```
+
+### `domain_events`
+
+The event log: one row per change, in order (`seq`). `actor` is `author` or `agent:<client name>`. `payload` is JSON. Triggers refuse any update or delete, so the log only grows.
+
+```sql
+CREATE TABLE domain_events (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  event_type TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  aggregate_id TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  schema_version INTEGER NOT NULL,
+  correlation_id TEXT NOT NULL,
+  causation_id TEXT,
+  payload TEXT NOT NULL
+);
+CREATE TRIGGER domain_events_no_update BEFORE UPDATE ON domain_events
+BEGIN SELECT RAISE(ABORT, 'domain events are append-only'); END;
+CREATE TRIGGER domain_events_no_delete BEFORE DELETE ON domain_events
+BEGIN SELECT RAISE(ABORT, 'domain events are append-only'); END;
+CREATE INDEX domain_events_aggregate ON domain_events(aggregate_id, event_type);
+```
+
+### `artifact_search`
+
+Full-text index (SQLite FTS5) of artifact titles and text. It is written in the same transaction as the artifact.
+
+```sql
+CREATE VIRTUAL TABLE artifact_search USING fts5(
+  title, content, artifact_id UNINDEXED
+);
+```
+
+### `links`
+
+Typed links between two artifacts of a project, such as `inspired_by`. Unlinking sets `closed_at`; the row is kept.
+
+```sql
+CREATE TABLE links (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  from_id TEXT NOT NULL REFERENCES artifacts(id),
+  to_id TEXT NOT NULL REFERENCES artifacts(id),
+  link_type TEXT NOT NULL,
+  note TEXT NOT NULL,
+  epistemic TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  closed_at TEXT,
+  CHECK (from_id <> to_id)
+);
+CREATE INDEX links_from ON links(from_id);
+CREATE INDEX links_to ON links(to_id);
+```
+
+### `sources`
+
+Where material came from: a book, an article, a conversation and so on, numbered `SRC-000001` in each project.
+
+```sql
+CREATE TABLE sources (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  author TEXT,
+  date_code TEXT,
+  url TEXT,
+  notes TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE TRIGGER sources_index AFTER INSERT ON sources BEGIN
+  INSERT INTO source_search (title, body, project_id, source_id, message_id)
+  VALUES (NEW.title, TRIM(COALESCE(NEW.author, '') || ' ' || NEW.notes), NEW.project_id, NEW.id, NULL);
+END;
+```
+
+### `conversations`
+
+The extra fields of a source that is an imported conversation: its format, the original text as imported, and a hash of its messages, so the same conversation is imported once per project.
+
+```sql
+CREATE TABLE conversations (
+  source_id TEXT PRIMARY KEY REFERENCES sources(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  external_id TEXT,
+  format TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  original TEXT NOT NULL,
+  original_hash TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  UNIQUE (project_id, content_hash)
+);
+CREATE UNIQUE INDEX conversations_external ON conversations(project_id, external_id) WHERE external_id IS NOT NULL;
+```
+
+### `messages`
+
+The messages of an imported conversation, in order, with a hash of each text.
+
+```sql
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL REFERENCES conversations(source_id),
+  position INTEGER NOT NULL,
+  speaker TEXT,
+  sent_at TEXT,
+  text TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  UNIQUE (source_id, position)
+);
+CREATE TRIGGER messages_index AFTER INSERT ON messages BEGIN
+  INSERT INTO source_search (title, body, project_id, source_id, message_id)
+  SELECT COALESCE(NEW.speaker, ''), NEW.text, s.project_id, NEW.source_id, NEW.id
+  FROM sources s WHERE s.id = NEW.source_id;
+END;
+```
+
+### `source_spans`
+
+Where an artifact came from: a span of characters in one message, or a locator and quote in another kind of source. The checks keep offsets complete and in order.
+
+```sql
+CREATE TABLE source_spans (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  source_id TEXT NOT NULL REFERENCES sources(id),
+  source_number INTEGER NOT NULL,
+  message_id TEXT REFERENCES messages(id),
+  position INTEGER,
+  start_offset INTEGER,
+  end_offset INTEGER,
+  quote TEXT,
+  quote_hash TEXT,
+  locator TEXT,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK ((message_id IS NULL) = (start_offset IS NULL) AND (start_offset IS NULL) = (end_offset IS NULL)),
+  CHECK (start_offset IS NULL OR (0 <= start_offset AND start_offset < end_offset))
+);
+CREATE INDEX source_spans_artifact ON source_spans(artifact_id);
+CREATE INDEX source_spans_source ON source_spans(source_id);
+```
+
+### `source_search`
+
+Full-text index of source titles, authors and notes, and of imported messages. Triggers fill it as sources and messages are added.
+
+```sql
+CREATE VIRTUAL TABLE source_search USING fts5(
+  title, body, project_id UNINDEXED, source_id UNINDEXED, message_id UNINDEXED
+);
+```
+
+### `compositions`
+
+An ordered arrangement of artifacts, such as a chapter or a sequence, numbered `CMP-000001`. `version` grows with each change, so a stale change is refused.
+
+```sql
+CREATE TABLE compositions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  form TEXT NOT NULL CHECK (form IN ('scene', 'sequence', 'chapter', 'act', 'subplot',
+    'character_arc', 'montage', 'manuscript', 'other')),
+  notes TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+```
+
+### `composition_items`
+
+The artifacts in a composition, by position. An item either follows the artifact's latest revision (`pinned_revision` is null) or shows a pinned one.
+
+```sql
+CREATE TABLE composition_items (
+  id TEXT PRIMARY KEY,
+  composition_id TEXT NOT NULL REFERENCES compositions(id),
+  position INTEGER NOT NULL CHECK (position >= 1),
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  pinned_revision INTEGER CHECK (pinned_revision IS NULL OR pinned_revision >= 1),
+  note TEXT NOT NULL,
+  UNIQUE (composition_id, position),
+  FOREIGN KEY (artifact_id, pinned_revision) REFERENCES artifact_revisions(artifact_id, revision)
+);
+CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
+```
+
+### `artifact_search_rows`
+
+Which index row belongs to each artifact, so a new revision replaces its row by rowid. `doctor` checks that every artifact has exactly one row.
+
+```sql
+CREATE TABLE artifact_search_rows (
+  artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id),
+  search_rowid INTEGER NOT NULL UNIQUE
+);
+```
+
+SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the
+internal tables of each full-text index (`artifact_search_data` and so on).

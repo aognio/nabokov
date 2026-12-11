@@ -15,7 +15,7 @@ Glust with the local patches 0001 to 0044.
 | `apps/nabokov/` | The `nabokov` command: a thin shell that does the I/O |
 | `libs/nabokov_core/` | Nabokov's domain rules in pure Gleam |
 | `glue/` | Glue packages: generic needs over Rust crates, a separate layer |
-| `tools/` | `build.sh`, `test.sh`, `glue-test.sh`, and the Glust compatibility suite (35 of 35 pass) |
+| `tools/` | `build.sh`, `test.sh`, `glue-test.sh`, and the Glust compatibility suite (37 of 37 pass) |
 | `patches/glust/` | Local Glust fixes as patch files |
 | `docs/` | Documentation as an mdBook (`mdbook build docs`) |
 | `.tool-versions` | asdf pins: Rust 1.97.1, mdBook 0.5.4 |
@@ -24,3 +24,25 @@ Quick start: `bash tools/test.sh` runs every check; `bash tools/build.sh` builds
 
 Requirements, the task ledger, decisions and notes live in `.development/`,
 a separate local git repository (devnotes) that this repository ignores.
+
+## Documentation checklist (NFR-010)
+
+The spec (§38) lists the documents Nabokov must have. Where each one is:
+
+| Document | Where | State |
+|---|---|---|
+| Project overview | this file; book: Introduction | done |
+| Installation guide and build instructions | book: Guide > Install and build | done |
+| Glust compatibility report | book: Glust > Compatibility suite, Local Glust patches | partial: the full report (Glust task G0.10) is not written |
+| Architecture overview | `ARCHITECTURE.md`; book: Architecture | done |
+| Domain model specification | book: The core library (module list only) | partial (task N0.4) |
+| Database schema | book: The database schema (made from the program, checked) | done |
+| MCP tool reference | book: MCP tool reference (made from the program, checked) | done |
+| ANNE methodology | none yet | to do (task N0.4, NFR-011) |
+| Prior-art register | none yet | to do |
+| Security model | book: Security model | done |
+| Agent autonomy model | book: Agent autonomy | done |
+| Data export specification | book: The export format | done |
+| Development roadmap | book: Guide > Roadmap | done |
+| Contribution guidelines | book: Guide > Contributing; `AGENTS.md` | done |
+| Architectural decision records | `.development/decisions/` (developer workspace, not in this repository) | partial: not in the book |

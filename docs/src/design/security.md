@@ -1,0 +1,111 @@
+# Security model
+
+Status: this page describes what is built today (R1: the command line and
+the MCP server over stdio) and, at the end, what the spec asks for later.
+Nothing on this page has been reviewed by a security specialist.
+
+## What Nabokov protects
+
+An author's unpublished work: fragments, drafts, research notes, imported
+conversations and autobiographical material. The main risks are losing it,
+changing it without a record, and showing private material to an AI model
+or in an export by mistake.
+
+## Where the trust boundary is
+
+**The database file.** A project lives in one SQLite file on the author's
+machine. Anyone who can read the file can read everything in it; anyone who
+can write it can change anything, including the event log. Nabokov does
+not encrypt the file and has no users or passwords. Keep the file where
+only you can read it, and back it up (`nabokov backup PATH`; `nabokov
+restore` checks a backup before it replaces the database).
+
+**No network.** The program contains no network code. Its only Rust crates
+are `rusqlite` (SQLite, built in), `serde_json`, `sha2` and `uuid`. The
+[R1 release check](../validation/release-check.md) runs every step in a
+Linux namespace with no network. It calls no AI provider and stores no API
+keys.
+
+**The person at the command line is the author.** Commands run from the
+command line are recorded with the actor `author`. There is no login,
+because the file permissions are the boundary.
+
+## AI agents over MCP
+
+`nabokov mcp` is started by the AI client as a child process and speaks
+over stdin and stdout. It opens no port, so nothing else on the machine or
+the network can connect to it.
+
+What an agent can and cannot do:
+
+- **It works only through tools.** There is no tool that runs SQL or reads
+  files. Every tool goes through the same domain rules as the command line.
+- **Every call is checked against the tool's schema** before it runs: a
+  wrong type, a missing argument or an unknown field is refused with
+  JSON-RPC error -32602 (FR-MCP-007; 140 bad calls are tested).
+- **Canon belongs to the author** (ANNE-P015, FR-CAN-002). An agent may mark
+  an artifact `exploratory` or `candidate`. `approved`, `rejected` and
+  `superseded` are refused in the core library, not only in the MCP layer;
+  the refusal is logged as a `CanonChangeRefused` event with who asked and
+  why.
+- **Every change is recorded with the agent's name**, as
+  `agent:<client name>`, in the event log and in each revision.
+- **It can read everything in the database.** `artifact_get` and
+  `artifact_search` return private and autobiographical artifacts too, and
+  any project can be opened by name. Only `context_build` leaves private
+  items out unless asked (`include_private`). If some material must never
+  reach a model, keep it in a separate database file.
+- **It can create, revise, tag and link artifacts** without asking. Each
+  change is a new revision or event, so nothing is lost and every change
+  can be seen (`nabokov history`, `nabokov events`) and undone
+  (`nabokov revise REF --restore N`).
+
+**The client name is not proof of identity.** The name in `agent:<client>`
+is what the client says in `initialize`. It is useful for the record, not
+for security.
+
+## Untrusted content
+
+Imported conversations, pasted text and anything an agent sends are
+treated as data:
+
+- Conversation import parses Markdown, plain text and JSON and keeps the
+  text as text. Nothing in it is run or followed.
+- Search words are rewritten into a safe full-text query, so quotes,
+  dashes, `*` or `OR` never cause an error or change the query's meaning
+  (FR-SRCH-003).
+- A source span's quote is always taken from the stored message, not from
+  the request, so an agent cannot attach invented words to a real message.
+- SQL text is built only from fixed pieces in the code; every value from
+  outside goes in as a bound parameter.
+
+Text that Nabokov returns to an agent can contain instructions written by
+someone else (for example, inside an imported chat). Nabokov cannot stop a
+model from following them. What it guarantees is that its own rules, such
+as the canon rule, are checked in code and do not depend on what the model
+reads, and that every change the model makes is recorded and can be undone.
+
+## The record of changes
+
+The event log only grows: SQLite triggers refuse any update or delete on
+`domain_events`. This protects against mistakes and bugs, not against
+someone who can edit the file. `nabokov doctor` checks that the stored
+state matches the events, and `doctor --replay` rebuilds every artifact and
+link from the events and compares them.
+
+## Exports
+
+`nabokov export DIR` writes only what is in the database: no setting, key
+or environment variable (FR-EXP-005). `--exclude-private` leaves out
+private and autobiographical artifacts and lists what it left out.
+
+## Planned (not built)
+
+From the spec (§19, §29.5, §33), for later milestones:
+
+- A local web interface that binds to `localhost` by default; remote access
+  only with explicit configuration and authentication (M3).
+- Authorization for agents scoped by project, action type, artifact kind,
+  provider, budget, time, data sensitivity and depth, and revocable by the
+  author (M5). See [Agent autonomy](autonomy.md).
+- AI provider calls with keys kept outside the database (M6).

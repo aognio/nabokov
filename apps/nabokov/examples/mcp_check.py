@@ -75,6 +75,9 @@ async def main(program, db):
             check("mcp artifact_create keeps tags", data["tags"] == ["theme:solitude", "character:keeper"])
             error, text, data = await call("artifact_create", fragment)
             check("mcp artifact_create notes the same text", data["same_text_in"] == ["IDE-000001"])
+            error, text, data = await call("artifact_create", dict(fragment, epistemic="author_confirmed"))
+            check("mcp an agent cannot mark its claim author_confirmed",
+                  error and "only the author can mark something author_confirmed" in text)
             error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": "IDE-000001"})
             check("mcp artifact_get", not error and data["content"].startswith("The keeper writes"))
             error, text, data = await call("project_get", {"project": "Lighthouse"})

@@ -9,14 +9,14 @@ Rust code of its own: every crate is reached through a glue package.
 | `nabokov` | Commands, output, exit codes (0 done, 1 refused, 2 usage, 3 storage) |
 | `nabokov/args` | `--flag value` parsing |
 | `nabokov/store` | SQLite: projects, artifacts, revisions, links, sources, conversations and messages, search with snippets, append-only events |
-| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources, 0005 artifact details, 0006 imported conversations and their messages, 0007 source spans, 0008 search over sources and messages) |
+| `nabokov/schema` | Migrations, 1 to 11 (the book page "The database schema" lists them) |
 | `nabokov/mcp` | `nabokov mcp`: the MCP server on stdio (the book page "The MCP server") |
 | `nabokov/search_query` | Makes the author's words safe for SQLite full-text search |
 
 Try it (synthetic text only):
 
 ```sh
-glust build --path apps/nabokov && (cd apps/nabokov/.glust && cargo build)
+bash tools/build.sh   # prints where the program is; put it on your PATH
 export NABOKOV_DB=/tmp/demo.db NABOKOV_PROJECT=Demo
 nabokov init && nabokov project create Demo
 nabokov add --kind idea --title "The lighthouse keeper" --content "A keeper who collects lost letters." --tag theme:loss

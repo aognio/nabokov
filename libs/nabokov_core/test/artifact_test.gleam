@@ -5,8 +5,8 @@ import nabokov_core/artifact.{type Artifact, NewArtifact, Tag}
 import nabokov_core/event.{Context}
 import nabokov_core/json
 import nabokov_core/kinds.{
-  Agent, Approved, Author, Candidate, Exploratory, Idea, NotApplicable,
-  Rejected, SceneDraft, Superseded, Unverified,
+  Agent, Approved, Author, AuthorConfirmed, Candidate, Exploratory, Hypothetical, Idea,
+  NotApplicable, Rejected, SceneDraft, Superseded, Unverified,
 }
 
 fn author() {
@@ -62,6 +62,16 @@ pub fn agents_cannot_approve_on_capture_test() {
   let proposal = NewArtifact(..new("Lighthouse"), canon: Candidate)
   let assert Ok(_) =
     artifact.capture(agent(), "p1", 1, proposal, "a1", "h1", "e1")
+}
+
+// Spec §19: an agent must not present its own claim as the author's.
+pub fn only_the_author_confirms_on_capture_test() {
+  let claim = NewArtifact(..new("Lighthouse"), epistemic: AuthorConfirmed)
+  let assert Error("only the author can mark something author_confirmed") =
+    artifact.capture(agent(), "p1", 1, claim, "a1", "h1", "e1")
+  let assert Ok(_) = artifact.capture(author(), "p1", 1, claim, "a1", "h1", "e1")
+  let guess = NewArtifact(..new("Lighthouse"), epistemic: Hypothetical)
+  let assert Ok(_) = artifact.capture(agent(), "p1", 1, guess, "a1", "h1", "e1")
 }
 
 pub fn revise_test() {

@@ -82,7 +82,7 @@ Save a new artifact (a fragment of the novel or a note about it) in a project. R
 | `kind` | one of `idea`, `observation`, `research_note`, `autobiographical_memory`, `historical_hypothesis`, `narrative_hypothesis`, `dialogue_fragment`, `scene_draft`, `character_insight`, `philosophical_concept`, `creative_constraint`, `authorial_decision`, `unresolved_question`, `methodological_principle` | yes | What sort of artifact this is. |
 | `title` | string | yes | A short title. |
 | `content` | string | no | The text itself. May be left out with source_span: the quoted part becomes the text. |
-| `epistemic` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure the author is of it. Default: unverified. |
+| `epistemic` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure it is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused. |
 | `tags` | array | no | Tags as dimension:value, such as theme:memory or character:vera. |
 | `source_span` | object | no | Where it came from. In an imported conversation: source and message, then start and end (characters counted from 0, end not included) or an exact quote found once in the message; neither means the whole message. The quoted text is always taken from the message. In another source (a book): an optional locator such as "p. 112" and quote. |
 
@@ -529,7 +529,7 @@ Link two artifacts, such as a scene that expands an idea. It reads as `from`, th
 | `type` | one of `derived_from`, `inspired_by`, `expands`, `condenses`, `contradicts`, `supports`, `revises`, `supersedes`, `combines`, `splits`, `references`, `foreshadows`, `explains` | yes | How `from` relates to `to`. |
 | `to` | string | yes | The artifact the link points to (alias, number or id). |
 | `note` | string | no | Why they are linked, in a sentence. |
-| `epistemic` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure the link is. Default: unverified. |
+| `epistemic` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure the link is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused. |
 
 Example arguments:
 

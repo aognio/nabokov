@@ -164,6 +164,16 @@ pub fn may_set_canon(ctx: Context, to: CanonStatus) -> Bool {
   }
 }
 
+/// Spec §19 and ANNE-P017: an agent must not present its own claim as
+/// confirmed by the author. Only the author may use `author_confirmed`.
+pub fn may_set_epistemic(ctx: Context, to: EpistemicStatus) -> Result(Nil, String) {
+  case ctx.actor, to {
+    Author, _ -> Ok(Nil)
+    _, kinds.AuthorConfirmed -> Error("only the author can mark something author_confirmed")
+    _, _ -> Ok(Nil)
+  }
+}
+
 pub fn capture(
   ctx: Context,
   project_id: String,
@@ -173,10 +183,11 @@ pub fn capture(
   content_hash: String,
   event_id: String,
 ) -> Result(#(Artifact, DomainEvent), String) {
-  case validate_text(input.title, input.content), details.validate(input.details) {
-    Error(e), _ -> Error(e)
-    _, Error(e) -> Error(e)
-    Ok(#(title, content)), Ok(checked) ->
+  case validate_text(input.title, input.content), details.validate(input.details), may_set_epistemic(ctx, input.epistemic) {
+    Error(e), _, _ -> Error(e)
+    _, Error(e), _ -> Error(e)
+    _, _, Error(e) -> Error(e)
+    Ok(#(title, content)), Ok(checked), Ok(Nil) ->
       case may_set_canon(ctx, input.canon) {
         False ->
           Error("only the author can mark an artifact " <> kinds.canon_code(input.canon))

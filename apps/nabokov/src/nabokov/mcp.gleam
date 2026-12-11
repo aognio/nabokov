@@ -97,7 +97,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("content", string_schema("The text itself. May be left out with source_span: the quoted part becomes the text.")),
           #(
             "epistemic",
-            enum_schema("How sure the author is of it. Default: unverified.", epistemic_codes()),
+            enum_schema("How sure it is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused.", epistemic_codes()),
           ),
           #("tags", tags_schema()),
           #("source_span", source_span_schema()),
@@ -158,7 +158,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("note", string_schema("Why they are linked, in a sentence.")),
           #(
             "epistemic",
-            enum_schema("How sure the link is. Default: unverified.", epistemic_codes()),
+            enum_schema("How sure the link is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused.", epistemic_codes()),
           ),
         ],
         ["project", "from", "type", "to"],
@@ -237,7 +237,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
                     #("kind", enum_schema("What sort of artifact this is.", list.map(kinds.all_kinds(), kinds.kind_code))),
                     #("title", string_schema("A short title.")),
                     #("content", string_schema("The text itself.")),
-                    #("epistemic", enum_schema("How sure it is. Default: unverified.", epistemic_codes())),
+                    #("epistemic", enum_schema("How sure it is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused.", epistemic_codes())),
                     #("tags", tags_schema()),
                     #(
                       "dates",
@@ -264,7 +264,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
                               #("type", enum_schema("How this item relates to the target.", list.map(link.all_types(), link.type_code))),
                               #("to", string_schema("#N for item N of this batch, or a saved artifact's alias.")),
                               #("note", string_schema("Why, in a sentence.")),
-                              #("epistemic", enum_schema("How sure the link is. Default: unverified.", epistemic_codes())),
+                              #("epistemic", enum_schema("How sure the link is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused.", epistemic_codes())),
                             ],
                             ["type", "to"],
                           ),

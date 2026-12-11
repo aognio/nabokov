@@ -3,7 +3,7 @@ import gleam/option.{None, Some}
 import nabokov_core/details
 import nabokov_core/artifact.{type Artifact, Artifact, NewArtifact}
 import nabokov_core/event.{Context}
-import nabokov_core/kinds.{Author, Idea, NotApplicable, Supported, Unverified}
+import nabokov_core/kinds.{Agent, Author, AuthorConfirmed, Idea, NotApplicable, Supported, Unverified}
 import nabokov_core/link.{Contradicts, Supports}
 
 fn ctx() {
@@ -31,6 +31,16 @@ pub fn every_link_type_round_trips_test() {
   let assert True =
     list.all(link.all_types(), fn(t) { link.parse_type(link.type_code(t)) == Ok(t) })
   let assert Error(_) = link.parse_type("loves")
+}
+
+pub fn only_the_author_confirms_a_link_test() {
+  let agent = Context(Agent("reader"), "2026-12-11T01:00:00Z", "corr")
+  let assert Error("only the author can mark something author_confirmed") =
+    link.link(agent, make("a", 1), Supports, make("b", 2), "", AuthorConfirmed, [], "l1", "e1")
+  let assert Ok(_) =
+    link.link(ctx(), make("a", 1), Supports, make("b", 2), "", AuthorConfirmed, [], "l1", "e1")
+  let assert Ok(_) =
+    link.link(agent, make("a", 1), Supports, make("b", 2), "", Supported, [], "l1", "e1")
 }
 
 pub fn link_records_ids_and_event_test() {

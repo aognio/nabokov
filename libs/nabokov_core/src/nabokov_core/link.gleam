@@ -95,14 +95,15 @@ pub fn link(
     list.any(existing, fn(l) {
       is_open(l) && l.from_id == from.id && l.to_id == to.id && l.link_type == link_type
     })
-  case from.id == to.id, from.project_id == to.project_id, duplicate {
-    True, _, _ -> Error("an artifact cannot link to itself")
-    _, False, _ -> Error("both artifacts must be in the same project")
-    _, _, True ->
+  case from.id == to.id, from.project_id == to.project_id, duplicate, artifact.may_set_epistemic(ctx, epistemic) {
+    True, _, _, _ -> Error("an artifact cannot link to itself")
+    _, False, _, _ -> Error("both artifacts must be in the same project")
+    _, _, _, Error(e) -> Error(e)
+    _, _, True, _ ->
       Error(
         artifact.alias(from) <> " already " <> type_code(link_type) <> " " <> artifact.alias(to),
       )
-    False, True, False -> {
+    False, True, False, Ok(Nil) -> {
       let l =
         Link(
           id: link_id,

@@ -21,6 +21,10 @@ check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
 check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 11"
+# NFR-010: the schema page in the book is made from a fresh database, so it
+# cannot drift from the program. Regenerate it with schema_doc.py.
+check "schema page matches the database" \
+  "$(python3 -I "$here/examples/schema_doc.py" "$n" 2>&1 | diff -q - "$here/../../docs/src/nabokov/schema.md" >/dev/null && echo same || echo differs)" same
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1

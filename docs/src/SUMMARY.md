@@ -3,10 +3,18 @@
 [Introduction](introduction.md)
 [Engineering doctrine](engineering.md)
 
+# Guide
+
+- [Install and build](guide/install.md)
+- [Roadmap](guide/roadmap.md)
+- [Contributing](guide/contributing.md)
+
 # Architecture
 
 - [Overview](architecture/overview.md)
 - [Layers of the monorepo](architecture/layers.md)
+- [Security model](design/security.md)
+- [Agent autonomy](design/autonomy.md)
 
 # Nabokov
 
@@ -14,6 +22,7 @@
 - [The core library](nabokov/core.md)
 - [The MCP server](nabokov/mcp.md)
   - [MCP tool reference](nabokov/mcp-tools.md)
+- [The database schema](nabokov/schema.md)
 - [The export format](nabokov/export-format.md)
 
 # Glust
