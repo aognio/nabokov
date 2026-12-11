@@ -108,7 +108,8 @@ pub fn add_tags_test() {
 
 pub fn parse_tag_test() {
   let assert Ok(Tag("theme", "loss")) = artifact.parse_tag("theme:loss")
-  let assert Error(_) = artifact.parse_tag("loss")
+  let assert Error("a tag looks like facet:value, such as character:Vera; this one has no colon: loss") =
+    artifact.parse_tag("loss")
 }
 
 pub fn remove_tags_test() {

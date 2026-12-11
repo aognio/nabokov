@@ -243,6 +243,9 @@ FAIL mcp_check.py stopped: $(tail -1 "$mcp_db.err")"; }
        check "mcp a refused approval is logged" \
          "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$3 == "agent:mcp" && $4 == "CanonChangeRefused"' | wc -l | tr -d ' ')" 1 ;;
   esac
+  # FR-MCP-007: every tool refuses calls that break its own schema with -32602.
+  errors_out="$(python3 -I "$here/examples/mcp_errors_check.py" "$n" 2>&1)" || fail=1
+  echo "$errors_out"
   # NFR-010: the tool reference in the book is made from a live run, so it
   # cannot drift from the server. Regenerate it with mcp_tool_docs.py.
   page="$here/../../docs/src/nabokov/mcp-tools.md"

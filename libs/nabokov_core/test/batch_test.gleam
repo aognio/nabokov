@@ -79,6 +79,8 @@ pub fn links_within_the_batch_and_to_saved_artifacts_test() {
 pub fn bad_links_are_named_by_item_test() {
   let assert Error("item 1: a link points to item 7, but the batch has 2 items") =
     batch.plan(ctx(), "p1", 1, [item("1", "A", [to(InBatch(7), "1")]), item("2", "B", [])])
+  let assert Error("item 1: a link points to item 5, but the batch has 1 item") =
+    batch.plan(ctx(), "p1", 1, [item("1", "A", [to(InBatch(5), "1")])])
   let assert Error("item 2: an artifact cannot link to itself") =
     batch.plan(ctx(), "p1", 1, [item("1", "A", []), item("2", "B", [to(InBatch(2), "2")])])
   let assert Error(message) =

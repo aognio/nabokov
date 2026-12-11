@@ -106,6 +106,26 @@ A tool that runs and is refused (for example, a project that does not
 exist) is not a protocol error: the reply is a normal result with `isError: true`,
 so the AI can read the message and try again.
 
+Arguments are checked against the tool's own schema before the tool runs,
+so a bad call gets the same -32602 error whatever the database holds
+(FR-MCP-007). The checks, in order:
+
+- An argument the schema does not list: `unknown argument colour; this tool
+  takes project, kind, title, content, epistemic, tags`. A misspelt argument
+  is refused, not dropped.
+- A required argument left out: `title is required`.
+- The wrong JSON type: `depth must be a whole number`, `tags must be a list of
+  strings`.
+- A value outside a list of choices: `status must be one of exploratory,
+  candidate, ...; got canonical`.
+
+Then the tool checks meaning (a tag without a colon, a depth over 5, an
+alias with an unknown kind code, which lists the codes). The library does
+this for any server whose schemas say `"additionalProperties": false`.
+`examples/mcp_errors_check.py` breaks every tool's schema in each of these
+ways and expects -32602 every time, so a new tool is covered without new
+test code.
+
 ## How it is built
 
 - `libs/mcp_protocol` is the protocol without a transport: it takes a line

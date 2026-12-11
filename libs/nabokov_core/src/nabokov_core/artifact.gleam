@@ -117,7 +117,7 @@ pub fn parse_tag(input: String) -> Result(Tag, String) {
         True, _ -> Ok(Tag(facet, value))
       }
     }
-    _ -> Error("tags look like facet:value, e.g. character:Vera: " <> input)
+    _ -> Error("a tag looks like facet:value, such as character:Vera; this one has no colon: " <> input)
   }
 }
 

@@ -278,15 +278,175 @@ fn tools_call(
   case name {
     Error(Nil) -> error(id, invalid_params, "Invalid params: tools/call needs a tool name")
     Ok(name) ->
-      case list.any(server.tools, fn(tool) { tool.name == name }), arguments {
-        False, _ -> error(id, invalid_params, "Unknown tool: " <> name)
-        True, glust_json.Object(_) ->
-          case answer(session, CallTool(name, arguments)) {
-            ToolAnswer(tool_outcome) -> outcome(id, name, tool_outcome)
-            other -> unexpected(id, other)
+      case list.find(server.tools, fn(tool) { tool.name == name }), arguments {
+        Error(Nil), _ -> error(id, invalid_params, "Unknown tool: " <> name)
+        Ok(tool), glust_json.Object(given) ->
+          case check_arguments(tool.input_schema, given) {
+            Error(message) -> error(id, invalid_params, "Invalid arguments for " <> name <> ": " <> message)
+            Ok(Nil) ->
+              case answer(session, CallTool(name, arguments)) {
+                ToolAnswer(tool_outcome) -> outcome(id, name, tool_outcome)
+                other -> unexpected(id, other)
+              }
           }
-        True, _ -> error(id, invalid_params, "Invalid params: arguments must be an object")
+        Ok(_), _ -> error(id, invalid_params, "Invalid params: arguments must be an object")
       }
+  }
+}
+
+/// Checks the arguments against the parts of the tool's JSON Schema that
+/// clients most often get wrong, before the tool runs: unlisted arguments
+/// (when `additionalProperties` is false), missing required ones, the JSON
+/// type of each listed one (string, integer, number, boolean, array with
+/// typed items, object) and string `enum`s. So a bad call gets the same
+/// -32602 error whatever the database holds, and the schema a client reads
+/// is the schema the server applies. Tools still check meaning themselves.
+fn check_arguments(schema: Json, given: List(#(String, Json))) -> Result(Nil, String) {
+  let properties = case glust_json.field(schema, "properties") {
+    Ok(glust_json.Object(properties)) -> properties
+    _ -> []
+  }
+  let required = case glust_json.field(schema, "required") {
+    Ok(glust_json.Array(names)) -> list.filter_map(names, json_string)
+    _ -> []
+  }
+  use _ <- then_check(unknown_arguments(schema, given))
+  use _ <- then_check(missing_arguments(required, given))
+  each_ok(given, fn(argument) {
+    case list.key_find(properties, argument.0) {
+      Ok(spec) -> check_value(argument.0, spec, argument.1)
+      Error(Nil) -> Ok(Nil)
+    }
+  })
+}
+
+fn missing_arguments(required: List(String), given: List(#(String, Json))) -> Result(Nil, String) {
+  each_ok(required, fn(name) {
+    case list.key_find(given, name) {
+      Ok(_) -> Ok(Nil)
+      Error(Nil) -> Error(name <> " is required")
+    }
+  })
+}
+
+fn check_value(name: String, spec: Json, value: Json) -> Result(Nil, String) {
+  let kind = glust_json.field(spec, "type") |> result_string
+  case kind, value {
+    Ok("string"), glust_json.String(text) -> check_enum(name, spec, text)
+    Ok("string"), _ -> Error(name <> " must be a string")
+    Ok("integer"), glust_json.Int(_) -> Ok(Nil)
+    Ok("integer"), _ -> Error(name <> " must be a whole number")
+    Ok("number"), glust_json.Int(_) | Ok("number"), glust_json.Float(_) -> Ok(Nil)
+    Ok("number"), _ -> Error(name <> " must be a number")
+    Ok("boolean"), glust_json.Bool(_) -> Ok(Nil)
+    Ok("boolean"), _ -> Error(name <> " must be true or false")
+    Ok("object"), glust_json.Object(_) -> Ok(Nil)
+    Ok("object"), _ -> Error(name <> " must be an object")
+    Ok("array"), glust_json.Array(items) -> check_items(name, spec, items)
+    Ok("array"), _ -> Error(name <> " must be " <> list_of(spec))
+    _, _ -> Ok(Nil)
+  }
+}
+
+fn check_enum(name: String, spec: Json, text: String) -> Result(Nil, String) {
+  case glust_json.field(spec, "enum") {
+    Ok(glust_json.Array(choices)) -> {
+      let choices = list.filter_map(choices, json_string)
+      case list.contains(choices, text) {
+        True -> Ok(Nil)
+        False -> Error(name <> " must be one of " <> join(choices) <> "; got " <> text)
+      }
+    }
+    _ -> Ok(Nil)
+  }
+}
+
+fn check_items(name: String, spec: Json, items: List(Json)) -> Result(Nil, String) {
+  case glust_json.field(spec, "items") {
+    Ok(item_spec) ->
+      case list.all(items, fn(item) { check_value(name, item_spec, item) == Ok(Nil) }) {
+        True -> Ok(Nil)
+        False -> Error(name <> " must be " <> list_of(spec))
+      }
+    Error(Nil) -> Ok(Nil)
+  }
+}
+
+/// "a list of strings", "a list of objects", or "a list".
+fn list_of(spec: Json) -> String {
+  case glust_json.field(spec, "items") {
+    Ok(item_spec) ->
+      case glust_json.field(item_spec, "type") |> result_string {
+        Ok("string") -> "a list of strings"
+        Ok("object") -> "a list of objects"
+        Ok("integer") -> "a list of whole numbers"
+        _ -> "a list"
+      }
+    Error(Nil) -> "a list"
+  }
+}
+
+fn json_string(value: Json) -> Result(String, Nil) {
+  case value {
+    glust_json.String(text) -> Ok(text)
+    _ -> Error(Nil)
+  }
+}
+
+/// The first error `check` gives for an item, or Ok. (The Glust standard
+/// library has no `list.try_each` yet.)
+fn each_ok(items: List(a), check: fn(a) -> Result(Nil, String)) -> Result(Nil, String) {
+  case items {
+    [] -> Ok(Nil)
+    [first, ..rest] ->
+      case check(first) {
+        Ok(Nil) -> each_ok(rest, check)
+        Error(message) -> Error(message)
+      }
+  }
+}
+
+fn then_check(value: Result(a, e), next: fn(a) -> Result(b, e)) -> Result(b, e) {
+  case value {
+    Ok(v) -> next(v)
+    Error(e) -> Error(e)
+  }
+}
+
+/// A schema with `"additionalProperties": false` refuses arguments it does
+/// not list, so a misspelt argument (`tag` for `tags`) is an error, not
+/// silently dropped. Other schemas accept anything, as JSON Schema says.
+fn unknown_arguments(schema: Json, given: List(#(String, Json))) -> Result(Nil, String) {
+  case glust_json.field(schema, "additionalProperties"), glust_json.field(schema, "properties") {
+    Ok(glust_json.Bool(False)), Ok(glust_json.Object(properties)) -> {
+      let known = list.map(properties, fn(p) { p.0 })
+      case list.filter(given, fn(g) { !list.contains(known, g.0) }) {
+        [] -> Ok(Nil)
+        unknown ->
+          Error(
+            plural(list.length(unknown), "unknown argument ", "unknown arguments ")
+            <> join(list.map(unknown, fn(u) { u.0 }))
+            <> "; this tool takes "
+            <> join(known),
+          )
+      }
+    }
+    _, _ -> Ok(Nil)
+  }
+}
+
+fn plural(count: Int, one: String, many: String) -> String {
+  case count {
+    1 -> one
+    _ -> many
+  }
+}
+
+fn join(names: List(String)) -> String {
+  case names {
+    [] -> "nothing"
+    [only] -> only
+    [first, ..rest] -> first <> ", " <> join(rest)
   }
 }
 

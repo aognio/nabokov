@@ -77,7 +77,12 @@ pub fn parse_kind(code: String) -> Result(ArtifactKind, String) {
 }
 
 pub fn is_known_prefix(prefix: String) -> Bool {
-  list.contains(list.map(all_kinds(), kind_prefix), prefix)
+  list.contains(all_prefixes(), prefix)
+}
+
+/// The kind codes used in aliases, each once, in kind order (HYP serves two kinds).
+pub fn all_prefixes() -> List(String) {
+  list.unique(list.map(all_kinds(), kind_prefix))
 }
 
 pub type EpistemicStatus {

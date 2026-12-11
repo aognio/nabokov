@@ -15,6 +15,28 @@ fn server() -> mcp_protocol.Server {
       input_schema: glust_json.Object([#("type", glust_json.String("object"))]),
     ),
     ToolSpec(name: "fail", description: "Always fails.", input_schema: glust_json.Object([])),
+    ToolSpec(
+      name: "strict",
+      description: "Repeat the text; takes nothing else.",
+      input_schema: glust_json.Object([
+        #("type", glust_json.String("object")),
+        #("properties", glust_json.Object([
+          #("text", glust_json.Object([#("type", glust_json.String("string"))])),
+          #("loud", glust_json.Object([#("type", glust_json.String("boolean"))])),
+          #("count", glust_json.Object([#("type", glust_json.String("integer"))])),
+          #("mode", glust_json.Object([
+            #("type", glust_json.String("string")),
+            #("enum", glust_json.Array([glust_json.String("plain"), glust_json.String("fancy")])),
+          ])),
+          #("tags", glust_json.Object([
+            #("type", glust_json.String("array")),
+            #("items", glust_json.Object([#("type", glust_json.String("string"))])),
+          ])),
+        ])),
+        #("required", glust_json.Array([glust_json.String("text")])),
+        #("additionalProperties", glust_json.Bool(False)),
+      ]),
+    ),
   ], resource_templates: [], prompts: [])
 }
 
@@ -29,6 +51,8 @@ fn call(_session: mcp_protocol.Session, name: String, arguments: glust_json.Json
   case name, glust_json.field(arguments, "text") {
     "echo", Ok(glust_json.String(text)) -> ToolText(text, None)
     "echo", _ -> BadArguments("text must be a string")
+    "strict", Ok(glust_json.String(text)) -> ToolText(text, None)
+    "strict", _ -> BadArguments("text must be a string")
     "fail", _ -> ToolFailed("it broke")
     _, _ -> NoSuchTool
   }
@@ -106,6 +130,41 @@ pub fn protocol_errors_test() {
     string.contains(
       send("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":[1]}}"),
       "arguments must be an object",
+    )
+}
+
+fn call_line(tool: String, arguments: String) -> String {
+  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"" <> tool <> "\",\"arguments\":" <> arguments <> "}}"
+}
+
+pub fn strict_schema_refuses_unknown_arguments_test() {
+  let assert True =
+    string.contains(
+      send(call_line("strict", "{\"text\":\"hi\",\"tag\":\"x\"}")),
+      "Invalid arguments for strict: unknown argument tag; this tool takes text, loud, count, mode, tags",
+    )
+  let assert True =
+    string.contains(send(call_line("strict", "{\"a\":1,\"b\":2}")), "unknown arguments a, b; this tool takes text, loud, count, mode, tags")
+  let assert True = string.contains(send(call_line("strict", "{\"text\":\"hi\"}")), "\"text\":\"hi\"")
+  // A schema without additionalProperties: false accepts anything.
+  let assert True = string.contains(send(call_line("echo", "{\"text\":\"hi\",\"tag\":\"x\"}")), "\"isError\":false")
+}
+
+pub fn schema_is_checked_before_the_tool_runs_test() {
+  let refused = fn(arguments, message) {
+    string.contains(send(call_line("strict", arguments)), "Invalid arguments for strict: " <> message)
+  }
+  let assert True = refused("{}", "text is required")
+  let assert True = refused("{\"text\":3}", "text must be a string")
+  let assert True = refused("{\"text\":\"a\",\"loud\":\"yes\"}", "loud must be true or false")
+  let assert True = refused("{\"text\":\"a\",\"count\":1.5}", "count must be a whole number")
+  let assert True = refused("{\"text\":\"a\",\"mode\":\"odd\"}", "mode must be one of plain, fancy; got odd")
+  let assert True = refused("{\"text\":\"a\",\"tags\":[\"x\",2]}", "tags must be a list of strings")
+  let assert True = refused("{\"text\":\"a\",\"tags\":\"x\"}", "tags must be a list of strings")
+  let assert True =
+    string.contains(
+      send(call_line("strict", "{\"text\":\"a\",\"loud\":true,\"count\":2,\"mode\":\"fancy\",\"tags\":[\"x\"]}")),
+      "\"isError\":false",
     )
 }
 

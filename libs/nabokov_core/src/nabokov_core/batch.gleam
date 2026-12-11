@@ -147,8 +147,10 @@ fn link_one(
                 "a link points to item "
                 <> int.to_string(k)
                 <> ", but the batch has "
-                <> int.to_string(list.length(made))
-                <> " items",
+                <> case list.length(made) {
+                  1 -> "1 item"
+                  n -> int.to_string(n) <> " items"
+                },
               )
           }
       }

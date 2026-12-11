@@ -34,9 +34,19 @@ pub fn parse_reference(input: String) -> Result(Reference, String) {
           case kinds.is_known_prefix(string.uppercase(prefix)) && text.is_digits(rest) {
             True -> number_reference(rest)
             False ->
-              case is_uuid(trimmed) {
-                True -> Ok(ByMachineId(string.lowercase(trimmed)))
-                False -> Error("not an artifact reference: " <> input)
+              case is_uuid(trimmed), text.is_digits(rest) {
+                True, _ -> Ok(ByMachineId(string.lowercase(trimmed)))
+                False, True ->
+                  Error(
+                    "not an artifact reference: "
+                    <> input
+                    <> " ("
+                    <> string.uppercase(prefix)
+                    <> " is not a kind code; the codes are "
+                    <> string.join(kinds.all_prefixes(), ", ")
+                    <> ")",
+                  )
+                False, False -> Error("not an artifact reference: " <> input)
               }
           }
         Error(_) -> Error("not an artifact reference: " <> input)
