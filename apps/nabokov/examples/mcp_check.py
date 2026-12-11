@@ -50,7 +50,7 @@ async def main(program, db):
                 "project_list", "project_get", "project_create",
                 "artifact_create", "artifact_get", "artifact_search",
                 "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
-                "source_create", "source_get", "capture_creative_contributions"]))
+                "source_create", "source_get", "capture_creative_contributions", "artifact_set_canon"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -167,6 +167,17 @@ async def main(program, db):
             check("mcp a refused batch uses no numbers",
                   not error and int(data["artifacts"][0]["number"]) == after_good + 1)
 
+            # Canon (FR-CAN-002, FR-MCP-006): an agent proposes, the author decides.
+            error, text, data = await call("artifact_set_canon", {
+                "project": "Lighthouse", "reference": scene_alias, "status": "candidate",
+                "reason": "The storm scene carries the ledger idea."})
+            check("mcp an agent may propose a candidate", not error and data["canon_status"] == "candidate")
+            error, text, data = await call("artifact_set_canon", {
+                "project": "Lighthouse", "reference": scene_alias, "status": "approved", "reason": "It is good."})
+            check("mcp an agent cannot approve canon", error and "only the author" in text and "recorded" in text)
+            error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": scene_alias})
+            check("mcp a refused approval changes nothing", data["canon_status"] == "candidate")
+
             # Resources (FR-MCP-004) and prompts (FR-MCP-005).
             resources = await session.list_resources()
             project_res = [r for r in resources.resources if r.name == "Lighthouse"]
@@ -230,6 +241,10 @@ async def main(program, db):
                 ("capture_creative_contributions",
                  {"project": "Lighthouse", "items": [{"kind": "idea", "title": "T", "content": "C", "dates": ["1999"]}]},
                  "item 1: dates look like"),
+                ("artifact_set_canon", {"project": "Lighthouse", "reference": "1", "status": "approved"},
+                 "reason is required"),
+                ("artifact_set_canon", {"project": "Lighthouse", "reference": "1", "status": "canonical", "reason": "x"},
+                 "unknown canon status"),
                 ("no_such_tool", {}, "Unknown tool"),
             ]:
                 try:

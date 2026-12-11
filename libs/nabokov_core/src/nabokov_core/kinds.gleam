@@ -133,9 +133,12 @@ pub fn canon_code(status: CanonStatus) -> String {
   }
 }
 
+pub fn all_canon() -> List(CanonStatus) {
+  [NotApplicable, Exploratory, Candidate, Approved, Superseded, Rejected]
+}
+
 pub fn parse_canon(code: String) -> Result(CanonStatus, String) {
-  let all = [NotApplicable, Exploratory, Candidate, Approved, Superseded, Rejected]
-  case list.find(all, fn(s) { canon_code(s) == code }) {
+  case list.find(all_canon(), fn(s) { canon_code(s) == code }) {
     Ok(status) -> Ok(status)
     Error(_) -> Error("unknown canon status: " <> code)
   }

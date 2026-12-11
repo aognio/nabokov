@@ -133,3 +133,22 @@ pub fn tag_counts_test() {
   let assert [#(Tag("place", "coast"), 3)] = artifact.tag_counts([a, b, b], "place")
   let assert [] = artifact.tag_counts([], "")
 }
+
+pub fn canon_refusal_event_records_the_request_test() {
+  let assert Ok(#(a, _)) =
+    artifact.capture(
+      event.Context(kinds.Author, "2026-12-11T07:00:00Z", "c"),
+      "p1",
+      1,
+      artifact.NewArtifact(kinds.Idea, "T", "C", kinds.Unverified, kinds.NotApplicable, [], [], details.none()),
+      "a1",
+      "h",
+      "e1",
+    )
+  let agent = event.Context(kinds.Agent("reader"), "2026-12-11T07:01:00Z", "c")
+  let assert False = artifact.may_set_canon(agent, kinds.Approved)
+  let evt = artifact.canon_refused(agent, a, kinds.Approved, "it is good", "e2")
+  let assert "CanonChangeRefused" = evt.event_type
+  let assert "a1" = evt.aggregate_id
+  let assert kinds.Agent("reader") = evt.actor
+}

@@ -17,7 +17,7 @@ import nabokov_core/batch
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
 import nabokov_core/ids
-import nabokov_core/kinds.{type Actor, type ArtifactKind, type EpistemicStatus}
+import nabokov_core/kinds.{type Actor, type ArtifactKind, type CanonStatus, type EpistemicStatus}
 import nabokov_core/link.{type Link, type LinkType}
 import nabokov_core/source.{type Source}
 
@@ -440,5 +440,36 @@ fn prefix(index: Int, f: Failure) -> Failure {
     Refused(message) -> Refused(label <> message)
     Usage(message) -> Usage(label <> message)
     Storage(message) -> Storage(label <> message)
+  }
+}
+
+/// Change an artifact's canon status (FR-CAN-002 to 005). Only the author may
+/// approve, reject or supersede; when anyone else asks, the refusal itself
+/// is recorded as a `CanonChangeRefused` event and nothing else changes.
+pub fn change_canon(
+  db: Connection,
+  current: Artifact,
+  to: CanonStatus,
+  reason: String,
+  ctx: Context,
+) -> Result(Artifact, Failure) {
+  case string.trim(reason) {
+    "" -> Error(Usage("say why: a canon change needs a reason"))
+    reason ->
+      case artifact.may_set_canon(ctx, to) {
+        True -> save(db, artifact.change_canon(ctx, current, to, reason, glust_uuid.v7()))
+        False -> {
+          let refused = artifact.canon_refused(ctx, current, to, reason, glust_uuid.v7())
+          case store.record_event(db, refused) {
+            Ok(_) ->
+              Error(Refused(
+                "only the author can mark an artifact "
+                <> kinds.canon_code(to)
+                <> "; agents may propose exploratory or candidate. The request was recorded.",
+              ))
+            Error(message) -> Error(Storage(message))
+          }
+        }
+      }
   }
 }

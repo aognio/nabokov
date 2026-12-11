@@ -176,6 +176,19 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
       ),
     ),
     ToolSpec(
+      name: "artifact_set_canon",
+      description: "Change an artifact's canon status, with a reason. You may propose material as exploratory or candidate. Approved, rejected and superseded are the author's decisions: such a request is refused, and the refusal is recorded for the author to see.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("The artifact's alias (IDE-000001), number (1) or id.")),
+          #("status", enum_schema("The new canon status.", list.map(kinds.all_canon(), kinds.canon_code))),
+          #("reason", string_schema("Why, in a sentence. Required.")),
+        ],
+        ["project", "reference", "status", "reason"],
+      ),
+    ),
+    ToolSpec(
       name: "source_create",
       description: "Register a source the novel draws on (a book, article, interview, web page). Returns its alias, such as SRC-000001. Only write what you know: blank fields stay empty and nothing is guessed.",
       input_schema: object_schema(
@@ -399,6 +412,8 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
       with_project(db, arguments, fn(project) { artifact_get_related(db, project, arguments) })
     "artifact_get_history" ->
       with_project(db, arguments, fn(project) { artifact_get_history(db, project, arguments) })
+    "artifact_set_canon" ->
+      with_project(db, arguments, fn(project) { artifact_set_canon(db, session, project, arguments) })
     "source_create" -> with_project(db, arguments, fn(project) { source_create(db, session, project, arguments) })
     "capture_creative_contributions" ->
       with_project(db, arguments, fn(project) { capture_contributions(db, session, project, arguments) })
@@ -621,6 +636,15 @@ fn artifact_get_history(db: Connection, project: Project, arguments: Json) -> To
       ),
     ]),
   )
+}
+
+fn artifact_set_canon(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "reference"))
+  use status <- argument(result.try(required_string(arguments, "status"), kinds.parse_canon))
+  use reason <- argument(required_string(arguments, "reason"))
+  use current <- done(service.find(db, project, reference))
+  use changed <- done(service.change_canon(db, current, status, reason, service.context(actor(session))))
+  structured(artifact.alias(changed) <> " is now " <> kinds.canon_code(changed.canon), artifact_json(changed))
 }
 
 fn source_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {

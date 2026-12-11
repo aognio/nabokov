@@ -230,13 +230,18 @@ check "mcp unknown method" "$(echo "$mcp_out" | sed -n 3p | grep -o '"code":-326
 check "mcp never answers a notification" "$(echo "$mcp_out" | wc -l | tr -d ' ')" 3
 if command -v python3 >/dev/null; then
   mcp_db="$NABOKOV_DB.mcp"
-  out="$(python3 -I "$here/examples/mcp_check.py" "$n" "$mcp_db" 2>/dev/null)" || fail=1
+  # A crash in the script fails the run with a line that says so (NFR-013).
+  out="$(python3 -I "$here/examples/mcp_check.py" "$n" "$mcp_db" 2>"$mcp_db.err")" \
+    || { fail=1; out="$out
+FAIL mcp_check.py stopped: $(tail -1 "$mcp_db.err")"; }
   echo "$out"
   # FR-MCP-008: changes made over MCP are recorded as the client, an agent.
   case "$out" in
     skip*) ;;
     *) check "mcp changes are the client's, as an agent" \
-         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '{print $3}' | sort -u)" "agent:mcp" ;;
+         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '{print $3}' | sort -u)" "agent:mcp"
+       check "mcp a refused approval is logged" \
+         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$3 == "agent:mcp" && $4 == "CanonChangeRefused"' | wc -l | tr -d ' ')" 1 ;;
   esac
 fi
 

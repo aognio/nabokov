@@ -311,6 +311,30 @@ pub fn change_canon(
   }
 }
 
+/// The event that records a canon change the actor was not allowed to make
+/// (FR-CAN-002: "refused and logged"). The artifact does not change.
+pub fn canon_refused(
+  ctx: Context,
+  artifact: Artifact,
+  to: CanonStatus,
+  reason: String,
+  event_id: String,
+) -> DomainEvent {
+  event.new(
+    ctx,
+    event_id,
+    "CanonChangeRefused",
+    artifact.project_id,
+    artifact.id,
+    JObject([
+      #("from", JString(kinds.canon_code(artifact.canon))),
+      #("to", JString(kinds.canon_code(to))),
+      #("reason", JString(reason)),
+      #("refusal", JString("only the author can mark an artifact " <> kinds.canon_code(to))),
+    ]),
+  )
+}
+
 pub fn add_tags(
   ctx: Context,
   artifact: Artifact,

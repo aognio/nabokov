@@ -201,6 +201,14 @@ pub fn capture(
   }
 }
 
+/// Append one event on its own, such as a refusal that changes nothing else.
+pub fn record_event(db: Connection, evt: DomainEvent) -> Result(Nil, String) {
+  case glust_sqlite.transaction(db, fn(tx) { append(tx, evt) }) {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
 /// Store a changed artifact and its event, in one transaction.
 pub fn update(db: Connection, a: Artifact, evt: DomainEvent) -> Result(Nil, String) {
   update_all(db, [#(a, evt)])

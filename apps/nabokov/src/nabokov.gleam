@@ -871,7 +871,10 @@ fn canon(
     _, Error(message), _ -> Error(Usage(message))
     _, _, Error(_) -> Error(Usage("say why with --reason"))
     Ok(current), Ok(s), Ok(reason) ->
-      save(db, artifact.change_canon(context(a), current, s, reason, glust_uuid.v7()), a)
+      case service.change_canon(db, current, s, reason, context(a)) {
+        Ok(changed) -> Ok(show(changed, a))
+        Error(f) -> Error(f)
+      }
   }
 }
 
