@@ -1,5 +1,8 @@
 import gleam/option.{None, Some}
 import nabokov_core/conversation.{Markdown, Message, Parsed, PlainText}
+import nabokov_core/event
+import nabokov_core/kinds
+import nabokov_core/source
 
 pub fn markdown_keeps_order_speakers_and_given_times_test() {
   let input =
@@ -83,4 +86,37 @@ pub fn formats_come_from_names_or_codes_test() {
   let assert Ok(PlainText) = conversation.format_for_file("chat.txt")
   let assert Error(_) = conversation.format_for_file("chat")
   let assert Ok(PlainText) = conversation.parse_format("text")
+}
+
+fn ctx() -> event.Context {
+  event.Context(actor: kinds.Agent("mcp"), now: "2026-12-11T07:00:00Z", correlation_id: "c1")
+}
+
+pub fn import_makes_a_conversation_source_test() {
+  let assert Ok(parsed) = conversation.parse_markdown("# Storm night\nURL: https://example.org/c/1\n## Ana\nHi.")
+  let assert Ok(#(imported, evt)) =
+    conversation.import_conversation(ctx(), "p1", 3, parsed, "", Markdown, "h1", "s1", "e1")
+  let assert "SRC-000003" = source.alias(imported.source)
+  let assert "Storm night" = imported.source.title
+  let assert source.ConversationSource = imported.source.source_type
+  let assert Some("https://example.org/c/1") = imported.source.url
+  let assert None = imported.source.date
+  let assert "ConversationImported" = evt.event_type
+  let assert "agent:mcp" = imported.source.created_by
+}
+
+pub fn a_title_is_given_or_the_import_is_refused_test() {
+  let assert Ok(parsed) = conversation.parse_plain("Ana: hi")
+  let assert Error("a conversation needs a title: the plain text has none, so give one") =
+    conversation.import_conversation(ctx(), "p1", 1, parsed, "  ", PlainText, "h", "s", "e")
+  let assert Ok(#(imported, _)) =
+    conversation.import_conversation(ctx(), "p1", 1, parsed, "Pasted chat", PlainText, "h", "s", "e")
+  let assert "Pasted chat" = imported.source.title
+}
+
+pub fn conversations_cannot_be_registered_by_hand_test() {
+  let draft = source.Draft("X", source.ConversationSource, "", "", "", "")
+  let assert Error("conversations are imported, not registered: use conversation import") =
+    source.register(ctx(), "p1", 1, draft, "s", "e")
+  let assert Ok(source.ConversationSource) = source.parse_type("conversation")
 }

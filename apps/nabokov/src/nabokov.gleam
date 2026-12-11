@@ -25,6 +25,7 @@ import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/conversation
 import nabokov_core/source.{type Source}
 import nabokov_core/text
 
@@ -119,6 +120,11 @@ fn run(a: Args) -> Result(String, Failure) {
     ["source", "get", reference] ->
       with_project(a, fn(db, project) { get_source(db, project, reference, a) })
     ["source", "list"] -> with_project(a, fn(db, project) { list_sources(db, project, a) })
+    ["conversation", "import", path] ->
+      with_project(a, fn(db, project) { import_conversation(db, project, path, a) })
+    ["conversation", "show", reference] ->
+      with_project(a, fn(db, project) { show_conversation(db, project, reference, a) })
+    ["conversation", "list"] -> with_project(a, fn(db, project) { list_conversations(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
   }
 }
@@ -152,6 +158,9 @@ Commands:
   source add --type TYPE --title TITLE [--author NAME] [--date DATE]
       [--url URL] [--notes TEXT]          source get SRC-000001    source list
       TYPE: book article interview video document personal_note
+  conversation import FILE [--format markdown|text|json] [--title TITLE]
+      (format from the extension: .md .txt .json; - reads standard input)
+  conversation show SRC-000002          conversation list
   mcp              serve the database to an AI client over MCP (stdio)
   doctor           check the database (integrity, numbers, events, links)
   backup PATH      write a consistent copy, then check it
@@ -1253,5 +1262,111 @@ fn move_into_place(staged: String, path: String, target: String, note: String) -
           Ok("restored " <> target <> " from " <> path <> ": " <> show_counts(counts) <> note)
         }
       }
+  }
+}
+
+// Conversations -------------------------------------------------------------
+
+fn import_conversation(db: Connection, project: store.Project, path: String, a: Args) -> Result(String, Failure) {
+  let format = case args.flag(a, "format"), path {
+    Ok(code), _ -> conversation.parse_format(code)
+    Error(_), "-" -> Error("reading standard input needs --format markdown, text or json")
+    Error(_), _ -> conversation.format_for_file(path)
+  }
+  let text = case path {
+    "-" -> process.read_all_input() |> result_fs("standard input")
+    _ -> glust_fs.read_text(path) |> result_fs(path)
+  }
+  case format, text {
+    Error(message), _ -> Error(Usage(message))
+    _, Error(message) -> Error(Usage(message))
+    Ok(f), Ok(input) ->
+      case service.import_conversation(db, project, input, f, args.flag_or(a, "title", ""), context(a)) {
+        Error(failure) -> Error(failure)
+        Ok(service.AlreadyImported(first)) ->
+          Ok(case args.has(a, "json") {
+            True -> json.to_string(json.JObject([#("already_imported", json.JBool(True)), #("source", source.snapshot(first))]))
+            False -> "already imported as " <> source.alias(first) <> "  " <> first.title
+          })
+        Ok(service.NewConversation(c)) ->
+          Ok(case args.has(a, "json") {
+            True -> json.to_string(conversation.snapshot(c))
+            False ->
+              "imported "
+              <> source.alias(c.source)
+              <> "  "
+              <> c.source.title
+              <> "\n"
+              <> int.to_string(list.length(c.messages))
+              <> " messages from "
+              <> conversation.format_code(c.format)
+          })
+      }
+  }
+}
+
+fn result_fs(outcome: Result(String, glust_fs.FsError), name: String) -> Result(String, String) {
+  case outcome {
+    Ok(text) -> Ok(text)
+    Error(glust_fs.NotFound(_)) -> Error("no such file: " <> name)
+    Error(glust_fs.PermissionDenied(_)) -> Error("cannot read " <> name <> ": permission denied")
+    Error(glust_fs.NotText(_)) -> Error(name <> " is not UTF-8 text")
+    Error(glust_fs.Other(_, message)) -> Error("cannot read " <> name <> ": " <> message)
+    Error(_) -> Error("cannot read " <> name)
+  }
+}
+
+fn show_conversation(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case service.get_conversation(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(view) ->
+      case args.has(a, "json") {
+        True -> Ok(json.to_string(service.view_snapshot(view)))
+        False -> {
+          let header =
+            [source.alias(view.source) <> "  " <> view.source.title]
+            |> list.append(case view.external_id {
+              Some(id) -> ["external id: " <> id]
+              None -> []
+            })
+            |> list.append(case view.source.url {
+              Some(url) -> ["url: " <> url]
+              None -> []
+            })
+            |> list.append([
+              "format: " <> view.format <> "  messages: " <> int.to_string(list.length(view.messages)),
+            ])
+          let messages =
+            list.map(view.messages, fn(m) {
+              "--- message "
+              <> int.to_string(m.position)
+              <> case m.speaker {
+                Some(name) -> "  " <> name
+                None -> ""
+              }
+              <> case m.sent_at {
+                Some(time) -> "  " <> time
+                None -> ""
+              }
+              <> "\n"
+              <> m.text
+            })
+          Ok(string.join(list.append(header, messages), "\n"))
+        }
+      }
+  }
+}
+
+fn list_conversations(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case store.list_sources(db, project.id) {
+    Error(message) -> Error(Storage(message))
+    Ok(sources) -> {
+      let conversations = list.filter(sources, fn(s) { s.source_type == source.ConversationSource })
+      case args.has(a, "json"), conversations {
+        True, _ -> Ok(json.to_string(json.JArray(list.map(conversations, source.snapshot))))
+        False, [] -> Ok("no conversations yet; import one with: nabokov conversation import FILE")
+        False, _ -> Ok(string.join(list.map(conversations, fn(s) { source.alias(s) <> "  " <> s.title }), "\n"))
+      }
+    }
   }
 }

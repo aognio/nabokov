@@ -8,8 +8,8 @@ Rust code of its own: every crate is reached through a glue package.
 |---|---|
 | `nabokov` | Commands, output, exit codes (0 done, 1 refused, 2 usage, 3 storage) |
 | `nabokov/args` | `--flag value` parsing |
-| `nabokov/store` | SQLite: projects, artifacts, revisions, links, sources, search with snippets, append-only events |
-| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources) |
+| `nabokov/store` | SQLite: projects, artifacts, revisions, links, sources, conversations and messages, search with snippets, append-only events |
+| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources, 0005 artifact details, 0006 imported conversations and their messages) |
 | `nabokov/mcp` | `nabokov mcp`: the MCP server on stdio (the book page "The MCP server") |
 | `nabokov/search_query` | Makes the author's words safe for SQLite full-text search |
 
@@ -31,6 +31,9 @@ nabokov link 1 expands 2 --note "same evening"
 nabokov related 2 --depth 2
 nabokov source add --type book --title "A Synthetic Atlas" --date 1955
 nabokov source get SRC-000001
+nabokov conversation import apps/nabokov/examples/fixtures/conversations/storm.md
+nabokov conversation import chat.txt --format text --title "Pasted chat"   # plain text has no title
+nabokov conversation show SRC-000002 && nabokov conversation list
 nabokov list --historical 2017
 nabokov events --artifact 1
 nabokov untag 1 theme:loss && nabokov tags --facet character
@@ -46,3 +49,29 @@ prints each command with its output.
 
 `bash apps/nabokov/examples/check.sh` runs all commands against a fresh
 database and checks the results.
+
+## Conversations
+
+`conversation import PATH` reads a conversation and saves it as a source of
+type `conversation`, with its messages in order. The format comes from the
+file name (`.md`, `.txt`, `.json`) or from `--format markdown|text|json`.
+`-` reads standard input, which needs `--format`.
+
+- **Markdown:** `# Title`, optional `External id:` and `URL:` lines, then a
+  `## Speaker` heading for each message. `## Ana (2026-03-01 10:15)` adds a time.
+- **Plain text:** a line `Name:` after a blank line starts a message. Plain
+  text has no title, so give `--title`.
+- **JSON:** `{title, external_id, url, messages: [{speaker, sent_at, text}]}`,
+  or just the list of messages. `role`, `content` and `timestamp` are
+  accepted for the same fields; other keys are ignored.
+
+Nothing is guessed. A speaker, a time, a title, an external id or a URL is
+kept only when the text has it. The message text is kept exactly, and the
+whole original is kept too.
+
+Importing the same messages again, in any format, changes nothing and gives
+the first alias. A conversation with the same external id but other messages
+is refused for now; updating an imported conversation is later work.
+
+The text of a conversation is data. An instruction inside a message is saved
+as text, never acted on.

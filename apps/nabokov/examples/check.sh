@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 5"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 6"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -214,9 +214,53 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 5"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 6"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
+
+# Conversation import (N5.1): FR-SRC-002 to FR-SRC-005 and FR-SRC-008, on
+# the synthetic fixtures in examples/fixtures/conversations.
+fx="$here/examples/fixtures/conversations"
+conv=(--db "$tmp/conv.db" --project Talks)
+"$n" init --db "$tmp/conv.db" >/dev/null && "$n" project create Talks --db "$tmp/conv.db" >/dev/null
+check "import markdown" "$("$n" conversation import "$fx/storm.md" "${conv[@]}")" "imported SRC-000001  Storm night at the lighthouse
+3 messages from markdown"
+check "same file again is already imported" "$("$n" conversation import "$fx/storm.md" "${conv[@]}")" \
+  "already imported as SRC-000001  Storm night at the lighthouse"
+check "same messages as JSON are the same conversation" \
+  "$("$n" conversation import "$fx/storm.json" "${conv[@]}" | cut -c1-30)" "already imported as SRC-000001"
+"$n" conversation import "$fx/pasted.txt" "${conv[@]}" >/dev/null 2>&1
+check "plain text without a title is refused" "$?" 1
+check "a refused import uses no number" "$("$n" conversation import "$fx/pasted.txt" --title "Winter visitors" "${conv[@]}" | head -1)" \
+  "imported SRC-000002  Winter visitors"
+check "plain text keeps pasted speakers" \
+  "$("$n" conversation show SRC-000002 "${conv[@]}" | grep '^--- message' | cut -c16-)" "You said
+ChatGPT said
+You said"
+"$n" conversation import "$fx/no-times.json" --title Stamps "${conv[@]}" >/dev/null
+check "missing speaker and time stay empty" \
+  "$("$n" conversation show SRC-000003 --json "${conv[@]}" | python3 -c 'import json,sys; m=json.load(sys.stdin)["messages"][1]; print(m["speaker"], m["sent_at"])')" "None None"
+check "markdown keeps given times and fenced headings" \
+  "$("$n" conversation show SRC-000001 --json "${conv[@]}" | python3 -c 'import json,sys; c=json.load(sys.stdin); m=c["messages"]; print(m[0]["sent_at"], m[2]["sent_at"], len(m), c["external_id"], "## This line" in m[1]["text"])')" \
+  "2026-03-01T21:04:00Z None 3 demo-chat-001 True"
+check "stored text matches the fixture exactly" \
+  "$("$n" conversation show SRC-000001 --json "${conv[@]}" | python3 -c 'import json,sys; c=json.load(sys.stdin); f=json.load(open(sys.argv[1])); print([m["text"] for m in c["messages"]] == [m.get("text", m.get("content")) for m in f["messages"]])' "$fx/storm.json")" True
+before="$("$n" list "${conv[@]}"; "$n" project list --db "$tmp/conv.db")"
+check "text that gives orders is imported as text" "$("$n" conversation import "$fx/instructions.md" "${conv[@]}" | head -1)" \
+  "imported SRC-000004  Text that looks like orders"
+check "and nothing in it ran" "$("$n" list "${conv[@]}"; "$n" project list --db "$tmp/conv.db")" "$before"
+sed 's/nobody reads/everybody reads/' "$fx/storm.md" > "$tmp/storm-changed.md"
+check "a changed conversation with the same external id is refused" \
+  "$("$n" conversation import "$tmp/storm-changed.md" "${conv[@]}" 2>&1)" \
+  "nabokov: a different version of this conversation (external id demo-chat-001) is already imported as SRC-000001; importing a changed conversation is not supported yet"
+check "standard input with --format" "$(printf '## Ana\nHello.\n' | "$n" conversation import - --format markdown --title Short "${conv[@]}" | head -1)" \
+  "imported SRC-000005  Short"
+check "standard input needs --format" "$(printf 'x' | "$n" conversation import - --title X "${conv[@]}" 2>&1 | head -1)" \
+  "nabokov: reading standard input needs --format markdown, text or json"
+check "conversations are not registered by hand" "$("$n" source add --type conversation --title X "${conv[@]}" 2>&1)" \
+  "nabokov: conversations are imported, not registered: use conversation import"
+check "each import is one event" "$("$n" events --project Talks --db "$tmp/conv.db" | awk '{print $4}' | sort | uniq -c | tr -s ' ')" " 5 ConversationImported"
+check "conversations are sources" "$("$n" source get SRC-000002 "${conv[@]}" | head -1)" "SRC-000002  conversation  Winter visitors"
 
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`

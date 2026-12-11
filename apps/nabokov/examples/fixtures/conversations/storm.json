@@ -1,0 +1,8 @@
+{
+  "title": "Storm night, exported again",
+  "messages": [
+    {"speaker": "Author", "sent_at": "2026-03-01T21:04:00Z", "text": "The keeper writes the weather in a ledger nobody reads."},
+    {"role": "Assistant", "timestamp": "2026-03-01T21:04:30Z", "content": "What if the storm makes him read it aloud?\n\n```text\n## This line is inside a code block, not a new message.\n```"},
+    {"speaker": "Author", "text": "Yes. The lamp fails and he reads by candle.", "rating": 5}
+  ]
+}

@@ -12,6 +12,7 @@ pub fn migrations() -> List(Migration) {
     Migration(3, "links between artifacts", migration_0003),
     Migration(4, "sources", migration_0004),
     Migration(5, "artifact details", migration_0005),
+    Migration(6, "imported conversations", migration_0006),
   ]
 }
 
@@ -148,4 +149,34 @@ ALTER TABLE artifacts ADD COLUMN importance TEXT;
 ALTER TABLE artifacts ADD COLUMN language TEXT;
 ALTER TABLE artifacts ADD COLUMN editorial TEXT;
 ALTER TABLE artifacts ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
+"
+
+/// FR-SRC-002 to FR-SRC-005: an imported conversation is a source of type
+/// `conversation`. `content_hash` covers the messages only (speaker, time,
+/// text, in order), so the same conversation is found again whatever file
+/// it came in; `original` is the text as given, with its own hash. Missing
+/// speakers, times, ids and URLs stay NULL.
+const migration_0006 = "
+CREATE TABLE conversations (
+  source_id TEXT PRIMARY KEY REFERENCES sources(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  external_id TEXT,
+  format TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  original TEXT NOT NULL,
+  original_hash TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  UNIQUE (project_id, content_hash)
+);
+CREATE UNIQUE INDEX conversations_external ON conversations(project_id, external_id) WHERE external_id IS NOT NULL;
+CREATE TABLE messages (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL REFERENCES conversations(source_id),
+  position INTEGER NOT NULL,
+  speaker TEXT,
+  sent_at TEXT,
+  text TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  UNIQUE (source_id, position)
+);
 "

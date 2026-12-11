@@ -53,7 +53,8 @@ argument and a real request and reply for each tool.
 | `artifact_get_related` | `project`, `reference`; optional `type`, `depth` (1 to 5, default 1) | `links`: the open links, each with `direction` (`in`/`out`) and `other`; `related`: artifacts within `depth` links, each with `distance` |
 | `artifact_get_history` | `project`, `reference` | `revisions`, oldest first: number, title, text, hash, who and when |
 | `source_create` | `project`, `title`, `type`; optional `author`, `date`, `url`, `notes` | the source, such as `SRC-000001`. Fields not given stay empty. |
-| `source_get` | `project`, `reference` (`SRC-000001`, number or id) | the source |
+| `source_get` | `project`, `reference` (`SRC-000001`, number or id) | the source; for a conversation, also `external_id`, `format`, `content_hash` and its `messages` in order, each with `id`, `position`, `speaker`, `sent_at`, `text` and `content_hash` |
+| `conversation_import` | `project`, `text`, `format` (`markdown`, `text`, `json`); optional `title` | `already_imported`, the `source`, and for a new import the `external_id`, `format`, `content_hash` and number of `messages`. The same messages again give `already_imported: true` and the first source. Plain text has no title, so give one. |
 | `artifact_set_canon` | `project`, `reference`, `status`, `reason` | the artifact. An agent may set `exploratory` or `candidate`. `approved`, `rejected` and `superseded` are the author's: the request is refused (`isError`), nothing changes, and a `CanonChangeRefused` event records who asked, the move and the reason. |
 | `capture_creative_contributions` | `project`, `items` (1 to 50): each has `kind`, `title`, `content`; optional `epistemic`, `tags`, `dates` (`historical:2017`, `fictional:~1999`), `links` (`type`, `to`: `#2` for another item or a saved alias, optional `note`, `epistemic`) | `aliases` in item order, `artifacts`, and the number of `links`. All items are saved in one transaction, or none: the error names the item (`item 3: ...`), and a refused batch uses no numbers. A field it does not know, such as `source_span`, is refused rather than dropped. |
 
@@ -61,8 +62,10 @@ An artifact made with `artifact_create` starts as `not_applicable`. Canon
 changes go through `artifact_set_canon`, which applies the same rule as the
 command line (FR-CAN-002): an agent proposes, the author decides.
 
-Conversation import and context building (FR-MCP-002) wait for the
-conversation and context work of N5.
+Conversation import follows the same rules as `nabokov conversation
+import` (see the program's page): nothing is guessed, and the text of a
+conversation is stored as data, never acted on. Context building
+(FR-MCP-002) waits for the context work of N5.
 
 ## Resources
 

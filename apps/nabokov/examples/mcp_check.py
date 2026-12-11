@@ -50,7 +50,8 @@ async def main(program, db):
                 "project_list", "project_get", "project_create",
                 "artifact_create", "artifact_get", "artifact_search",
                 "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
-                "source_create", "source_get", "capture_creative_contributions", "artifact_set_canon"]))
+                "source_create", "source_get", "capture_creative_contributions", "artifact_set_canon",
+                "conversation_import"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -129,6 +130,27 @@ async def main(program, db):
             check("mcp source_get", not error and data["title"] == "Notes on coastal weather")
             error, text, data = await call("source_get", {"project": "Lighthouse", "reference": "SRC-000009"})
             check("mcp source_get unknown source is a tool error", error)
+
+            # Synthetic demo conversation.
+            talk = ("# Talk about the storm\n\nExternal id: talk-7\n\n## Ana (2026-03-01 10:15)\n\n"
+                    "What if the lamp fails?\n\n## Claude\n\nThen the keeper reads the ledger aloud.\n")
+            imported = {"project": "Lighthouse", "text": talk, "format": "markdown"}
+            error, text, data = await call("conversation_import", imported)
+            check("mcp conversation_import", not error and data["already_imported"] is False
+                  and data["source"]["alias"] == "SRC-000002" and data["messages"] == 2
+                  and data["external_id"] == "talk-7")
+            error, text, data = await call("conversation_import", imported)
+            check("mcp conversation_import again changes nothing",
+                  not error and data["already_imported"] is True and data["source"]["alias"] == "SRC-000002")
+            error, text, data = await call("source_get", {"project": "Lighthouse", "reference": "SRC-000002"})
+            check("mcp source_get shows the messages", not error and data["alias"] == "SRC-000002"
+                  and data["type"] == "conversation" and data["external_id"] == "talk-7"
+                  and [m["speaker"] for m in data["messages"]] == ["Ana", "Claude"]
+                  and data["messages"][1]["text"] == "Then the keeper reads the ledger aloud.")
+            error, text, data = await call("conversation_import", {
+                "project": "Lighthouse", "text": "Ana: hello\n\nClaude: hi", "format": "text"})
+            check("mcp conversation_import without a title is a tool error",
+                  error and "a conversation needs a title" in text)
 
             # Batches: all items or none (FR-MCP-003).
             def contribution(n, **extra):
@@ -250,6 +272,8 @@ async def main(program, db):
                 ("artifact_create", dict(fragment, colour="red"), "unknown argument colour; this tool takes project"),
                 ("artifact_get", {"project": "Lighthouse", "reference": "UNQ-000001"}, "UNQ is not a kind code"),
                 ("artifact_get", {"project": "No such project", "reference": 7}, "reference must be a string"),
+                ("conversation_import", {"project": "Lighthouse", "text": "x", "format": "html"},
+                 "format must be one of markdown, text, json"),
                 ("no_such_tool", {}, "Unknown tool"),
             ]:
                 try:

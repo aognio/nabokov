@@ -11,6 +11,10 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import nabokov_core/event.{type Context, type DomainEvent}
+import nabokov_core/json.{JArray, JInt, JNull, JObject, JString}
+import nabokov_core/kinds
+import nabokov_core/source.{type Source, ConversationSource, Source}
 import nabokov_core/text
 
 pub type Format {
@@ -24,6 +28,14 @@ pub fn format_code(format: Format) -> String {
     Markdown -> "markdown"
     PlainText -> "text"
     JsonFormat -> "json"
+  }
+}
+
+fn format_name(format: Format) -> String {
+  case format {
+    Markdown -> "Markdown"
+    PlainText -> "plain text"
+    JsonFormat -> "JSON"
   }
 }
 
@@ -369,6 +381,81 @@ pub fn canonical(parsed: Parsed) -> String {
     <> m.text
   })
   |> string.join("\u{1e}")
+}
+
+// Import --------------------------------------------------------------------
+
+/// A stored conversation: its source record and what the import kept.
+pub type Imported {
+  Imported(source: Source, external_id: Option(String), format: Format, content_hash: String, messages: List(Message))
+}
+
+/// Make the source for a parsed conversation with the given number. The
+/// title is the one given, else the file's; with neither, the import is
+/// refused rather than a title made up from the text.
+pub fn import_conversation(
+  ctx: Context,
+  project_id: String,
+  number: Int,
+  parsed: Parsed,
+  title: String,
+  format: Format,
+  content_hash: String,
+  source_id: String,
+  event_id: String,
+) -> Result(#(Imported, DomainEvent), String) {
+  let chosen = case optional(title) {
+    Some(given) -> Some(given)
+    None -> parsed.title
+  }
+  case chosen {
+    None -> Error("a conversation needs a title: the " <> format_name(format) <> " has none, so give one")
+    Some(title) -> {
+      let s =
+        Source(
+          id: source_id,
+          project_id: project_id,
+          number: number,
+          title: title,
+          source_type: ConversationSource,
+          author: None,
+          date: None,
+          url: parsed.url,
+          notes: "",
+          created_by: kinds.actor_code(ctx.actor),
+          created_at: ctx.now,
+        )
+      let imported =
+        Imported(source: s, external_id: parsed.external_id, format: format, content_hash: content_hash, messages: parsed.messages)
+      Ok(#(imported, event.new(ctx, event_id, "ConversationImported", project_id, source_id, snapshot(imported))))
+    }
+  }
+}
+
+pub fn snapshot(c: Imported) -> json.Json {
+  JObject([
+    #("source", source.snapshot(c.source)),
+    #("external_id", maybe(c.external_id)),
+    #("format", JString(format_code(c.format))),
+    #("content_hash", JString(c.content_hash)),
+    #("messages", JArray(list.map(c.messages, message_json))),
+  ])
+}
+
+pub fn message_json(m: Message) -> json.Json {
+  JObject([
+    #("position", JInt(m.position)),
+    #("speaker", maybe(m.speaker)),
+    #("sent_at", maybe(m.sent_at)),
+    #("text", JString(m.text)),
+  ])
+}
+
+fn maybe(value: Option(String)) -> json.Json {
+  case value {
+    Some(v) -> JString(v)
+    None -> JNull
+  }
 }
 
 // Text helpers --------------------------------------------------------------

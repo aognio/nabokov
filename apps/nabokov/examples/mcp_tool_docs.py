@@ -40,6 +40,9 @@ EXAMPLES = [
                             "reason": "The storm scene carries the ledger idea."}),
     ("source_create", {"project": "Lighthouse", "title": "Notes on coastal weather", "type": "book", "date": "1998"}),
     ("source_get", {"project": "Lighthouse", "reference": "SRC-000001"}),
+    ("conversation_import", {"project": "Lighthouse", "format": "markdown", "text":
+        "# Talk about the storm\n\n## Ana (2026-03-01 10:15)\n\nWhat if the lamp fails?\n\n"
+        "## Claude\n\nThen the keeper reads the ledger aloud.\n"}),
 ]
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

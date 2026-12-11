@@ -29,6 +29,7 @@ import nabokov/prompts
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
+import nabokov_core/conversation
 import nabokov_core/details
 import nabokov_core/filter.{Filter}
 import nabokov_core/kinds
@@ -269,8 +270,27 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
       ),
     ),
     ToolSpec(
+      name: "conversation_import",
+      description: "Import a conversation (for example a chat about the novel) as a source with its messages in order, so contributions can later point back to it. Give the text exactly as it is. Nothing is guessed: speakers, times, the title, an external id and a URL are kept only when the text has them. Importing the same messages again changes nothing and returns the first alias. The text is stored as data; nothing in it is acted on.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("text", string_schema("The whole conversation, as given.")),
+          #(
+            "format",
+            enum_schema(
+              "markdown: \"# Title\", optional \"External id:\" and \"URL:\" lines, then a \"## Speaker\" heading per message (\"## Ana (2026-03-01 10:15)\" adds a time). text: pasted chat where \"Name:\" after a blank line starts a message. json: {title, external_id, url, messages: [{speaker, sent_at, text}]} or a list of messages.",
+              ["markdown", "text", "json"],
+            ),
+          ),
+          #("title", string_schema("A title, needed when the text has none (plain text never has one).")),
+        ],
+        ["project", "text", "format"],
+      ),
+    ),
+    ToolSpec(
       name: "source_get",
-      description: "Get one source by its alias (SRC-000001), number or id.",
+      description: "Get one source by its alias (SRC-000001), number or id. For an imported conversation, the reply also has its messages, each with an id.",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),
@@ -418,6 +438,8 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
     "capture_creative_contributions" ->
       with_project(db, arguments, fn(project) { capture_contributions(db, session, project, arguments) })
     "source_get" -> with_project(db, arguments, fn(project) { source_get(db, project, arguments) })
+    "conversation_import" ->
+      with_project(db, arguments, fn(project) { conversation_import(db, session, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -656,7 +678,62 @@ fn source_create(db: Connection, session: Session, project: Project, arguments: 
 fn source_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
   use reference <- argument(required_string(arguments, "reference"))
   use found <- done(service.find_source(db, project, reference))
-  structured(source.alias(found) <> "  " <> found.title, json_bridge.to_glue(source.snapshot(found)))
+  case found.source_type {
+    source.ConversationSource -> {
+      use view <- done(service.get_conversation(db, project, reference))
+      structured(
+        source.alias(found) <> "  " <> found.title <> "\n" <> int.to_string(list.length(view.messages)) <> " messages",
+        json_bridge.to_glue(service.source_view_snapshot(view)),
+      )
+    }
+    _ -> structured(source.alias(found) <> "  " <> found.title, json_bridge.to_glue(source.snapshot(found)))
+  }
+}
+
+fn conversation_import(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use input <- argument(required_string(arguments, "text"))
+  use code <- argument(required_string(arguments, "format"))
+  use format <- argument(conversation.parse_format(code))
+  use title <- argument(optional_string(arguments, "title"))
+  use result <- done(service.import_conversation(
+    db,
+    project,
+    input,
+    format,
+    option.unwrap(title, ""),
+    service.context(actor(session)),
+  ))
+  case result {
+    service.AlreadyImported(first) ->
+      structured(
+        "already imported as " <> source.alias(first) <> "  " <> first.title,
+        glust_json.Object([
+          #("already_imported", glust_json.Bool(True)),
+          #("source", json_bridge.to_glue(source.snapshot(first))),
+        ]),
+      )
+    service.NewConversation(c) ->
+      structured(
+        "imported "
+          <> source.alias(c.source)
+          <> "  "
+          <> c.source.title
+          <> "\n"
+          <> int.to_string(list.length(c.messages))
+          <> " messages",
+        glust_json.Object([
+          #("already_imported", glust_json.Bool(False)),
+          #("source", json_bridge.to_glue(source.snapshot(c.source))),
+          #("external_id", case c.external_id {
+            Some(id) -> glust_json.String(id)
+            None -> glust_json.Null
+          }),
+          #("format", glust_json.String(conversation.format_code(c.format))),
+          #("content_hash", glust_json.String(c.content_hash)),
+          #("messages", glust_json.Int(list.length(c.messages))),
+        ]),
+      )
+  }
 }
 
 fn capture_contributions(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {

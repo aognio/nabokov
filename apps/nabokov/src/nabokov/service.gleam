@@ -8,16 +8,19 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import glust_hash
+import glust_json
 import glust_sqlite.{type Connection}
 import glust_time
 import glust_uuid
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/batch
+import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
 import nabokov_core/ids
 import nabokov_core/kinds.{type Actor, type ArtifactKind, type CanonStatus, type EpistemicStatus}
+import nabokov_core/json
 import nabokov_core/link.{type Link, type LinkType}
 import nabokov_core/source.{type Source}
 
@@ -471,5 +474,220 @@ pub fn change_canon(
           }
         }
       }
+  }
+}
+
+// Conversations -------------------------------------------------------------
+
+pub type ImportResult {
+  /// Stored now.
+  NewConversation(Imported)
+  /// The same messages were imported before; nothing changed (FR-SRC-005).
+  AlreadyImported(Source)
+}
+
+/// Import a conversation from its text. The same messages a second time
+/// give AlreadyImported with the first source. The same external id with
+/// different messages is refused for now: keeping versions of a changed
+/// conversation is later work.
+pub fn import_conversation(
+  db: Connection,
+  project: Project,
+  input: String,
+  format: Format,
+  title: String,
+  ctx: Context,
+) -> Result(ImportResult, Failure) {
+  use parsed <- usage(parse_conversation(input, format))
+  let content_hash = glust_hash.sha256_text(conversation.canonical(parsed))
+  case store.earlier_import(db, project.id, content_hash, parsed.external_id) {
+    Error(message) -> Error(Storage(message))
+    Ok(Some(earlier)) ->
+      case store.get_source(db, project.id, source.ByMachineId(earlier.source_id)), earlier.same_messages {
+        Ok(first), True -> Ok(AlreadyImported(first))
+        Ok(first), False ->
+          Error(Refused(
+            "a different version of this conversation (external id "
+            <> option.unwrap(parsed.external_id, "")
+            <> ") is already imported as "
+            <> source.alias(first)
+            <> "; importing a changed conversation is not supported yet",
+          ))
+        Error(message), _ -> Error(Storage(message))
+      }
+    Ok(None) -> {
+      let source_id = glust_uuid.v7()
+      let event_id = glust_uuid.v7()
+      let keys = list.map(parsed.messages, fn(m) { #(glust_uuid.v7(), glust_hash.sha256_text(m.text)) })
+      case
+        store.import_conversation(db, project.id, input, glust_hash.sha256_text(input), keys, fn(number) {
+          conversation.import_conversation(ctx, project.id, number, parsed, title, format, content_hash, source_id, event_id)
+        })
+      {
+        Ok(#(imported, _)) -> Ok(NewConversation(imported))
+        Error(message) -> Error(Refused(message))
+      }
+    }
+  }
+}
+
+fn usage(parsed: Result(a, String), next: fn(a) -> Result(b, Failure)) -> Result(b, Failure) {
+  case parsed {
+    Ok(value) -> next(value)
+    Error(message) -> Error(Usage(message))
+  }
+}
+
+/// Read conversation text in the given format. JSON is read here, where the
+/// JSON parser lives; the core checks the fields.
+pub fn parse_conversation(input: String, format: Format) -> Result(Parsed, String) {
+  case format {
+    conversation.Markdown -> conversation.parse_markdown(input)
+    conversation.PlainText -> conversation.parse_plain(input)
+    conversation.JsonFormat ->
+      case glust_json.parse(input) {
+        Error(e) ->
+          Error(
+            "the JSON does not parse at line " <> int.to_string(e.line) <> ", column " <> int.to_string(e.column)
+            <> ": " <> e.message,
+          )
+        Ok(glust_json.Array(items)) -> json_conversation(None, None, None, items)
+        Ok(glust_json.Object(_) as root) ->
+          case glust_json.field(root, "messages") {
+            Ok(glust_json.Array(items)) ->
+              json_conversation(
+                json_text(root, "title"),
+                json_text(root, "external_id"),
+                json_text(root, "url"),
+                items,
+              )
+            _ -> Error("a JSON conversation needs a messages list")
+          }
+        Ok(_) -> Error("a JSON conversation is an object with a messages list, or a list of messages")
+      }
+  }
+}
+
+fn json_conversation(
+  title: Option(String),
+  external_id: Option(String),
+  url: Option(String),
+  items: List(glust_json.Json),
+) -> Result(Parsed, String) {
+  case json_messages(items, 1, []) {
+    Ok(messages) -> conversation.from_fields(title, external_id, url, messages)
+    Error(message) -> Error(message)
+  }
+}
+
+/// Each message is an object with `text` (or `content`), and optionally
+/// `speaker` (or `role`) and `sent_at` (or `timestamp`), all strings. Other
+/// keys are ignored.
+fn json_messages(
+  items: List(glust_json.Json),
+  position: Int,
+  done: List(#(Option(String), Option(String), String)),
+) -> Result(List(#(Option(String), Option(String), String)), String) {
+  case items {
+    [] -> Ok(list.reverse(done))
+    [item, ..rest] -> {
+      let name = "message " <> int.to_string(position)
+      case either(item, "text", "content"), either(item, "speaker", "role"), either(item, "sent_at", "timestamp") {
+        Error(Nil), _, _ -> Error(name <> " needs its text as a string (text or content)")
+        _, Error(Nil), _ -> Error(name <> ": speaker must be a string")
+        _, _, Error(Nil) -> Error(name <> ": sent_at must be a string such as 2026-03-01T10:15:00Z")
+        Ok(Some(body)), Ok(speaker), Ok(sent_at) ->
+          json_messages(rest, position + 1, [#(speaker, sent_at, body), ..done])
+        Ok(None), _, _ -> Error(name <> " needs its text as a string (text or content)")
+      }
+    }
+  }
+}
+
+/// The string under `key` or else `alias`: Ok(None) when neither is there
+/// (or it is null), Error when it is there but not a string.
+fn either(item: glust_json.Json, key: String, alias: String) -> Result(Option(String), Nil) {
+  case glust_json.field(item, key), glust_json.field(item, alias) {
+    Ok(glust_json.String(value)), _ -> Ok(Some(value))
+    Ok(glust_json.Null), _ | Error(Nil), Error(Nil) | Error(Nil), Ok(glust_json.Null) -> Ok(None)
+    Error(Nil), Ok(glust_json.String(value)) -> Ok(Some(value))
+    _, _ -> Error(Nil)
+  }
+}
+
+fn json_text(root: glust_json.Json, key: String) -> Option(String) {
+  case glust_json.field(root, key) {
+    Ok(glust_json.String(value)) -> Some(value)
+    _ -> None
+  }
+}
+
+/// A conversation as stored: its source, external id, format, content hash
+/// and messages.
+pub type ConversationView {
+  ConversationView(
+    source: Source,
+    external_id: Option(String),
+    format: String,
+    content_hash: String,
+    messages: List(store.StoredMessage),
+  )
+}
+
+pub fn get_conversation(db: Connection, project: Project, reference: String) -> Result(ConversationView, Failure) {
+  case find_source(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case store.conversation_of(db, found.id) {
+        Ok(#(external_id, format, hash, messages)) ->
+          Ok(ConversationView(found, external_id, format, hash, messages))
+        Error(message) -> Error(Refused(source.alias(found) <> " is " <> message))
+      }
+  }
+}
+
+/// The conversation as JSON data: the source, what the import kept, and
+/// each message with its id and hash. Shared by the CLI and MCP.
+pub fn view_snapshot(view: ConversationView) -> json.Json {
+  json.JObject([
+    #("source", source.snapshot(view.source)),
+    #("external_id", case view.external_id {
+      Some(id) -> json.JString(id)
+      None -> json.JNull
+    }),
+    #("format", json.JString(view.format)),
+    #("content_hash", json.JString(view.content_hash)),
+    #(
+      "messages",
+      json.JArray(
+        list.map(view.messages, fn(m) {
+          json.JObject([
+            #("id", json.JString(m.id)),
+            #("position", json.JInt(m.position)),
+            #("speaker", case m.speaker {
+              Some(v) -> json.JString(v)
+              None -> json.JNull
+            }),
+            #("sent_at", case m.sent_at {
+              Some(v) -> json.JString(v)
+              None -> json.JNull
+            }),
+            #("text", json.JString(m.text)),
+            #("content_hash", json.JString(m.content_hash)),
+          ])
+        }),
+      ),
+    ),
+  ])
+}
+
+/// The source's own fields, as for any source, followed by what the import
+/// kept and the messages. So a client reads `title` or `alias` the same way
+/// for every source, and finds `messages` only on a conversation.
+pub fn source_view_snapshot(view: ConversationView) -> json.Json {
+  case source.snapshot(view.source), view_snapshot(view) {
+    json.JObject(own), json.JObject(all) ->
+      json.JObject(list.append(own, list.filter(all, fn(field) { field.0 != "source" })))
+    own, _ -> own
   }
 }

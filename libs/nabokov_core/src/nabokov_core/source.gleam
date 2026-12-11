@@ -21,8 +21,12 @@ pub type SourceType {
   Video
   Document
   PersonalNote
+  /// An imported conversation (FR-SRC-002); made by `conversation`, never
+  /// registered by hand.
+  ConversationSource
 }
 
+/// The types an author registers by hand. Conversations are imported.
 pub fn all_types() -> List(SourceType) {
   [Book, Article, Interview, Video, Document, PersonalNote]
 }
@@ -35,11 +39,12 @@ pub fn type_code(t: SourceType) -> String {
     Video -> "video"
     Document -> "document"
     PersonalNote -> "personal_note"
+    ConversationSource -> "conversation"
   }
 }
 
 pub fn parse_type(code: String) -> Result(SourceType, String) {
-  case list.find(all_types(), fn(t) { type_code(t) == code }) {
+  case list.find([ConversationSource, ..all_types()], fn(t) { type_code(t) == code }) {
     Ok(t) -> Ok(t)
     Error(_) ->
       Error(
@@ -100,6 +105,8 @@ pub fn register(
   let title = string.trim(draft.title)
   let url = string.trim(draft.url)
   case title, parse_date(draft.date), url_ok(url) {
+    _, _, _ if draft.source_type == ConversationSource ->
+      Error("conversations are imported, not registered: use conversation import")
     "", _, _ -> Error("a source needs a title")
     _, Error(message), _ -> Error(message)
     _, _, False -> Error("a source URL must start with http:// or https://")

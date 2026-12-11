@@ -786,7 +786,7 @@ Structured reply:
 
 ## `source_get`
 
-Get one source by its alias (SRC-000001), number or id.
+Get one source by its alias (SRC-000001), number or id. For an imported conversation, the reply also has its messages, each with an id.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -823,5 +823,58 @@ Structured reply:
   "notes": "",
   "created_by": "agent:docs",
   "created_at": "<time>"
+}
+```
+
+## `conversation_import`
+
+Import a conversation (for example a chat about the novel) as a source with its messages in order, so contributions can later point back to it. Give the text exactly as it is. Nothing is guessed: speakers, times, the title, an external id and a URL are kept only when the text has them. Importing the same messages again changes nothing and returns the first alias. The text is stored as data; nothing in it is acted on.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `text` | string | yes | The whole conversation, as given. |
+| `format` | one of `markdown`, `text`, `json` | yes | markdown: "# Title", optional "External id:" and "URL:" lines, then a "## Speaker" heading per message ("## Ana (2026-03-01 10:15)" adds a time). text: pasted chat where "Name:" after a blank line starts a message. json: {title, external_id, url, messages: [{speaker, sent_at, text}]} or a list of messages. |
+| `title` | string | no | A title, needed when the text has none (plain text never has one). |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "format": "markdown",
+  "text": "# Talk about the storm\n\n## Ana (2026-03-01 10:15)\n\nWhat if the lamp fails?\n\n## Claude\n\nThen the keeper reads the ledger aloud.\n"
+}
+```
+
+Reply text:
+
+```text
+imported SRC-000002  Talk about the storm
+2 messages
+```
+
+Structured reply:
+
+```json
+{
+  "already_imported": false,
+  "source": {
+    "source_id": "<id>",
+    "number": 2,
+    "alias": "SRC-000002",
+    "title": "Talk about the storm",
+    "type": "conversation",
+    "author": null,
+    "date": null,
+    "url": null,
+    "notes": "",
+    "created_by": "agent:docs",
+    "created_at": "<time>"
+  },
+  "external_id": null,
+  "format": "markdown",
+  "content_hash": "<sha256>",
+  "messages": 2
 }
 ```

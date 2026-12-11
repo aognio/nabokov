@@ -10,6 +10,7 @@ import nabokov/json_bridge
 import nabokov/schema
 import nabokov/search_query
 import nabokov_core/artifact.{type Artifact, Artifact, DatedReference}
+import nabokov_core/conversation.{type Imported, type Message}
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
 import nabokov_core/event.{type DomainEvent}
@@ -1251,4 +1252,174 @@ pub fn counts(db: Connection) -> List(#(String, Int)) {
       }
     },
   )
+}
+
+// Conversations -------------------------------------------------------------
+
+/// An earlier import of the same conversation: the same messages, or the
+/// same external id. `same_messages` is False when only the id matches.
+pub type EarlierImport {
+  EarlierImport(source_id: String, same_messages: Bool)
+}
+
+pub fn earlier_import(
+  db: Connection,
+  project_id: String,
+  content_hash: String,
+  external_id: Option(String),
+) -> Result(Option(EarlierImport), String) {
+  let by_id = case external_id {
+    Some(id) -> #(" OR external_id = ?", [Text(id)])
+    None -> #("", [])
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT source_id, content_hash FROM conversations WHERE project_id = ? AND (content_hash = ?"
+        <> by_id.0
+        <> ") ORDER BY content_hash = ? DESC LIMIT 1",
+      list.flatten([[Text(project_id), Text(content_hash)], by_id.1, [Text(content_hash)]]),
+    )
+  {
+    Ok([[Text(source_id), Text(hash)]]) -> Ok(Some(EarlierImport(source_id, hash == content_hash)))
+    Ok(_) -> Ok(None)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Store a conversation in one transaction: the next source number, the
+/// source, the conversation, its messages (each with the id and hash in
+/// `message_keys`, in order) and the event.
+pub fn import_conversation(
+  db: Connection,
+  project_id: String,
+  original: String,
+  original_hash: String,
+  message_keys: List(#(String, String)),
+  build: fn(Int) -> Result(#(Imported, DomainEvent), String),
+) -> Result(#(Imported, DomainEvent), String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_source_number FROM counters WHERE project_id = ?", [
+          Text(project_id),
+        ])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(c, evt)) -> {
+              use _ <- sql_then(glust_sqlite.execute(
+                tx,
+                "UPDATE counters SET last_source_number = ? WHERE project_id = ?",
+                [Int(c.source.number), Text(project_id)],
+              ))
+              use _ <- sql_then(insert_source(tx, c.source))
+              use _ <- sql_then(glust_sqlite.execute(
+                tx,
+                "INSERT INTO conversations (source_id, project_id, external_id, format, content_hash, original, original_hash, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                  Text(c.source.id),
+                  Text(project_id),
+                  maybe_text(c.external_id),
+                  Text(conversation.format_code(c.format)),
+                  Text(c.content_hash),
+                  Text(original),
+                  Text(original_hash),
+                  Text(c.source.created_at),
+                ],
+              ))
+              use _ <- sql_then(insert_messages(tx, c.source.id, list.zip(c.messages, message_keys)))
+              use _ <- sql_then(append(tx, evt))
+              Ok(#(c, evt))
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(value) -> Ok(value)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn insert_messages(
+  tx: Connection,
+  source_id: String,
+  messages: List(#(Message, #(String, String))),
+) -> Result(Nil, glust_sqlite.SqlError) {
+  case messages {
+    [] -> Ok(Nil)
+    [#(m, #(id, hash)), ..rest] -> {
+      use _ <- sql_then(glust_sqlite.execute(
+        tx,
+        "INSERT INTO messages (id, source_id, position, speaker, sent_at, text, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [Text(id), Text(source_id), Int(m.position), maybe_text(m.speaker), maybe_text(m.sent_at), Text(m.text), Text(hash)],
+      ))
+      insert_messages(tx, source_id, rest)
+    }
+  }
+}
+
+fn sql_then(
+  outcome: Result(a, glust_sqlite.SqlError),
+  next: fn(a) -> Result(b, glust_sqlite.SqlError),
+) -> Result(b, glust_sqlite.SqlError) {
+  case outcome {
+    Ok(value) -> next(value)
+    Error(e) -> Error(e)
+  }
+}
+
+/// A stored message, as shown back.
+pub type StoredMessage {
+  StoredMessage(id: String, position: Int, speaker: Option(String), sent_at: Option(String), text: String, content_hash: String)
+}
+
+/// The conversation details of a source: external id, format, content hash
+/// and messages in order. Error for a source that is not a conversation.
+pub fn conversation_of(db: Connection, source_id: String) -> Result(#(Option(String), String, String, List(StoredMessage)), String) {
+  case
+    glust_sqlite.query(db, "SELECT external_id, format, content_hash FROM conversations WHERE source_id = ?", [
+      Text(source_id),
+    ])
+  {
+    Ok([[external_id, Text(format), Text(hash)]]) ->
+      case
+        glust_sqlite.query(
+          db,
+          "SELECT id, position, speaker, sent_at, text, content_hash FROM messages WHERE source_id = ? ORDER BY position",
+          [Text(source_id)],
+        )
+      {
+        Ok(rows) ->
+          case all_messages(rows, []) {
+            Ok(messages) -> Ok(#(optional_text(external_id), format, hash, messages))
+            Error(Nil) -> Error("a stored message of this conversation is malformed")
+          }
+        Error(SqlError(message)) -> Error(message)
+      }
+    Ok(_) -> Error("not an imported conversation")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn all_messages(rows: List(List(Value)), done: List(StoredMessage)) -> Result(List(StoredMessage), Nil) {
+  case rows {
+    [] -> Ok(list.reverse(done))
+    [row, ..rest] ->
+      case to_message(row) {
+        Ok(m) -> all_messages(rest, [m, ..done])
+        Error(Nil) -> Error(Nil)
+      }
+  }
+}
+
+fn to_message(row: List(Value)) -> Result(StoredMessage, Nil) {
+  case row {
+    [Text(id), Int(position), speaker, sent_at, Text(body), Text(hash)] ->
+      Ok(StoredMessage(id, position, optional_text(speaker), optional_text(sent_at), body, hash))
+    _ -> Error(Nil)
+  }
 }
