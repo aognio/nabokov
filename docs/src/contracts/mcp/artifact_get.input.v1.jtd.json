@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "reference": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact's alias (IDE-000001), number (1) or id."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `artifact_get`."
+  }
+}

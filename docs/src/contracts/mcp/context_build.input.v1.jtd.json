@@ -1,0 +1,63 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "objective": {
+      "type": "string",
+      "metadata": {
+        "description": "What the context is for, such as \"draft the scene after the storm\"."
+      }
+    }
+  },
+  "optionalProperties": {
+    "artifacts": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Artifacts to start from, by alias (SCN-000012), number or id."
+      }
+    },
+    "tags": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Tags as dimension:value, such as theme:memory or character:vera."
+      }
+    },
+    "kinds": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Only gather these kinds around the starting artifacts, such as research_note. Starting artifacts and the author's constraints always stay."
+      }
+    },
+    "depth": {
+      "type": "int32",
+      "metadata": {
+        "description": "How many link steps to follow from the starting artifacts, 0 to 5. Default 1."
+      }
+    },
+    "max_context_tokens": {
+      "type": "int32",
+      "metadata": {
+        "description": "The token budget, 200 to 200000. Default 4000. Tokens are estimated at four characters each."
+      }
+    },
+    "include_private": {
+      "type": "boolean",
+      "metadata": {
+        "description": "Include private and autobiographical items. Default false."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `context_build`."
+  }
+}

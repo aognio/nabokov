@@ -1,0 +1,116 @@
+"""FR-CON-003: call every MCP tool on a small synthetic project and save
+what went in and what came out, for check_mcp.py.
+
+Usage: python3 -I tools/contracts/mcp_samples.py PATH/TO/nabokov OUT
+
+Talks JSON-RPC to `nabokov mcp` over standard input and output, with the
+standard library only. For each call it writes OUT/<sample>.args.json (the
+arguments) and OUT/<sample>.json (the result's structuredContent), where a
+sample is the tool name, or <tool>@<variant> for a second call of one
+tool. It also writes OUT/tools.json, the server's `tools/list` answer. Any
+call that fails stops the script, since a sample must be a real answer.
+"""
+import json
+import os
+import subprocess
+import sys
+
+P = "Samples"
+TALK = ("# Talk about the storm\n\nExternal id: talk-7\n\n## Ana (2026-03-01 10:15)\n\n"
+        "What if the lamp fails?\n\n## Claude\n\nThen the keeper reads the ledger aloud.\n")
+
+CALLS = [
+    ("project_create", "project_create", {"name": P}),
+    ("artifact_create", "artifact_create", {
+        "project": P, "kind": "idea", "title": "The keeper", "content": "A keeper who answers letters.",
+        "tags": ["theme:loss"]}),
+    ("artifact_create@duplicate", "artifact_create", {
+        "project": P, "kind": "idea", "title": "The keeper again", "content": "A keeper who answers letters."}),
+    ("artifact_create@scene", "artifact_create", {
+        "project": P, "kind": "scene_draft", "title": "Ferry", "content": "The ferry came in late.",
+        "epistemic": "hypothetical"}),
+    ("project_list", "project_list", {}),
+    ("project_get", "project_get", {"project": P}),
+    ("artifact_update", "artifact_update", {
+        "project": P, "reference": "SCN-000003", "content": "The ferry came in late, lights counted twice.",
+        "add_tags": ["place:harbour"]}),
+    ("artifact_link", "artifact_link", {
+        "project": P, "from": "SCN-000003", "type": "expands", "to": "IDE-000001", "note": "same harbour"}),
+    ("source_create", "source_create", {
+        "project": P, "title": "A Synthetic Atlas", "type": "book", "author": "Ada Example", "date": "1955"}),
+    ("conversation_import", "conversation_import", {"project": P, "text": TALK, "format": "markdown"}),
+    ("conversation_import@again", "conversation_import", {"project": P, "text": TALK, "format": "markdown"}),
+    ("source_get", "source_get", {"project": P, "reference": "SRC-000002"}),
+    ("source_get@book", "source_get", {"project": P, "reference": "SRC-000001"}),
+    ("artifact_create@span", "artifact_create", {
+        "project": P, "kind": "idea", "title": "Reading aloud",
+        "source_span": {"source": "SRC-000002", "message": 2, "quote": "reads the ledger aloud"}}),
+    ("capture_creative_contributions", "capture_creative_contributions", {"project": P, "items": [
+        {"kind": "character_insight", "title": "Vera", "content": "Vera counts things when afraid.",
+         "tags": ["character:vera"], "dates": ["fictional:~1999"],
+         "links": [{"type": "references", "to": "SCN-000003"}]},
+        {"kind": "unresolved_question", "title": "Lamp",
+         "source_span": {"source": "SRC-000002", "message": 1},
+         "links": [{"type": "supports", "to": "#1", "note": "fear"}, {"type": "references", "to": "SCN-000003"}]},
+        {"kind": "research_note", "title": "Atlas note", "content": "Weather words.",
+         "source_span": {"source": "SRC-000001", "locator": "p. 12"},
+         "links": [{"type": "supports", "to": "SCN-000003"}]},
+        {"kind": "creative_constraint", "title": "No dates", "content": "Never name the year.",
+         "links": [{"type": "explains", "to": "SCN-000003"}]},
+        {"kind": "authorial_decision", "title": "One night", "content": "The chapter covers one night.",
+         "links": [{"type": "supports", "to": "SCN-000003"}]},
+        {"kind": "observation", "title": "Calm sea", "content": "The sea was calm that night.",
+         "links": [{"type": "contradicts", "to": "SCN-000003", "note": "the talk says rough"}]}]}),
+    ("artifact_get", "artifact_get", {"project": P, "reference": "CHR-000005"}),
+    ("artifact_search", "artifact_search", {"project": P, "query": "keeper", "limit": 5}),
+    ("artifact_get_related", "artifact_get_related", {"project": P, "reference": "IDE-000001", "depth": 2}),
+    ("artifact_get_history", "artifact_get_history", {"project": P, "reference": "SCN-000003"}),
+    ("artifact_set_canon", "artifact_set_canon", {
+        "project": P, "reference": "SCN-000003", "status": "candidate", "reason": "A strong start."}),
+    ("composition_create", "composition_create", {"project": P, "title": "Chapter one", "form": "chapter"}),
+    ("composition_add_item", "composition_add_item", {
+        "project": P, "composition": "CMP-000001", "artifact": "SCN-000003", "pinned_revision": 1,
+        "note": "opening"}),
+    ("composition_add_item@second", "composition_add_item", {
+        "project": P, "composition": "CMP-000001", "artifact": "IDE-000001", "position": 1}),
+    ("composition_get", "composition_get", {"project": P, "composition": "CMP-000001"}),
+    ("composition_get@all", "composition_get", {"project": P}),
+    ("context_build", "context_build", {"project": P, "objective": "Write the ferry scene",
+                                        "artifacts": ["SCN-000003"], "depth": 2}),
+    ("context_build@tight", "context_build", {"project": P, "objective": "Write the ferry scene",
+                                              "artifacts": ["SCN-000003"], "depth": 2,
+                                              "max_context_tokens": 420}),
+]
+
+
+def main(program, out):
+    os.makedirs(out, exist_ok=True)
+    db = os.path.join(out, "samples.db")
+    if os.path.exists(db):
+        os.remove(db)
+    lines = [{"jsonrpc": "2.0", "id": 0, "method": "initialize",
+              "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                         "clientInfo": {"name": "contracts", "version": "1"}}},
+             {"jsonrpc": "2.0", "method": "notifications/initialized"},
+             {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}]
+    lines += [{"jsonrpc": "2.0", "id": 10 + i, "method": "tools/call",
+               "params": {"name": tool, "arguments": args}} for i, (_, tool, args) in enumerate(CALLS)]
+    run = subprocess.run([program, "mcp", "--db", db], capture_output=True, text=True, check=True,
+                         input="\n".join(json.dumps(line) for line in lines) + "\n")
+    answers = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+    with open(os.path.join(out, "tools.json"), "w", encoding="utf-8") as f:
+        json.dump(answers[1]["result"], f, indent=1)
+    for i, (sample, _, args) in enumerate(CALLS):
+        answer = answers.get(10 + i, {})
+        result = answer.get("result", {})
+        if "error" in answer or result.get("isError") or "structuredContent" not in result:
+            sys.exit(f"{sample}: no structured answer: {json.dumps(answer)[:300]}")
+        with open(os.path.join(out, sample + ".args.json"), "w", encoding="utf-8") as f:
+            json.dump(args, f, indent=1)
+        with open(os.path.join(out, sample + ".json"), "w", encoding="utf-8") as f:
+            json.dump(result["structuredContent"], f, indent=1)
+    print(f"{len(CALLS)} calls saved")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

@@ -1,7 +1,7 @@
 # Contracts (JTD)
 
-Every domain event, every file of an export, and every command's `--json`
-output has a contract written in JSON Type Definition (JTD,
+Every domain event, every file of an export, every command's `--json`
+output and every MCP tool's input and output has a contract written in JSON Type Definition (JTD,
 [RFC 8927](https://www.rfc-editor.org/rfc/rfc8927)), as the engineering
 doctrine asks for event payloads. A contract says which fields an event
 has, which may be null, and which values an enum field allows. Agents and
@@ -116,6 +116,61 @@ in `apps/nabokov/examples/check.sh`.
 Writing these contracts found that `related` and `doctor` ignored `--json`
 and printed text. Both now print JSON.
 
+## MCP tools (FR-CON-003)
+
+Each of the 19 MCP tools has two contracts under `mcp/`: one for its
+arguments and one for the `structuredContent` of its answer.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `artifact_create` | [input](mcp/artifact_create.input.v1.jtd.json) | [output](mcp/artifact_create.output.v1.jtd.json) |
+| `artifact_get` | [input](mcp/artifact_get.input.v1.jtd.json) | [output](mcp/artifact_get.output.v1.jtd.json) |
+| `artifact_get_history` | [input](mcp/artifact_get_history.input.v1.jtd.json) | [output](mcp/artifact_get_history.output.v1.jtd.json) |
+| `artifact_get_related` | [input](mcp/artifact_get_related.input.v1.jtd.json) | [output](mcp/artifact_get_related.output.v1.jtd.json) |
+| `artifact_link` | [input](mcp/artifact_link.input.v1.jtd.json) | [output](mcp/artifact_link.output.v1.jtd.json) |
+| `artifact_search` | [input](mcp/artifact_search.input.v1.jtd.json) | [output](mcp/artifact_search.output.v1.jtd.json) |
+| `artifact_set_canon` | [input](mcp/artifact_set_canon.input.v1.jtd.json) | [output](mcp/artifact_set_canon.output.v1.jtd.json) |
+| `artifact_update` | [input](mcp/artifact_update.input.v1.jtd.json) | [output](mcp/artifact_update.output.v1.jtd.json) |
+| `capture_creative_contributions` | [input](mcp/capture_creative_contributions.input.v1.jtd.json) | [output](mcp/capture_creative_contributions.output.v1.jtd.json) |
+| `composition_add_item` | [input](mcp/composition_add_item.input.v1.jtd.json) | [output](mcp/composition_add_item.output.v1.jtd.json) |
+| `composition_create` | [input](mcp/composition_create.input.v1.jtd.json) | [output](mcp/composition_create.output.v1.jtd.json) |
+| `composition_get` | [input](mcp/composition_get.input.v1.jtd.json) | [output](mcp/composition_get.output.v1.jtd.json) |
+| `context_build` | [input](mcp/context_build.input.v1.jtd.json) | [output](mcp/context_build.output.v1.jtd.json) |
+| `conversation_import` | [input](mcp/conversation_import.input.v1.jtd.json) | [output](mcp/conversation_import.output.v1.jtd.json) |
+| `project_create` | [input](mcp/project_create.input.v1.jtd.json) | [output](mcp/project_create.output.v1.jtd.json) |
+| `project_get` | [input](mcp/project_get.input.v1.jtd.json) | [output](mcp/project_get.output.v1.jtd.json) |
+| `project_list` | [input](mcp/project_list.input.v1.jtd.json) | [output](mcp/project_list.output.v1.jtd.json) |
+| `source_create` | [input](mcp/source_create.input.v1.jtd.json) | [output](mcp/source_create.output.v1.jtd.json) |
+| `source_get` | [input](mcp/source_get.input.v1.jtd.json) | [output](mcp/source_get.output.v1.jtd.json) |
+
+MCP clients read a tool's arguments as JSON Schema, so the server still
+publishes JSON Schema in `tools/list`. The input contracts are made from
+that schema by `tools/contracts/mcp_input.py`: same fields, same required
+fields, same types and enums. Limits JTD cannot say, such as "1 to 50
+items", are in the field descriptions. The check fails when the two stop
+agreeing, so the server's schema and the contract cannot change alone. To
+update the contracts after changing a tool, run `mcp_input.py write`.
+
+Answers reuse the shapes of the CLI contracts: an artifact, a link, a
+source, a composition and a context package look the same in both. Two
+answers have more than one shape. `composition_get` returns one
+composition when asked for one, and the list `compositions` when not.
+`conversation_import` returns the counts only on a first import; a second
+import of the same text says `already_imported` and changes nothing.
+
+`tools/contracts/mcp_samples.py` builds a small synthetic project through
+the MCP server, calling every tool at least once (27 calls).
+`tools/contracts/check_mcp.py` then checks:
+
+- each call's arguments against the input contract, and each answer
+  against the output contract;
+- that every tool has both contracts and a sample call;
+- that calls which break an input contract are refused. For every tool it
+  sends calls with a required field left out, a field of the wrong type, a
+  field the contract does not list, and arguments that are not an object
+  (153 calls on 2026-12-11). Each must come back as error -32602, and the
+  database must hold the same number of events afterwards.
+
 ## What JTD cannot say
 
 JTD has no patterns, so some rules are only written in the field
@@ -148,7 +203,6 @@ as `agent:agent:researcher`; the core library now reads the `agent:` prefix
 
 ## Not covered yet
 
-- The MCP tools' inputs and outputs (FR-CON-003).
 - An import command that refuses a newer export version itself.
 - Checking events inside the Gleam code itself, through a `glust_jtd` glue
   package (GL0.7). Today the check runs outside the program.

@@ -1,0 +1,21 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    }
+  },
+  "optionalProperties": {
+    "composition": {
+      "type": "string",
+      "metadata": {
+        "description": "The composition's alias (CMP-000001), number or id."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `composition_get`."
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "title": {
+      "type": "string",
+      "metadata": {
+        "description": "The composition's title."
+      }
+    },
+    "form": {
+      "enum": [
+        "scene",
+        "sequence",
+        "chapter",
+        "act",
+        "subplot",
+        "character_arc",
+        "montage",
+        "manuscript",
+        "other"
+      ],
+      "metadata": {
+        "description": "What kind of arrangement it is."
+      }
+    }
+  },
+  "optionalProperties": {
+    "notes": {
+      "type": "string",
+      "metadata": {
+        "description": "Optional notes on the composition."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `composition_create`."
+  }
+}

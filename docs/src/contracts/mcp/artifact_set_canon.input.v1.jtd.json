@@ -1,0 +1,38 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "reference": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact's alias (IDE-000001), number (1) or id."
+      }
+    },
+    "status": {
+      "enum": [
+        "not_applicable",
+        "exploratory",
+        "candidate",
+        "approved",
+        "superseded",
+        "rejected"
+      ],
+      "metadata": {
+        "description": "The new canon status."
+      }
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "Why, in a sentence. Required."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `artifact_set_canon`."
+  }
+}

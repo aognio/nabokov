@@ -1,0 +1,60 @@
+{
+  "metadata": {
+    "description": "`source_create`: the new source"
+  },
+  "properties": {
+    "source_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "SRC-000001"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "book",
+        "article",
+        "interview",
+        "video",
+        "document",
+        "personal_note",
+        "conversation"
+      ]
+    },
+    "author": {
+      "type": "string",
+      "nullable": true
+    },
+    "date": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "a fuzzy date code: 1955, 2017-11, ~2017, 2016..2018, <2018-06 or >2019"
+      }
+    },
+    "url": {
+      "type": "string",
+      "nullable": true
+    },
+    "notes": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string",
+      "metadata": {
+        "description": "an actor code: author, system or agent:<name>"
+      }
+    },
+    "created_at": {
+      "type": "timestamp"
+    }
+  }
+}

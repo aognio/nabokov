@@ -1,0 +1,47 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "reference": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact's alias (IDE-000001), number (1) or id."
+      }
+    }
+  },
+  "optionalProperties": {
+    "type": {
+      "enum": [
+        "derived_from",
+        "inspired_by",
+        "expands",
+        "condenses",
+        "contradicts",
+        "supports",
+        "revises",
+        "supersedes",
+        "combines",
+        "splits",
+        "references",
+        "foreshadows",
+        "explains"
+      ],
+      "metadata": {
+        "description": "Follow only links of this type."
+      }
+    },
+    "depth": {
+      "type": "int32",
+      "metadata": {
+        "description": "How many links away to look, 1 to 5. Default: 1."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `artifact_get_related`."
+  }
+}

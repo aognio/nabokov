@@ -625,5 +625,10 @@ check "export contract refuses a newer format version" \
 # on a small synthetic project built for the purpose.
 bash "$here/../../tools/contracts/cli_samples.sh" "$n" "$tmp/cli-samples" || fail=1
 python3 -I "$here/../../tools/contracts/check_cli.py" "$here/../../docs/src/contracts" "$tmp/cli-samples" || fail=1
+# FR-CON-003: every MCP tool's input and output match their contracts, the
+# input contracts agree with the server's published inputSchema, and input
+# that breaks a contract is refused before anything changes.
+python3 -I "$here/../../tools/contracts/mcp_samples.py" "$n" "$tmp/mcp-samples" || fail=1
+python3 -I "$here/../../tools/contracts/check_mcp.py" "$n" "$here/../../docs/src/contracts" "$tmp/mcp-samples" || fail=1
 
 exit $fail

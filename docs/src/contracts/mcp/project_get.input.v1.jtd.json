@@ -1,0 +1,13 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `project_get`."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "metadata": {
+    "description": "`project_list`: every project"
+  },
+  "properties": {
+    "projects": {
+      "elements": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "timestamp"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "description": "`project_get`: the project and how many artifacts it holds"
+  },
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "artifacts": {
+      "type": "uint32"
+    }
+  }
+}

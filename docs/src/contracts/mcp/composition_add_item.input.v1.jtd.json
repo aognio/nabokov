@@ -1,0 +1,45 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "composition": {
+      "type": "string",
+      "metadata": {
+        "description": "The composition's alias (CMP-000001), number or id."
+      }
+    },
+    "artifact": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact's alias (SCN-000012), number or id."
+      }
+    }
+  },
+  "optionalProperties": {
+    "position": {
+      "type": "int32",
+      "metadata": {
+        "description": "Where to put it, from 1. Leave out to add at the end."
+      }
+    },
+    "pinned_revision": {
+      "type": "int32",
+      "metadata": {
+        "description": "Pin to this revision of the artifact. Leave out to follow the latest."
+      }
+    },
+    "note": {
+      "type": "string",
+      "metadata": {
+        "description": "Optional note on why this item is here."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `composition_add_item`."
+  }
+}

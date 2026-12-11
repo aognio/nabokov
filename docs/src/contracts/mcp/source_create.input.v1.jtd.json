@@ -1,0 +1,58 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "title": {
+      "type": "string",
+      "metadata": {
+        "description": "The source's title."
+      }
+    },
+    "type": {
+      "enum": [
+        "book",
+        "article",
+        "interview",
+        "video",
+        "document",
+        "personal_note"
+      ],
+      "metadata": {
+        "description": "What sort of source it is."
+      }
+    }
+  },
+  "optionalProperties": {
+    "author": {
+      "type": "string",
+      "metadata": {
+        "description": "Who wrote or made it."
+      }
+    },
+    "date": {
+      "type": "string",
+      "metadata": {
+        "description": "When it was published: YYYY, YYYY-MM or YYYY-MM-DD."
+      }
+    },
+    "url": {
+      "type": "string",
+      "metadata": {
+        "description": "Where to find it, an http or https address."
+      }
+    },
+    "notes": {
+      "type": "string",
+      "metadata": {
+        "description": "Anything else worth keeping about it."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `source_create`."
+  }
+}

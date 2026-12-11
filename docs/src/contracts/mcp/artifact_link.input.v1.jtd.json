@@ -1,0 +1,67 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "from": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact the link starts at (alias, number or id)."
+      }
+    },
+    "type": {
+      "enum": [
+        "derived_from",
+        "inspired_by",
+        "expands",
+        "condenses",
+        "contradicts",
+        "supports",
+        "revises",
+        "supersedes",
+        "combines",
+        "splits",
+        "references",
+        "foreshadows",
+        "explains"
+      ],
+      "metadata": {
+        "description": "How `from` relates to `to`."
+      }
+    },
+    "to": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact the link points to (alias, number or id)."
+      }
+    }
+  },
+  "optionalProperties": {
+    "note": {
+      "type": "string",
+      "metadata": {
+        "description": "Why they are linked, in a sentence."
+      }
+    },
+    "epistemic": {
+      "enum": [
+        "unverified",
+        "hypothetical",
+        "supported",
+        "contested",
+        "contradicted",
+        "author_confirmed",
+        "fictionally_established"
+      ],
+      "metadata": {
+        "description": "How sure the link is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `artifact_link`."
+  }
+}

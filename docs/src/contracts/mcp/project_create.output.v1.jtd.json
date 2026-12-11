@@ -1,0 +1,16 @@
+{
+  "metadata": {
+    "description": "`project_create`: the new project"
+  },
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    }
+  }
+}

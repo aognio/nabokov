@@ -1,0 +1,150 @@
+{
+  "metadata": {
+    "description": "`artifact_update`: the artifact after the change"
+  },
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "string",
+      "metadata": {
+        "description": "six digits, 000001"
+      }
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "kind prefix and number, IDE-000001"
+      }
+    },
+    "kind": {
+      "enum": [
+        "idea",
+        "observation",
+        "research_note",
+        "autobiographical_memory",
+        "historical_hypothesis",
+        "narrative_hypothesis",
+        "dialogue_fragment",
+        "scene_draft",
+        "character_insight",
+        "philosophical_concept",
+        "creative_constraint",
+        "authorial_decision",
+        "unresolved_question",
+        "methodological_principle"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "content": {
+      "type": "string"
+    },
+    "epistemic_status": {
+      "enum": [
+        "unverified",
+        "hypothetical",
+        "supported",
+        "contested",
+        "contradicted",
+        "author_confirmed",
+        "fictionally_established"
+      ]
+    },
+    "canon_status": {
+      "enum": [
+        "not_applicable",
+        "exploratory",
+        "candidate",
+        "approved",
+        "superseded",
+        "rejected"
+      ]
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "content_hash": {
+      "type": "string",
+      "metadata": {
+        "description": "SHA-256 of the content, lower-case hex"
+      }
+    },
+    "tags": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "tag codes: facet:value, or a bare value"
+      }
+    },
+    "dates": {
+      "elements": {
+        "properties": {
+          "dimension": {
+            "enum": [
+              "historical",
+              "fictional"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "metadata": {
+              "description": "a fuzzy date code: 1955, 2017-11, ~2017, 2016..2018, <2018-06 or >2019"
+            }
+          }
+        }
+      }
+    },
+    "created_by": {
+      "type": "string",
+      "metadata": {
+        "description": "an actor code: author, system or agent:<name>"
+      }
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "updated_at": {
+      "type": "timestamp"
+    },
+    "subtype": {
+      "type": "string",
+      "nullable": true
+    },
+    "importance": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "essential"
+      ],
+      "nullable": true
+    },
+    "language": {
+      "type": "string",
+      "nullable": true
+    },
+    "editorial_status": {
+      "enum": [
+        "raw",
+        "drafted",
+        "revised",
+        "polished",
+        "final"
+      ],
+      "nullable": true
+    },
+    "metadata": {
+      "values": {},
+      "metadata": {
+        "description": "custom metadata: a JSON object of at most 4096 bytes"
+      }
+    }
+  }
+}

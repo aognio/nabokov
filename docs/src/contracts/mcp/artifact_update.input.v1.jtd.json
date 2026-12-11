@@ -1,0 +1,70 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "reference": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact's alias (IDE-000001), number (1) or id."
+      }
+    }
+  },
+  "optionalProperties": {
+    "title": {
+      "type": "string",
+      "metadata": {
+        "description": "A new title."
+      }
+    },
+    "content": {
+      "type": "string",
+      "metadata": {
+        "description": "The new full text. It replaces the old text, which stays in the history."
+      }
+    },
+    "kind": {
+      "enum": [
+        "idea",
+        "observation",
+        "research_note",
+        "autobiographical_memory",
+        "historical_hypothesis",
+        "narrative_hypothesis",
+        "dialogue_fragment",
+        "scene_draft",
+        "character_insight",
+        "philosophical_concept",
+        "creative_constraint",
+        "authorial_decision",
+        "unresolved_question",
+        "methodological_principle"
+      ],
+      "metadata": {
+        "description": "A new kind."
+      }
+    },
+    "add_tags": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Tags as dimension:value, such as theme:memory or character:vera."
+      }
+    },
+    "remove_tags": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Tags as dimension:value, such as theme:memory or character:vera."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `artifact_update`."
+  }
+}
