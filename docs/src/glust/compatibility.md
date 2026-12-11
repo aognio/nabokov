@@ -2,7 +2,7 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0047, see
+against the suite run of 2026-12-11 (Glust at patch 0048, see
 [Glust patches](patches.md)).
 
 ## Summary
@@ -79,7 +79,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0047: **39 of 39 pass**.
+Result on 2026-12-11, with patches 0001 to 0048: **39 of 39 pass**.
 
 | Case | Covers |
 |---|---|
@@ -125,7 +125,7 @@ Result on 2026-12-11, with patches 0001 to 0047: **39 of 39 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0047. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0048. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -147,9 +147,10 @@ of them.
 - **Dicts are lists of pairs.** A lookup reads the whole vector (G0.33). Fine
   for the small maps Nabokov keeps; slow for large ones.
 - **Error messages.** Gleam's own parse and type errors point at the line
-  (patches 0039 and 0046), but Glust's own refusals ("not supported yet")
-  still name no file or line.
-- **Local patches.** Nabokov depends on 47 patches that are not in Glust's
+  (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
+  name the file, line and definition (patch 0048), but not yet the exact
+  expression inside it.
+- **Local patches.** Nabokov depends on 48 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
@@ -162,8 +163,8 @@ In the order they matter to Nabokov:
 1. A persistent list (shared, not copied) or reference-counted vectors, to
    remove the O(n²) cost (G0.31).
 2. A hash map for `Dict` and `Set` (G0.33).
-3. Glust's own refusals should point at the Gleam source line, as Gleam's
-   errors now do.
+3. Glust's own refusals should point at the exact expression; they now
+   name the definition and its line (patch 0048).
 4. `string.inspect`, and `echo` output in Gleam's own form.
 5. The remaining bit array options and the missing stdlib functions above.
 6. Function values inside lists, tuples and records.

@@ -1,0 +1,202 @@
+From 4cf32d21842cd8fa5b9d758a669dac13141b7989 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 20:59:34 +0000
+Subject: [PATCH] Name the file, line and definition in code generation
+ refusals
+
+A refusal such as "bit array segments with size ... are not supported
+yet" named no file, line or function. The typed code generator now
+attaches a SourceItem context (module, kind, name and byte offset of
+the definition) to each type, constant and function it emits. The CLI
+finds it, turns the offset into a line and column of the module's
+source file, and prints one line:
+
+  src/sized.gleam:5:1: in function `wide` of module `sized`: bit array ...
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs         | 39 +++++++++++++++++++++++++-
+ crates/glust-cli/tests/glust_test.rs | 23 +++++++++++++++
+ crates/glust-codegen/src/lib.rs      |  2 +-
+ crates/glust-codegen/src/typed.rs    | 42 +++++++++++++++++++++++++---
+ 4 files changed, 100 insertions(+), 6 deletions(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index c5777d4..691b06a 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -548,7 +548,8 @@ fn transpile_package(
+                 &modules,
+                 &extra,
+                 external_routing,
+-            )?;
++            )
++            .map_err(|err| at_source_line(err, sources))?;
+             Ok((rust, Some(modules)))
+         }
+         Err(infer_error) => {
+@@ -824,6 +825,42 @@ fn find_gleam_files(root: &Utf8PathBuf) -> Result<Vec<Utf8PathBuf>> {
+ ///
+ /// Gleam imports use the path relative to `src/` (`my/mod`); dropping the
+ /// `src` prefix keeps `mod` names aligned with `import my/mod` resolution.
++/// Point a code generation error at its Gleam source: the generator names
++/// the definition and its byte offset (`SourceItem`); this finds the file and
++/// turns the offset into `path:line:column`, as Gleam's own errors show.
++fn at_source_line(err: anyhow::Error, sources: &[(Utf8PathBuf, Utf8PathBuf)]) -> anyhow::Error {
++    let Some(item) = err.downcast_ref::<glust_codegen::SourceItem>().cloned() else {
++        return err;
++    };
++    let file = sources
++        .iter()
++        .find(|(path, root)| gleam_module_path(path, root) == item.module)
++        .map(|(path, _)| path);
++    let Some(path) = file else { return err };
++    let Ok(code) = std::fs::read_to_string(path) else { return err };
++    let (line, column) = line_and_column(&code, item.offset as usize);
++    // One line, as Gleam writes it: place, definition, then the reason.
++    anyhow::anyhow!("{path}:{line}:{column}: {err:#}")
++}
++
++/// The 1-based line and column of a byte offset into `code`.
++fn line_and_column(code: &str, offset: usize) -> (usize, usize) {
++    let before = &code[..offset.min(code.len())];
++    let line = before.matches('\n').count() + 1;
++    let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
++    (line, column)
++}
++
++/// The Gleam module path (`shapes/box`) of a source file.
++fn gleam_module_path(path: &Utf8PathBuf, root: &Utf8PathBuf) -> String {
++    let relative = path.strip_prefix(root).map(|p| p.as_str()).unwrap_or(path.as_str());
++    let relative = relative
++        .strip_prefix("src/")
++        .or_else(|| relative.strip_prefix("test/"))
++        .unwrap_or(relative);
++    relative.strip_suffix(".gleam").unwrap_or(relative).to_string()
++}
++
+ fn module_name(path: &Utf8PathBuf, root: &Utf8PathBuf) -> String {
+     let relative = path
+         .strip_prefix(root)
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index 462323a..b306875 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -179,3 +179,26 @@ fn a_syntax_error_is_shown_once_without_a_backtrace() {
+     assert!(!stderr.contains("Stack backtrace"), "{stderr}");
+     assert!(!stderr.contains("untyped fallback"), "{stderr}");
+ }
++
++#[test]
++fn a_code_generation_refusal_names_the_file_and_line() {
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    std::fs::write(
++        project.join("src/sized.gleam"),
++        "pub fn one() -> Int {\n  1\n}\n\npub fn wide(n: Int) -> BitArray {\n  <<n:size(16)>>\n}\n",
++    )
++    .unwrap();
++    let output = Command::new(env!("CARGO_BIN_EXE_glust"))
++        .args(["build", "--path"])
++        .arg(&project)
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .output()
++        .expect("run glust");
++    let stderr = String::from_utf8_lossy(&output.stderr);
++    assert_eq!(output.status.code(), Some(1), "{stderr}");
++    assert!(
++        stderr.contains("sized.gleam:5:1: in function `wide` of module `sized`: bit array segments"),
++        "{stderr}"
++    );
++}
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index fb638a3..ee99523 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -188,7 +188,7 @@ mod typed;
+ 
+ pub use typed::{
+     external_ffi_signatures, generate_typed_module, generate_typed_package,
+-    generate_typed_package_with, generate_typed_package_with_routing, rust_module_name,
++    generate_typed_package_with, generate_typed_package_with_routing, rust_module_name, SourceItem,
+     FfiSignature,
+ };
+ 
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index fbfceb1..563367a 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -9,7 +9,7 @@
+ use std::collections::HashMap;
+ use std::sync::Arc;
+ 
+-use anyhow::{bail, Result};
++use anyhow::{bail, Context as _, Result};
+ use gleam_core::ast::{
+     Assignment, AssignmentKind, BinOp, CallArg, ClauseGuard, Constant, MultiPattern, Pattern,
+     Statement, TypedExpr, TypedFunction, TypedModule, TypedStatement,
+@@ -132,24 +132,58 @@ fn generate_typed_module_inner(
+         out.newline();
+     }
+ 
++    // An error names the definition it came from and where that starts, so
++    // the CLI can point at the Gleam source line (see `SourceItem`).
++    let at = |kind: &'static str, name: &str, location: src_span::SrcSpan| SourceItem {
++        module: module.name.to_string(),
++        kind,
++        name: name.to_string(),
++        offset: location.start,
++    };
++
+     for ty in &module.definitions.custom_types {
+-        generate_custom_type(&mut out, ty, &ctx.current_module, &ctx)?;
++        generate_custom_type(&mut out, ty, &ctx.current_module, &ctx)
++            .context(at("type", &ty.name, ty.location))?;
+         out.newline();
+     }
+ 
+     for constant in &module.definitions.constants {
+-        generate_constant(&mut out, constant, &ctx)?;
++        generate_constant(&mut out, constant, &ctx)
++            .context(at("constant", &constant.name, constant.location))?;
+         out.newline();
+     }
+ 
+     for function in &module.definitions.functions {
+-        generate_function(&mut out, function, &ctx)?;
++        let name = function.name.as_ref().map_or("", |(_, name)| name.as_str());
++        generate_function(&mut out, function, &ctx)
++            .context(at("function", name, function.location))?;
+         out.newline();
+     }
+ 
+     Ok(out.finish())
+ }
+ 
++/// The Gleam definition a code generation error came from: attached to the
++/// error as context, so a caller with the source text can turn `offset` (a
++/// byte offset into the module's source) into a line and column.
++#[derive(Debug, Clone, PartialEq)]
++pub struct SourceItem {
++    /// The Gleam module name, such as `shapes/box`.
++    pub module: String,
++    /// `type`, `constant` or `function`.
++    pub kind: &'static str,
++    /// The definition's name.
++    pub name: String,
++    /// Byte offset of the definition's start in the module's source.
++    pub offset: u32,
++}
++
++impl std::fmt::Display for SourceItem {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(f, "in {} `{}` of module `{}`", self.kind, self.name, self.module)
++    }
++}
++
+ fn generate_custom_type(
+     out: &mut Emitter,
+     ty: &gleam_core::ast::TypedCustomType,
+-- 
+2.43.0
+
