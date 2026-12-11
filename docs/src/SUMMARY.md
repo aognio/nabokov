@@ -13,6 +13,7 @@
 
 - [ANNE principles](anne/principles.md)
 - [ANNE in Nabokov](anne/in-nabokov.md)
+- [Prior-art register](anne/prior-art.md)
 
 # Domain
 

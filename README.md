@@ -39,7 +39,7 @@ The spec (§38) lists the documents Nabokov must have. Where each one is:
 | Database schema | book: The database schema (made from the program, checked) | done |
 | MCP tool reference | book: MCP tool reference (made from the program, checked) | done |
 | ANNE methodology | book: ANNE principles (version 0.1.0, draft readings for the owner to review), ANNE in Nabokov | partial: readings need the owner |
-| Prior-art register | none yet | to do |
+| Prior-art register | book: Prior-art register (16 entries, each checked against a source) | first pass done |
 | Security model | book: Security model | done |
 | Agent autonomy model | book: Agent autonomy | done |
 | Data export specification | book: The export format | done |

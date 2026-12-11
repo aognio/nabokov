@@ -19,7 +19,7 @@ says so instead of guessing.
 
 ANNE does not claim to invent these ideas. Many come from established
 practice in literary composition, knowledge management, qualitative
-research and agent design; the [prior-art register](#prior-art) is where
+research and agent design; the [prior-art register](prior-art.md) is where
 each source is to be named.
 
 ## The principles
@@ -54,10 +54,12 @@ each source is to be named.
 
 ## Prior art
 
-To be written: for each principle, the established techniques it draws on
-and what ANNE adds. The specification (§5) asks to keep three things
-apart: established prior art, proposed adaptations, and genuinely new
-contributions.
+The [prior-art register](prior-art.md) lists the systems and studies these
+principles draw on, each checked against a source, with the principles each
+one bears on. The specification (§5) asks to keep three things apart:
+established prior art, proposed adaptations, and genuinely new
+contributions. This draft claims no principle as new; every one has
+precedents in the register or in practice.
 
 ## Change log
 
