@@ -74,6 +74,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0066 | A function that calls itself in tail position runs as a loop (arguments in one tuple, a tail call refills it and continues), so deep recursion needs no stack and a list walk keeps one copy, not one per round. Fixture `typed_tail_calls.gleam`, compat case `tail_calls` |
 | 0067 | A variable that only a guard reads, in a list pattern nested in another pattern, no longer makes rustc warn. Compat case `everyday_records` |
 | 0068 | `gleam/pair` works on 2-tuples as in Gleam (it had its own `Pair` record type); `map_first` and `map_second` take `of:` and `with:`. Stdlib fixture `pairs.gleam`, compat case `everyday_sets_pairs` |
+| 0069 | Adds `list.map_fold`, `window`, `combination_pairs`, `key_pop`, `interleave`, `strict_zip`, `try_each`; `order.break_tie`, `lazy_break_tie`, `reverse`; `result.partition`; the `or` label on `result.unwrap` and `unwrap_error`. Signatures from memory. Stdlib fixture `everyday_helpers.gleam`, compat case `everyday_helpers` |
 
 Apply them with:
 

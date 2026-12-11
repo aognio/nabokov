@@ -1,0 +1,342 @@
+From 05833863a131c834ba7683d6ec590d99863bea31 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:38:00 +0000
+Subject: [PATCH] stdlib: add everyday list, order and result helpers from
+ Gleam
+
+list.map_fold, window, combination_pairs, key_pop, interleave,
+strict_zip and try_each; order.break_tie, lazy_break_tie and reverse;
+result.partition (both lists reversed, as gleam_stdlib documents); and
+the `or` label on result.unwrap and result.unwrap_error.
+
+Signatures are from memory of gleam_stdlib (hex.pm is blocked here).
+
+Regression: fixtures_stdlib/src/everyday_helpers.gleam failed type
+analysis with 10 unknown values and 2 unexpected labels before; Rust
+unit tests cover the new functions.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../src/everyday_helpers.gleam                | 47 +++++++++++
+ crates/glust-stdlib/src/gleam/list.gleam      | 32 +++++++
+ crates/glust-stdlib/src/gleam/order.gleam     | 12 +++
+ crates/glust-stdlib/src/gleam/result.gleam    |  9 +-
+ crates/glust-stdlib/src/gleam_list.rs         | 83 +++++++++++++++++++
+ crates/glust-stdlib/src/gleam_order.rs        | 34 ++++++++
+ crates/glust-stdlib/src/gleam_result.rs       | 25 ++++++
+ 7 files changed, 240 insertions(+), 2 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/everyday_helpers.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/everyday_helpers.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/everyday_helpers.gleam
+new file mode 100644
+index 0000000..ec4eb24
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/everyday_helpers.gleam
+@@ -0,0 +1,47 @@
++import gleam/int
++import gleam/list
++import gleam/order
++import gleam/result
++
++pub fn by_size_then_name(a: #(Int, String), b: #(Int, String)) -> order.Order {
++  int.compare(a.0, b.0)
++  |> order.break_tie(order.lazy_break_tie(order.Eq, fn() { order.Eq }))
++}
++
++pub fn largest_first(items: List(Int)) -> List(Int) {
++  list.sort(items, by: order.reverse(int.compare))
++}
++
++pub fn defaults() -> Int {
++  result.unwrap(int.parse("x"), or: 0) + result.unwrap_error(Ok(1), or: 2)
++}
++
++pub fn split(results: List(Result(Int, String))) -> #(List(Int), List(String)) {
++  result.partition(results)
++}
++
++pub fn running(items: List(Int)) -> #(Int, List(Int)) {
++  list.map_fold(over: items, from: 0, with: fn(acc, x) { #(acc + x, acc) })
++}
++
++pub fn shapes(items: List(Int)) -> Int {
++  let windows = list.window(items, by: 2)
++  let pairs = list.combination_pairs(items)
++  let mixed = list.interleave([items, items])
++  list.length(windows) + list.length(pairs) + list.length(mixed)
++}
++
++pub fn keyed() -> Result(Int, Nil) {
++  use #(value, _rest) <- result.try(list.key_pop([#("a", 1)], "a"))
++  use zipped <- result.try(list.strict_zip([value], ["x"]))
++  Ok(list.length(zipped))
++}
++
++pub fn checked(items: List(Int)) -> Result(Nil, Int) {
++  list.try_each(over: items, with: fn(x) {
++    case x < 10 {
++      True -> Ok(Nil)
++      False -> Error(x)
++    }
++  })
++}
+diff --git a/crates/glust-stdlib/src/gleam/list.gleam b/crates/glust-stdlib/src/gleam/list.gleam
+index be2ffe6..dec1a01 100644
+--- a/crates/glust-stdlib/src/gleam/list.gleam
++++ b/crates/glust-stdlib/src/gleam/list.gleam
+@@ -231,3 +231,35 @@ pub fn fold_until(
+ pub fn transpose(list_of_lists: List(List(a))) -> List(List(a)) {
+   todo
+ }
++
++pub fn map_fold(
++  over list: List(a),
++  from initial: acc,
++  with fun: fn(acc, a) -> #(acc, b),
++) -> #(acc, List(b)) {
++  todo
++}
++
++pub fn window(list: List(a), by n: Int) -> List(List(a)) {
++  todo
++}
++
++pub fn combination_pairs(items: List(a)) -> List(#(a, a)) {
++  todo
++}
++
++pub fn key_pop(list: List(#(k, v)), key: k) -> Result(#(v, List(#(k, v))), Nil) {
++  todo
++}
++
++pub fn interleave(list: List(List(a))) -> List(a) {
++  todo
++}
++
++pub fn strict_zip(list: List(a), with other: List(b)) -> Result(List(#(a, b)), Nil) {
++  todo
++}
++
++pub fn try_each(over list: List(a), with fun: fn(a) -> Result(b, e)) -> Result(Nil, e) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/order.gleam b/crates/glust-stdlib/src/gleam/order.gleam
+index 2d18de1..da69c39 100644
+--- a/crates/glust-stdlib/src/gleam/order.gleam
++++ b/crates/glust-stdlib/src/gleam/order.gleam
+@@ -31,3 +31,15 @@ pub fn max(a: Order, b: Order) -> Order {
+ pub fn min(a: Order, b: Order) -> Order {
+   todo
+ }
++
++pub fn break_tie(in order: Order, with other: Order) -> Order {
++  todo
++}
++
++pub fn lazy_break_tie(in order: Order, with comparison: fn() -> Order) -> Order {
++  todo
++}
++
++pub fn reverse(orderer: fn(a, a) -> Order) -> fn(a, a) -> Order {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/result.gleam b/crates/glust-stdlib/src/gleam/result.gleam
+index 4d365f1..b253093 100644
+--- a/crates/glust-stdlib/src/gleam/result.gleam
++++ b/crates/glust-stdlib/src/gleam/result.gleam
+@@ -14,7 +14,7 @@ pub fn then(result: Result(a, e), fun: fn(a) -> Result(b, e)) -> Result(b, e) {
+   todo
+ }
+ 
+-pub fn unwrap(result: Result(a, e), default: a) -> a {
++pub fn unwrap(result: Result(a, e), or default: a) -> a {
+   todo
+ }
+ 
+@@ -57,7 +57,7 @@ pub fn unwrap_both(result: Result(a, a)) -> a {
+   todo
+ }
+ 
+-pub fn unwrap_error(result: Result(a, e), default: e) -> e {
++pub fn unwrap_error(result: Result(a, e), or default: e) -> e {
+   todo
+ }
+ 
+@@ -83,3 +83,8 @@ pub fn try_recover(
+ ) -> Result(a, f) {
+   todo
+ }
++
++/// As in Gleam: both lists come out in reverse order.
++pub fn partition(results: List(Result(a, e))) -> #(List(a), List(e)) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_list.rs b/crates/glust-stdlib/src/gleam_list.rs
+index 3c0d619..b7f7089 100644
+--- a/crates/glust-stdlib/src/gleam_list.rs
++++ b/crates/glust-stdlib/src/gleam_list.rs
+@@ -466,3 +466,86 @@ mod transpose_tests {
+         assert_eq!(transpose(Vec::<Vec<i64>>::new()), Vec::<Vec<i64>>::new());
+     }
+ }
++
++/// Gleam's `list.map_fold`: maps and folds in one pass.
++pub fn map_fold<T, A, U>(list: Vec<T>, initial: A, fun: impl Fn(A, T) -> (A, U)) -> (A, Vec<U>) {
++    let mut acc = initial;
++    let mut mapped = Vec::with_capacity(list.len());
++    for item in list {
++        let (next, value) = fun(acc, item);
++        acc = next;
++        mapped.push(value);
++    }
++    (acc, mapped)
++}
++
++/// Gleam's `list.window`: every run of `n` neighbours; empty when `n <= 0`.
++pub fn window<T: Clone>(list: Vec<T>, n: i64) -> Vec<Vec<T>> {
++    if n <= 0 {
++        return Vec::new();
++    }
++    list.windows(n as usize).map(|w| w.to_vec()).collect()
++}
++
++/// Gleam's `list.combination_pairs`: each pair once, in list order.
++pub fn combination_pairs<T: Clone>(items: Vec<T>) -> Vec<(T, T)> {
++    let mut pairs = Vec::new();
++    for (i, first) in items.iter().enumerate() {
++        for second in &items[i + 1..] {
++            pairs.push((first.clone(), second.clone()));
++        }
++    }
++    pairs
++}
++
++/// Gleam's `list.key_pop`: the first value for `key` and the list without it.
++pub fn key_pop<K: PartialEq, V>(list: Vec<(K, V)>, key: K) -> Result<(V, Vec<(K, V)>), ()> {
++    let mut list = list;
++    match list.iter().position(|(k, _)| *k == key) {
++        Some(index) => {
++            let (_, value) = list.remove(index);
++            Ok((value, list))
++        }
++        None => Err(()),
++    }
++}
++
++/// Gleam's `list.interleave`: the transpose, flattened.
++pub fn interleave<T: Clone>(list: Vec<Vec<T>>) -> Vec<T> {
++    transpose(list).into_iter().flatten().collect()
++}
++
++/// Gleam's `list.strict_zip`: `Error(Nil)` when the lengths differ.
++pub fn strict_zip<A, B>(list: Vec<A>, other: Vec<B>) -> Result<Vec<(A, B)>, ()> {
++    if list.len() != other.len() {
++        return Err(());
++    }
++    Ok(list.into_iter().zip(other).collect())
++}
++
++/// Gleam's `list.try_each`: stops at the first error.
++pub fn try_each<T, U, E>(list: Vec<T>, fun: impl Fn(T) -> Result<U, E>) -> Result<(), E> {
++    for item in list {
++        fun(item)?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod everyday_list_tests {
++    use super::*;
++
++    #[test]
++    fn everyday_list_helpers() {
++        assert_eq!(map_fold(vec![1, 2, 3], 0, |acc, x| (acc + x, x * 2)), (6, vec![2, 4, 6]));
++        assert_eq!(window(vec![1, 2, 3, 4], 3), vec![vec![1, 2, 3], vec![2, 3, 4]]);
++        assert_eq!(window(vec![1, 2], 3), Vec::<Vec<i64>>::new());
++        assert_eq!(window(vec![1, 2], 0), Vec::<Vec<i64>>::new());
++        assert_eq!(combination_pairs(vec![1, 2, 3]), vec![(1, 2), (1, 3), (2, 3)]);
++        assert_eq!(key_pop(vec![("a", 1), ("b", 2)], "b"), Ok((2, vec![("a", 1)])));
++        assert_eq!(key_pop(vec![("a", 1)], "z"), Err(()));
++        assert_eq!(interleave(vec![vec![1, 2], vec![10, 20, 30]]), vec![1, 10, 2, 20, 30]);
++        assert_eq!(strict_zip(vec![1, 2], vec!["x"]), Err(()));
++        assert_eq!(try_each(vec![1, 2, 3], |x| if x < 3 { Ok(()) } else { Err(x) }), Err(3));
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_order.rs b/crates/glust-stdlib/src/gleam_order.rs
+index 8b74dd8..2aab46b 100644
+--- a/crates/glust-stdlib/src/gleam_order.rs
++++ b/crates/glust-stdlib/src/gleam_order.rs
+@@ -59,3 +59,37 @@ pub fn min(a: Order, b: Order) -> Order {
+         _ => Order::Gt,
+     }
+ }
++
++/// Gleam's `order.break_tie`: `other` decides only when `order` is `Eq`.
++pub fn break_tie(order: Order, other: Order) -> Order {
++    match order {
++        Order::Eq => other,
++        _ => order,
++    }
++}
++
++pub fn lazy_break_tie(order: Order, comparison: impl Fn() -> Order) -> Order {
++    match order {
++        Order::Eq => comparison(),
++        _ => order,
++    }
++}
++
++/// Gleam's `order.reverse`: the same comparison with its arguments swapped.
++pub fn reverse<A>(orderer: impl Fn(A, A) -> Order) -> impl Fn(A, A) -> Order {
++    move |a, b| orderer(b, a)
++}
++
++#[cfg(test)]
++mod tie_tests {
++    use super::*;
++
++    #[test]
++    fn ties_and_reversal() {
++        assert_eq!(break_tie(Order::Eq, Order::Lt), Order::Lt);
++        assert_eq!(break_tie(Order::Gt, Order::Lt), Order::Gt);
++        assert_eq!(lazy_break_tie(Order::Eq, || Order::Gt), Order::Gt);
++        let by_number = |a: i64, b: i64| if a < b { Order::Lt } else if a > b { Order::Gt } else { Order::Eq };
++        assert_eq!(reverse(by_number)(1, 2), Order::Gt);
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_result.rs b/crates/glust-stdlib/src/gleam_result.rs
+index 1ab25eb..c539bea 100644
+--- a/crates/glust-stdlib/src/gleam_result.rs
++++ b/crates/glust-stdlib/src/gleam_result.rs
+@@ -111,3 +111,28 @@ mod added_tests {
+         assert_eq!(try_recover::<i64, (), ()>(Err(()), |_| Ok(9)), Ok(9));
+     }
+ }
++
++/// Gleam's `result.partition`: values and errors, each in reverse order,
++/// as gleam_stdlib documents.
++pub fn partition<T, E>(results: Vec<Result<T, E>>) -> (Vec<T>, Vec<E>) {
++    let mut oks = Vec::new();
++    let mut errors = Vec::new();
++    for result in results.into_iter().rev() {
++        match result {
++            Ok(value) => oks.push(value),
++            Err(error) => errors.push(error),
++        }
++    }
++    (oks, errors)
++}
++
++#[cfg(test)]
++mod partition_tests {
++    use super::*;
++
++    #[test]
++    fn partition_reverses_both_lists() {
++        let results: Vec<Result<i64, &str>> = vec![Ok(1), Err("a"), Err("b"), Ok(2)];
++        assert_eq!(partition(results), (vec![2, 1], vec!["b", "a"]));
++    }
++}
+-- 
+2.43.0
+
