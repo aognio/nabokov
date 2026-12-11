@@ -1,0 +1,161 @@
+From 5b4d32b9150952711fb696fa9069c3bae8fba05f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 02:12:26 +0000
+Subject: [PATCH 34/34] Name the type of a None that nothing fixes
+
+`option.to_result(None, "missing")` rendered `None.clone()`, and rustc
+could not infer the element type (E0282). In Gleam the type stays free.
+A `None` whose type has a free part is now written `None::<T>`, with `()`
+for the free part, as `[]` already was. A record constructor passed as an
+argument (`keep(Dark)`, `None`) is no longer cloned: it is a fresh value.
+
+The stdlib compile gate gets a fixture that calls the new list, int and
+option functions with labels, and uses a free `None`.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs             | 46 ++++++++++++++++++-
+ .../tests/fixtures_stdlib/src/added.gleam     | 42 +++++++++++++++++
+ 2 files changed, 87 insertions(+), 1 deletion(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/added.gleam
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 327c712..29e55ed 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -731,6 +731,16 @@ fn expr_to_rust(
+         TypedExpr::Var {
+             name, constructor, ..
+         } => {
++            if name.as_str() == "None"
++                && matches!(
++                    constructor.variant,
++                    gleam_core::type_::ValueConstructorVariant::Record { .. }
++                )
++            {
++                if let Some(code) = typed_none(&constructor.type_, generics, ctx) {
++                    return Ok(code);
++                }
++            }
+             if ctx.borrowed_bindings.borrow().contains(name.as_str()) {
+                 let name = crate::rust_ident(name);
+                 if type_is_copy(&constructor.type_) {
+@@ -954,11 +964,17 @@ fn expr_to_rust(
+         }
+         TypedExpr::ModuleSelect {
+             module_alias,
++            module_name,
+             label,
+             type_,
+             constructor,
+             ..
+         } => {
++            if module_name.as_str() == "gleam/option" && label.as_str() == "None" {
++                if let Some(code) = typed_none(type_, generics, ctx) {
++                    return Ok(code);
++                }
++            }
+             // An imported record constructor used as a value, e.g. `p.Red`
+             // (a bare enum variant), resolves to its full Rust path.
+             if let Some(info) = record_info(label, type_, ctx) {
+@@ -1283,13 +1299,33 @@ fn match_subject(code: &str) -> String {
+     code.to_string()
+ }
+ 
++/// `None` whose element type nothing fixes, as in
++/// `option.to_result(None, "missing")`, leaves Rust nothing to infer, so it
++/// is named, with `()` for the free part: `None::<()>`. `None` with a known
++/// type stays bare.
++fn typed_none(type_: &Type, generics: &HashMap<u64, String>, ctx: &Context) -> Option<String> {
++    let mut known = generics.clone();
++    default_unbound_to_unit(type_, &mut known);
++    if known.len() == generics.len() {
++        return None;
++    }
++    let ty = rust_type_params(type_, &known, &ctx.current_module, ctx).ok()?;
++    let inner = ty.strip_prefix("Option<")?.strip_suffix('>')?;
++    Some(format!("None::<{inner}>"))
++}
++
+ fn arg_needs_clone(expr: &TypedExpr, ctx: &Context) -> bool {
+     match expr {
+         TypedExpr::Var {
+             name, constructor, ..
+         } => {
+-            // A use of a string or function constant is already a fresh value.
++            // A use of a string or function constant, or a constructor such
++            // as `None`, is already a fresh value.
+             !is_owned_constant_ref(constructor)
++                && !matches!(
++                    constructor.variant,
++                    gleam_core::type_::ValueConstructorVariant::Record { .. }
++                )
+                 && !ctx.borrowed_bindings.borrow().contains(name.as_str())
+                 && !type_is_copy(&constructor.type_)
+         }
+@@ -3149,6 +3185,14 @@ mod tests {
+         assert!(code.contains("match (Point { x: 1i64, label: \"a\".to_string() }) {"), "{code}");
+     }
+ 
++    #[test]
++    fn constructors_as_arguments_are_not_cloned() {
++        let code = compile(
++            "pub type Tone {\n  Dark\n  Light\n}\n\nfn keep(t: Tone) -> Tone {\n  t\n}\n\npub fn f() -> Tone {\n  keep(Dark)\n}\n",
++        );
++        assert!(code.contains("keep(Tone::Dark)"), "{code}");
++    }
++
+     #[test]
+     fn generic_type_renders_type_parameter() {
+         let code = compile(
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/added.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/added.gleam
+new file mode 100644
+index 0000000..1bc861c
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/added.gleam
+@@ -0,0 +1,42 @@
++//// Functions added to Glust's stdlib in patch 0033, with Gleam's labels, and
++//// `None` whose type nothing fixes (patch 0034). Checked by `cargo check`.
++import gleam/int
++import gleam/list
++import gleam/option.{type Option, None, Some}
++
++pub type Scene {
++  Scene(chapter: Int, title: String)
++}
++
++pub fn lists(scenes: List(Scene)) -> List(List(Scene)) {
++  let _ = list.count(scenes, where: fn(s) { s.chapter == 1 })
++  let _ = list.unique(scenes)
++  let _ = list.partition(scenes, with: fn(s) { s.chapter == 2 })
++  let _ = list.key_find([#("a", 1)], find: "a")
++  let _ = list.fold(over: [1, 2], from: 0, with: int.add)
++  let _ = list.scan(over: [1, 2], from: 0, with: int.add)
++  let _ = list.try_map(["1"], with: int.parse)
++  let _ = list.max([1, 2], with: int.compare)
++  list.chunk(scenes, by: fn(s) { s.chapter })
++}
++
++pub fn ints() -> Result(Int, Nil) {
++  let _ = int.sum([1, 2])
++  let _ = int.to_base_string(255, 16)
++  let _ = int.digits(234, 10)
++  int.modulo(-13, by: 4)
++}
++
++pub fn options() -> Result(Int, String) {
++  let _ = option.all([Some(1), None])
++  let _ = option.values([Some(1), None])
++  let _ = option.lazy_unwrap(None, or: fn() { 7 })
++  option.to_result(None, "missing")
++}
++
++pub fn free_none() -> Result(Option(Int), String) {
++  case option.to_result(option.None, "missing") {
++    Ok(_) -> Ok(None)
++    Error(e) -> Error(e)
++  }
++}
+-- 
+2.43.0
+

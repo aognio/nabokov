@@ -19,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0032: **29 of 29 pass**.
+Result on 2026-12-11, with patches 0001 to 0034: **30 of 30 pass**.
 
 | Case | Covers |
 |---|---|
@@ -48,6 +48,7 @@ Result on 2026-12-11, with patches 0001 to 0032: **29 of 29 pass**.
 | `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
+| `stdlib_lists` | `gleam/list`, `gleam/int` and `gleam/option` functions added in patch 0033, called with Gleam's labels, on custom types too; a `None` whose type nothing fixes (patch 0034) |
 | `strings` | Escapes and string functions |
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
@@ -56,7 +57,7 @@ Result on 2026-12-11, with patches 0001 to 0032: **29 of 29 pass**.
 ## Known gaps
 
 These are refused with a clear error, or differ from Gleam, as of patch
-0032. Nabokov uses none of them.
+0034. Nabokov uses none of them.
 
 | Gap | What happens |
 |---|---|
@@ -64,3 +65,5 @@ These are refused with a clear error, or differ from Gleam, as of patch
 | `echo` with a message that is not a string literal | Glust stops with "not supported yet" |
 | Constants built with a record update or an operator (`"a" <> "b"`) | Glust stops with "not supported yet" |
 | `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
+| `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
+| Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2` | Work under Glust but not in Gleam; avoid them in portable code |
