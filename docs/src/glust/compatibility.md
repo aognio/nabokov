@@ -2,7 +2,7 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0045, see
+against the suite run of 2026-12-11 (Glust at patch 0046, see
 [Glust patches](patches.md)).
 
 ## Summary
@@ -10,7 +10,7 @@ against the suite run of 2026-12-11 (Glust at patch 0045, see
 - Everything Nabokov uses works: 38 of 38 suite cases pass, and all 188
   package tests (glue packages, core library, app) and 381 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
-- 45 local patches were needed to get here. They fix generated Rust that
+- 46 local patches were needed to get here. They fix generated Rust that
   did not compile (a value used after it was moved, Rust keywords, some
   patterns), add missing stdlib functions, and improve the tools (`glust
   test`, error messages).
@@ -79,7 +79,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0045: **38 of 38 pass**.
+Result on 2026-12-11, with patches 0001 to 0046: **38 of 38 pass**.
 
 | Case | Covers |
 |---|---|
@@ -124,14 +124,13 @@ Result on 2026-12-11, with patches 0001 to 0045: **38 of 38 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0045. The guard and
-`echo` message rows were checked again on 2026-12-11 with small programs.
-Nabokov uses none of them.
+These are refused, or differ from Gleam, at patch 0046. The `echo`
+message row was checked again on 2026-12-11 with a small program. Nabokov
+uses none of them.
 
 | Gap | What happens |
 |---|---|
 | Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
-| A function call in a case guard (not valid Gleam either) | Glust reports only "Syntax error" with a Rust backtrace, not where or why (G0.35) |
 | `echo` with a message that is not a string literal | Glust stops with "dynamic `echo` messages are not supported yet" |
 | `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
@@ -148,9 +147,10 @@ Nabokov uses none of them.
   [Performance at 50,000 artifacts](../validation/performance.md)).
 - **Dicts are lists of pairs.** A lookup reads the whole vector (G0.33). Fine
   for the small maps Nabokov keeps; slow for large ones.
-- **Error messages.** Some refusals print a Rust backtrace instead of a place
-  in the Gleam file, which makes them hard to act on.
-- **Local patches.** Nabokov depends on 45 patches that are not in Glust's
+- **Error messages.** Gleam's own parse and type errors point at the line
+  (patches 0039 and 0046), but Glust's own refusals ("not supported yet")
+  still name no file or line.
+- **Local patches.** Nabokov depends on 46 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
@@ -163,7 +163,8 @@ In the order they matter to Nabokov:
 1. A persistent list (shared, not copied) or reference-counted vectors, to
    remove the O(n²) cost (G0.31).
 2. A hash map for `Dict` and `Set` (G0.33).
-3. Errors that point at the Gleam source line for every refusal (G0.35).
+3. Glust's own refusals should point at the Gleam source line, as Gleam's
+   errors now do.
 4. `string.inspect`, and `echo` output in Gleam's own form.
 5. The remaining bit array options and the missing stdlib functions above.
 6. Function values inside lists, tuples and records.
