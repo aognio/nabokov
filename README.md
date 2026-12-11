@@ -8,7 +8,7 @@ in Gleam and compiled to a native program with Glust (Gleam to Rust).
 Status (2026-12-11): the first slice works end to end. The `nabokov` command
 captures, revises, classifies, tags, links, searches and decides canon on
 artifacts, and registers sources, in a local SQLite file. Building it needs
-Glust with the local patches 0001 to 0020.
+Glust with the local patches 0001 to 0021.
 
 | Folder | What it is |
 |------|------------|
