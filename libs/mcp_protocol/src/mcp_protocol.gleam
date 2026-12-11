@@ -2,12 +2,14 @@
 ////
 //// Each call to `handle_line` takes one JSON-RPC message (one line of the
 //// stdio transport) and returns the line to write back, if any. The server
-//// knows the protocol: the `initialize` handshake, `ping`, `tools/list` and
-//// `tools/call`. What a tool does is up to the caller, through the
-//// `call_tool` function, so this module stays free of I/O and of Nabokov.
+//// knows the protocol: the `initialize` handshake, `ping`, tools, resources
+//// and prompts. What a tool, resource or prompt holds is up to the caller,
+//// through one `answer` function that gets a `Call` and gives back an
+//// `Answer`, so this module stays free of I/O and of Nabokov.
 ////
-//// Tools are plain data (`ToolSpec`); the caller dispatches on the tool name.
-//// Glust cannot keep functions inside lists or records yet.
+//// Tools, resource templates and prompts are plain data; the caller
+//// dispatches on names. Glust cannot keep functions inside lists or records
+//// yet, which is also why there is one `answer` function, not one each.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -20,7 +22,61 @@ pub const protocol_versions = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
 /// What the server tells clients about itself.
 pub type Server {
-  Server(name: String, version: String, instructions: String, tools: List(ToolSpec))
+  Server(
+    name: String,
+    version: String,
+    instructions: String,
+    tools: List(ToolSpec),
+    resource_templates: List(ResourceTemplate),
+    prompts: List(PromptSpec),
+  )
+}
+
+/// A family of resources, such as `nabokov://artifacts/{id}`.
+pub type ResourceTemplate {
+  ResourceTemplate(uri_template: String, name: String, description: String, mime_type: String)
+}
+
+/// One concrete resource, as listed by `resources/list`.
+pub type Resource {
+  Resource(uri: String, name: String, description: String, mime_type: String)
+}
+
+/// A prompt as clients see it in `prompts/list`.
+pub type PromptSpec {
+  PromptSpec(name: String, description: String, arguments: List(PromptArgument))
+}
+
+pub type PromptArgument {
+  PromptArgument(name: String, description: String, required: Bool)
+}
+
+/// One message of a prompt. `role` is "user" or "assistant".
+pub type PromptMessage {
+  PromptMessage(role: String, text: String)
+}
+
+/// What a client asks the caller for. The protocol has already checked the
+/// parts it can: the tool and prompt names exist, required prompt arguments
+/// are there, and arguments have the right JSON shape.
+pub type Call {
+  CallTool(name: String, arguments: Json)
+  ListResources
+  ReadResource(uri: String)
+  GetPrompt(name: String, arguments: List(#(String, String)))
+}
+
+/// The caller's answer to a `Call`.
+pub type Answer {
+  ToolAnswer(ToolOutcome)
+  ResourceList(List(Resource))
+  /// The text of a resource, with its MIME type.
+  ResourceText(uri: String, mime_type: String, text: String)
+  PromptMessages(description: String, messages: List(PromptMessage))
+  /// No such resource: JSON-RPC error -32002, as the specification says.
+  NotFound(message: String)
+  /// The request was wrong: JSON-RPC error -32602.
+  Invalid(message: String)
 }
 
 /// A tool as clients see it in `tools/list`. `input_schema` is a JSON Schema
@@ -53,6 +109,10 @@ pub const method_not_found = -32_601
 
 pub const invalid_params = -32_602
 
+pub const internal_error = -32_603
+
+pub const resource_not_found = -32_002
+
 pub fn new_session() -> Session {
   Session(client_name: None, protocol_version: None)
 }
@@ -63,7 +123,7 @@ pub fn handle_line(
   server: Server,
   session: Session,
   line: String,
-  call_tool: fn(Session, String, Json) -> ToolOutcome,
+  answer: fn(Session, Call) -> Answer,
 ) -> #(Session, Option(String)) {
   case glust_json.parse(line) {
     Error(glust_json.ParseError(message, _, _)) -> #(
@@ -71,7 +131,7 @@ pub fn handle_line(
       Some(error_line(glust_json.Null, parse_error, "Parse error: " <> message)),
     )
     Ok(message) -> {
-      let #(session, reply) = handle(server, session, message, call_tool)
+      let #(session, reply) = handle(server, session, message, answer)
       #(session, option.map(reply, glust_json.to_string))
     }
   }
@@ -82,7 +142,7 @@ pub fn handle(
   server: Server,
   session: Session,
   message: Json,
-  call_tool: fn(Session, String, Json) -> ToolOutcome,
+  answer: fn(Session, Call) -> Answer,
 ) -> #(Session, Option(Json)) {
   let id = glust_json.field(message, "id")
   let method = glust_json.field(message, "method") |> result_string
@@ -98,7 +158,7 @@ pub fn handle(
       #(session, Some(error(id, invalid_request, "Invalid Request: no method")))
     Ok(id), Ok(name), _, _ -> {
       let params = glust_json.field(message, "params") |> result_or(glust_json.Object([]))
-      request(server, session, id, name, params, call_tool)
+      request(server, session, id, name, params, answer)
     }
   }
 }
@@ -109,7 +169,7 @@ fn request(
   id: Json,
   method: String,
   params: Json,
-  call_tool: fn(Session, String, Json) -> ToolOutcome,
+  answer: fn(Session, Call) -> Answer,
 ) -> #(Session, Option(Json)) {
   case method {
     "initialize" -> {
@@ -118,7 +178,16 @@ fn request(
     }
     "ping" -> #(session, Some(result(id, glust_json.Object([]))))
     "tools/list" -> #(session, Some(result(id, tools_list(server))))
-    "tools/call" -> #(session, Some(tools_call(server, session, id, params, call_tool)))
+    "tools/call" -> #(session, Some(tools_call(server, session, id, params, answer)))
+    "resources/list" | "resources/templates/list" | "resources/read" if server.resource_templates == [] ->
+      #(session, Some(error(id, method_not_found, "Method not found: " <> method)))
+    "resources/list" -> #(session, Some(resources_list(session, id, answer)))
+    "resources/templates/list" -> #(session, Some(result(id, templates_list(server))))
+    "resources/read" -> #(session, Some(resources_read(session, id, params, answer)))
+    "prompts/list" | "prompts/get" if server.prompts == [] ->
+      #(session, Some(error(id, method_not_found, "Method not found: " <> method)))
+    "prompts/list" -> #(session, Some(result(id, prompts_list(server))))
+    "prompts/get" -> #(session, Some(prompts_get(server, session, id, params, answer)))
     _ -> #(session, Some(error(id, method_not_found, "Method not found: " <> method)))
   }
 }
@@ -156,12 +225,27 @@ fn newest_version() -> String {
 fn initialize_result(server: Server, session: Session) -> Json {
   glust_json.Object([
     #("protocolVersion", glust_json.String(option.unwrap(session.protocol_version, newest_version()))),
-    #("capabilities", glust_json.Object([#("tools", glust_json.Object([#("listChanged", glust_json.Bool(False))]))])),
+    #("capabilities", glust_json.Object(capabilities(server))),
     #(
       "serverInfo",
       glust_json.Object([#("name", glust_json.String(server.name)), #("version", glust_json.String(server.version))]),
     ),
     #("instructions", glust_json.String(server.instructions)),
+  ])
+}
+
+fn capabilities(server: Server) -> List(#(String, Json)) {
+  let unchanged = #("listChanged", glust_json.Bool(False))
+  list.flatten([
+    [#("tools", glust_json.Object([unchanged]))],
+    case server.resource_templates {
+      [] -> []
+      _ -> [#("resources", glust_json.Object([#("subscribe", glust_json.Bool(False)), unchanged]))]
+    },
+    case server.prompts {
+      [] -> []
+      _ -> [#("prompts", glust_json.Object([unchanged]))]
+    },
   ])
 }
 
@@ -187,7 +271,7 @@ fn tools_call(
   session: Session,
   id: Json,
   params: Json,
-  call_tool: fn(Session, String, Json) -> ToolOutcome,
+  answer: fn(Session, Call) -> Answer,
 ) -> Json {
   let name = glust_json.field(params, "name") |> result_string
   let arguments = glust_json.field(params, "arguments") |> result_or(glust_json.Object([]))
@@ -196,7 +280,11 @@ fn tools_call(
     Ok(name) ->
       case list.any(server.tools, fn(tool) { tool.name == name }), arguments {
         False, _ -> error(id, invalid_params, "Unknown tool: " <> name)
-        True, glust_json.Object(_) -> outcome(id, name, call_tool(session, name, arguments))
+        True, glust_json.Object(_) ->
+          case answer(session, CallTool(name, arguments)) {
+            ToolAnswer(tool_outcome) -> outcome(id, name, tool_outcome)
+            other -> unexpected(id, other)
+          }
         True, _ -> error(id, invalid_params, "Invalid params: arguments must be an object")
       }
   }
@@ -216,6 +304,183 @@ fn outcome(id: Json, name: String, outcome: ToolOutcome) -> Json {
       result(id, glust_json.Object([#("content", text_content(message)), #("isError", glust_json.Bool(True))]))
     BadArguments(message) -> error(id, invalid_params, "Invalid arguments for " <> name <> ": " <> message)
     NoSuchTool -> error(id, invalid_params, "Unknown tool: " <> name)
+  }
+}
+
+fn resources_list(session: Session, id: Json, answer: fn(Session, Call) -> Answer) -> Json {
+  case answer(session, ListResources) {
+    ResourceList(resources) ->
+      result(
+        id,
+        glust_json.Object([
+          #(
+            "resources",
+            glust_json.Array(
+              list.map(resources, fn(r) {
+                glust_json.Object([
+                  #("uri", glust_json.String(r.uri)),
+                  #("name", glust_json.String(r.name)),
+                  #("description", glust_json.String(r.description)),
+                  #("mimeType", glust_json.String(r.mime_type)),
+                ])
+              }),
+            ),
+          ),
+        ]),
+      )
+    other -> unexpected(id, other)
+  }
+}
+
+fn templates_list(server: Server) -> Json {
+  glust_json.Object([
+    #(
+      "resourceTemplates",
+      glust_json.Array(
+        list.map(server.resource_templates, fn(t) {
+          glust_json.Object([
+            #("uriTemplate", glust_json.String(t.uri_template)),
+            #("name", glust_json.String(t.name)),
+            #("description", glust_json.String(t.description)),
+            #("mimeType", glust_json.String(t.mime_type)),
+          ])
+        }),
+      ),
+    ),
+  ])
+}
+
+fn resources_read(session: Session, id: Json, params: Json, answer: fn(Session, Call) -> Answer) -> Json {
+  case glust_json.field(params, "uri") |> result_string {
+    Error(Nil) -> error(id, invalid_params, "Invalid params: resources/read needs a uri")
+    Ok(uri) ->
+      case answer(session, ReadResource(uri)) {
+        ResourceText(uri, mime_type, text) ->
+          result(
+            id,
+            glust_json.Object([
+              #(
+                "contents",
+                glust_json.Array([
+                  glust_json.Object([
+                    #("uri", glust_json.String(uri)),
+                    #("mimeType", glust_json.String(mime_type)),
+                    #("text", glust_json.String(text)),
+                  ]),
+                ]),
+              ),
+            ]),
+          )
+        other -> unexpected(id, other)
+      }
+  }
+}
+
+fn prompts_list(server: Server) -> Json {
+  glust_json.Object([
+    #(
+      "prompts",
+      glust_json.Array(
+        list.map(server.prompts, fn(p) {
+          glust_json.Object([
+            #("name", glust_json.String(p.name)),
+            #("description", glust_json.String(p.description)),
+            #(
+              "arguments",
+              glust_json.Array(
+                list.map(p.arguments, fn(a) {
+                  glust_json.Object([
+                    #("name", glust_json.String(a.name)),
+                    #("description", glust_json.String(a.description)),
+                    #("required", glust_json.Bool(a.required)),
+                  ])
+                }),
+              ),
+            ),
+          ])
+        }),
+      ),
+    ),
+  ])
+}
+
+fn prompts_get(
+  server: Server,
+  session: Session,
+  id: Json,
+  params: Json,
+  answer: fn(Session, Call) -> Answer,
+) -> Json {
+  let name = glust_json.field(params, "name") |> result_string
+  let arguments = glust_json.field(params, "arguments") |> result_or(glust_json.Object([]))
+  case name, prompt_arguments(arguments) {
+    Error(Nil), _ -> error(id, invalid_params, "Invalid params: prompts/get needs a prompt name")
+    _, Error(message) -> error(id, invalid_params, "Invalid params: " <> message)
+    Ok(name), Ok(given) ->
+      case list.find(server.prompts, fn(p) { p.name == name }) {
+        Error(Nil) -> error(id, invalid_params, "Unknown prompt: " <> name)
+        Ok(spec) ->
+          case
+            list.find(spec.arguments, fn(a) {
+              a.required && !list.any(given, fn(pair) { pair.0 == a.name && pair.1 != "" })
+            })
+          {
+            Ok(missing) ->
+              error(id, invalid_params, "Missing argument for " <> name <> ": " <> missing.name)
+            Error(Nil) ->
+              case answer(session, GetPrompt(name, given)) {
+                PromptMessages(description, messages) ->
+                  result(
+                    id,
+                    glust_json.Object([
+                      #("description", glust_json.String(description)),
+                      #(
+                        "messages",
+                        glust_json.Array(
+                          list.map(messages, fn(m) {
+                            glust_json.Object([
+                              #("role", glust_json.String(m.role)),
+                              #(
+                                "content",
+                                glust_json.Object([
+                                  #("type", glust_json.String("text")),
+                                  #("text", glust_json.String(m.text)),
+                                ]),
+                              ),
+                            ])
+                          }),
+                        ),
+                      ),
+                    ]),
+                  )
+                other -> unexpected(id, other)
+              }
+          }
+      }
+  }
+}
+
+/// Prompt arguments are a JSON object of strings, as the specification says.
+fn prompt_arguments(value: Json) -> Result(List(#(String, String)), String) {
+  case value {
+    glust_json.Null -> Ok([])
+    glust_json.Object(fields) ->
+      list.try_map(fields, fn(field) {
+        case field.1 {
+          glust_json.String(text) -> Ok(#(field.0, text))
+          _ -> Error("prompt argument " <> field.0 <> " must be a string")
+        }
+      })
+    _ -> Error("prompt arguments must be an object")
+  }
+}
+
+/// Answers shared by every kind of call, and answers of the wrong kind.
+fn unexpected(id: Json, answer: Answer) -> Json {
+  case answer {
+    NotFound(message) -> error(id, resource_not_found, message)
+    Invalid(message) -> error(id, invalid_params, "Invalid params: " <> message)
+    _ -> error(id, internal_error, "Internal error: the server gave the wrong kind of answer")
   }
 }
 

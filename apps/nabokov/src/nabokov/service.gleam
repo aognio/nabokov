@@ -321,6 +321,26 @@ pub fn register_source(db: Connection, project: Project, draft: source.Draft, ct
   }
 }
 
+/// Find an artifact by its id in any project (for MCP resources, which name
+/// artifacts by id alone).
+pub fn find_anywhere(db: Connection, id: String) -> Result(Artifact, Failure) {
+  case store.list_projects(db) {
+    Error(message) -> Error(Storage(message))
+    Ok(projects) ->
+      case list.find_map(projects, fn(p) { store.get(db, p.id, ids.ByMachineId(id)) |> result_nil }) {
+        Ok(found) -> Ok(found)
+        Error(Nil) -> Error(Refused("no artifact with id " <> id))
+      }
+  }
+}
+
+fn result_nil(outcome: Result(a, String)) -> Result(a, Nil) {
+  case outcome {
+    Ok(value) -> Ok(value)
+    Error(_) -> Error(Nil)
+  }
+}
+
 /// Find a source by `SRC-000001`, `1` or its id.
 pub fn find_source(db: Connection, project: Project, reference: String) -> Result(Source, Failure) {
   case source.parse_reference(reference) {

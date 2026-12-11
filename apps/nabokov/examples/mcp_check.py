@@ -167,6 +167,47 @@ async def main(program, db):
             check("mcp a refused batch uses no numbers",
                   not error and int(data["artifacts"][0]["number"]) == after_good + 1)
 
+            # Resources (FR-MCP-004) and prompts (FR-MCP-005).
+            resources = await session.list_resources()
+            project_res = [r for r in resources.resources if r.name == "Lighthouse"]
+            check("mcp resources/list lists the project", len(project_res) == 1
+                  and str(project_res[0].uri).startswith("nabokov://projects/"))
+            templates = await session.list_resource_templates()
+            check("mcp resource templates", sorted(field(t, "uri_template", "uriTemplate")
+                                                   for t in field(templates, "resource_templates", "resourceTemplates"))
+                  == ["nabokov://artifacts/{id}", "nabokov://projects/{id}"])
+            import json as _json
+            read = await session.read_resource(project_res[0].uri)
+            body = _json.loads(read.contents[0].text)
+            check("mcp read a project resource", body["name"] == "Lighthouse"
+                  and body["artifacts"][0]["alias"] == "IDE-000001")
+            read = await session.read_resource(body["artifacts"][0]["uri"])
+            art = _json.loads(read.contents[0].text)
+            check("mcp read an artifact resource", art["alias"] == "IDE-000001"
+                  and field(read.contents[0], "mime_type", "mimeType") == "application/json")
+            try:
+                await session.read_resource("nabokov://artifacts/no-such-id")
+                check("mcp unknown resource is an error", False)
+            except McpError as e:
+                check("mcp unknown resource is an error", "Resource not found" in str(e))
+            listed = await session.list_prompts()
+            prompt_names = sorted(p.name for p in listed.prompts)
+            check("mcp prompts/list has five prompts", prompt_names == sorted([
+                "extract_contributions", "classify_material", "check_historical_plausibility",
+                "review_consistency", "propose_connections"]))
+            fetched = 0
+            for p in listed.prompts:
+                args = {a.name: ("Lighthouse" if a.name == "project" else "1") for a in p.arguments}
+                got = await session.get_prompt(p.name, args)
+                if got.messages and "Lighthouse" in got.messages[0].content.text:
+                    fetched += 1
+            check("mcp every prompt can be fetched", fetched == 5)
+            try:
+                await session.get_prompt("classify_material", {"project": "Lighthouse"})
+                check("mcp a prompt without its argument is an error", False)
+            except McpError as e:
+                check("mcp a prompt without its argument is an error", "reference" in str(e))
+
             # A refusal is a tool result the model can read; bad arguments are a protocol error.
             error, text, data = await call("artifact_get", {"project": "Nowhere", "reference": "1"})
             check("mcp unknown project is a tool error", error)

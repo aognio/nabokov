@@ -19,8 +19,13 @@ import gleam/string
 import glust_fs/process
 import glust_json.{type Json}
 import glust_sqlite.{type Connection}
-import mcp_protocol.{type Server, type Session, type ToolOutcome, Server, ToolSpec}
+import mcp_protocol.{
+  type Answer, type Call, type Server, type Session, type ToolOutcome, CallTool, GetPrompt, Invalid, ListResources,
+  NotFound, PromptMessages, ReadResource, Resource, ResourceList, ResourceTemplate, ResourceText, Server, ToolAnswer,
+  ToolSpec,
+}
 import nabokov/json_bridge
+import nabokov/prompts
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
@@ -33,8 +38,25 @@ import nabokov_core/source
 const instructions = "Nabokov keeps the fragments of a novel (artifacts: ideas, scenes, notes, research) inside projects, with tags, dates and a full history. Every change you make is recorded under your client name as an agent. Find a project with project_list, then use artifact_search to find material before creating new artifacts, so you do not add the same idea twice. Refer to an artifact by its alias, such as IDE-000001 (the letters come from its kind) or by its number."
 
 pub fn server(version: String) -> Server {
-  Server(name: "nabokov", version: version, instructions: instructions, tools: tools())
+  Server(
+    name: "nabokov",
+    version: version,
+    instructions: instructions,
+    tools: tools(),
+    resource_templates: [
+      ResourceTemplate(
+        "nabokov://projects/{id}",
+        "project",
+        "A project and the list of its artifacts (alias, title, kind), as JSON.",
+        json_type,
+      ),
+      ResourceTemplate("nabokov://artifacts/{id}", "artifact", "One artifact with its full text, as JSON.", json_type),
+    ],
+    prompts: prompts.specs(),
+  )
 }
+
+const json_type = "application/json"
 
 fn tools() -> List(mcp_protocol.ToolSpec) {
   [
@@ -265,9 +287,7 @@ fn serve_loop(db: Connection, server: Server, session: Session) -> Nil {
     Ok("") -> serve_loop(db, server, session)
     Ok(line) -> {
       let #(session, reply) =
-        mcp_protocol.handle_line(server, session, line, fn(session, name, arguments) {
-          call_tool(db, session, name, arguments)
-        })
+        mcp_protocol.handle_line(server, session, line, fn(session, request) { answer(db, session, request) })
       case reply {
         Some(text) -> io.println(text)
         None -> Nil
@@ -275,6 +295,90 @@ fn serve_loop(db: Connection, server: Server, session: Session) -> Nil {
       serve_loop(db, server, session)
     }
   }
+}
+
+/// Answer one request: a tool call, a resource or a prompt.
+pub fn answer(db: Connection, session: Session, request: Call) -> Answer {
+  case request {
+    CallTool(name, arguments) -> ToolAnswer(call_tool(db, session, name, arguments))
+    ListResources -> list_resources(db)
+    ReadResource(uri) -> read_resource(db, uri)
+    GetPrompt(name, arguments) ->
+      case prompts.messages(name, arguments) {
+        Ok(#(description, messages)) -> PromptMessages(description, messages)
+        Error(Nil) -> Invalid("unknown prompt: " <> name)
+      }
+  }
+}
+
+// Resources (FR-MCP-004): read-only views of projects and artifacts. -------
+
+fn list_resources(db: Connection) -> Answer {
+  case service.list_projects(db) {
+    Error(f) -> Invalid(service.failure_message(f))
+    Ok(projects) ->
+      ResourceList(
+        list.map(projects, fn(p) {
+          Resource(project_uri(p), p.name, "The project " <> p.name <> " and its artifacts.", json_type)
+        }),
+      )
+  }
+}
+
+fn read_resource(db: Connection, uri: String) -> Answer {
+  case string.split(uri, "/") {
+    ["nabokov:", "", "projects", id] -> read_project(db, uri, id)
+    ["nabokov:", "", "artifacts", id] -> read_artifact(db, uri, id)
+    _ -> NotFound("Resource not found: " <> uri)
+  }
+}
+
+fn read_project(db: Connection, uri: String, id: String) -> Answer {
+  case service.list_projects(db) {
+    Error(f) -> Invalid(service.failure_message(f))
+    Ok(projects) ->
+      case list.find(projects, fn(p) { p.id == id }) {
+        Error(Nil) -> NotFound("Resource not found: " <> uri)
+        Ok(project) ->
+          case service.list_artifacts(db, project, filter.everything()) {
+            Error(f) -> Invalid(service.failure_message(f))
+            Ok(found) ->
+              ResourceText(
+                uri,
+                json_type,
+                glust_json.to_string(
+                  with_fields(project_json(project), [
+                    #(
+                      "artifacts",
+                      glust_json.Array(
+                        list.map(found, fn(a) {
+                          glust_json.Object([
+                            #("alias", glust_json.String(artifact.alias(a))),
+                            #("id", glust_json.String(a.id)),
+                            #("uri", glust_json.String("nabokov://artifacts/" <> a.id)),
+                            #("title", glust_json.String(a.title)),
+                            #("kind", glust_json.String(kinds.kind_code(a.kind))),
+                          ])
+                        }),
+                      ),
+                    ),
+                  ]),
+                ),
+              )
+          }
+      }
+  }
+}
+
+fn read_artifact(db: Connection, uri: String, id: String) -> Answer {
+  case service.find_anywhere(db, id) {
+    Ok(found) -> ResourceText(uri, json_type, glust_json.to_string(artifact_json(found)))
+    Error(_) -> NotFound("Resource not found: " <> uri)
+  }
+}
+
+fn project_uri(p: Project) -> String {
+  "nabokov://projects/" <> p.id
 }
 
 /// Run one tool by name.

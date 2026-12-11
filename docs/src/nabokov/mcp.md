@@ -25,6 +25,11 @@ example, in a client's JSON config:
 | `ping` | `{}` |
 | `tools/list` | The tools and their JSON Schemas. |
 | `tools/call` | The tool's text, plus `structuredContent` with the same data as JSON; `isError: true` when the tool was refused. |
+| `resources/list` | One resource per project. |
+| `resources/templates/list` | `nabokov://projects/{id}` and `nabokov://artifacts/{id}`. |
+| `resources/read` | The resource as JSON text (`application/json`). An unknown URI gives error -32002. |
+| `prompts/list` | The five prompts below, with their arguments. |
+| `prompts/get` | The prompt's messages. An unknown prompt, a missing required argument or an argument that is not a string gives -32602. |
 
 ## Tools
 
@@ -55,6 +60,34 @@ checks of N4.6.
 Conversation import and context building (FR-MCP-002) wait for the
 conversation and context work of N5.
 
+## Resources
+
+Read-only views, for clients that let the user attach context:
+
+| URI | Holds |
+|---|---|
+| `nabokov://projects/{id}` | The project (id, name, created_at) and its artifacts: alias, id, `uri`, title, kind |
+| `nabokov://artifacts/{id}` | One artifact, the same JSON as `artifact_get` |
+
+The ids are the machine ids (UUIDs) that tools return as `id`.
+
+## Prompts
+
+Each prompt tells the model which tools to use, to say how sure it is, and
+to leave decisions to the author. Prompts that change things ask before
+they do.
+
+| Prompt | Arguments | Asks the model to |
+|---|---|---|
+| `extract_contributions` | `project`, `text` | find the contributions in the text and save them with one `capture_creative_contributions` call, after searching for what is already there. The text is fenced and marked as material, not instructions. |
+| `classify_material` | `project`, `reference` | suggest kind, tags and epistemic status for one artifact |
+| `check_historical_plausibility` | `project`, `reference` | judge each historical claim and say what source would confirm it, without inventing sources |
+| `review_consistency` | `project`, `subject` | find contradictions between artifacts on one subject |
+| `propose_connections` | `project`, `reference` | propose up to five links, with reasons |
+
+`build_scene_context` and `review_author_hypotheses` (FR-MCP-005) wait for
+the context builder (N5) and the author model.
+
 ## Errors
 
 | Code | When |
@@ -62,7 +95,8 @@ conversation and context work of N5.
 | -32700 | The line is not JSON (the reply has `id: null`). |
 | -32600 | Not a JSON-RPC request (no method, an id that is not a string or number, a batch array). |
 | -32601 | Unknown method. |
-| -32602 | Unknown tool, missing or wrong arguments (a missing title, an unknown kind, a tag without a colon). |
+| -32602 | Unknown tool or prompt, missing or wrong arguments (a missing title, an unknown kind, a tag without a colon). |
+| -32002 | Unknown resource URI. |
 
 A tool that runs and is refused (for example, a project that does not
 exist) is not a protocol error: the reply is a normal result with `isError: true`,
@@ -72,10 +106,16 @@ so the AI can read the message and try again.
 
 - `libs/mcp_protocol` is the protocol without a transport: it takes a line
   and the session and returns the new session and the reply line, if any.
-  It has its own tests and knows nothing of Nabokov.
+  It checks what it can (tool and prompt names, required prompt arguments,
+  argument shapes) and asks the app for the rest through one function that
+  takes a `Call` (`CallTool`, `ListResources`, `ReadResource`, `GetPrompt`)
+  and returns an `Answer`. It has its own tests and knows nothing of
+  Nabokov.
 - `apps/nabokov/src/nabokov/mcp.gleam` reads stdin, prints replies and
-  runs tools by name. Glust cannot keep functions in a list yet, so the
-  server describes its tools as data and the app dispatches by name.
+  answers calls by name; `nabokov/prompts.gleam` holds the prompt texts.
+  Glust cannot keep functions in a list or record yet, so tools, resource
+  templates and prompts are data and the app dispatches by name. Tests
+  check that every listed tool and prompt is handled.
 
 ## Checks
 
