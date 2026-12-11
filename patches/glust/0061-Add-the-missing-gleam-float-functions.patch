@@ -1,0 +1,239 @@
+From 1dc995bc15f2f87a782a8e07e88a379ed04dd119 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:52:07 +0000
+Subject: [PATCH] Add the missing gleam/float functions
+
+Glust's `gleam/float` had arithmetic, rounding and `to_string` only, so
+`list.map(..) |> float.sum`, `float.parse` or `float.compare` failed
+with "Unknown module value". Found by the third everyday-Gleam probe.
+
+Added: parse, compare (with), min, max, clamp (min, max), negate, sum,
+product, power (of), square_root, modulo (by), loosely_equals (with,
+tolerating). They follow Gleam's behaviour: `parse` takes only the
+Erlang float form (`"1"` and `".5"` are errors), `power` and
+`square_root` give `Error(Nil)` where the result is not a real number,
+`modulo` takes the divisor's sign.
+
+Source: the gleam_stdlib API as I know it; the package cannot be
+downloaded here.
+
+Stdlib compile-gate fixture `floats.gleam` failed before; Rust unit
+tests for each function.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tests/fixtures_stdlib/src/floats.gleam    |  18 +++
+ crates/glust-stdlib/src/gleam/float.gleam     |  52 ++++++++-
+ crates/glust-stdlib/src/gleam_float.rs        | 109 ++++++++++++++++++
+ 3 files changed, 178 insertions(+), 1 deletion(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/floats.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/floats.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/floats.gleam
+new file mode 100644
+index 0000000..ec82e58
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/floats.gleam
+@@ -0,0 +1,18 @@
++//// The `gleam/float` functions added in patch 0061.
++import gleam/float
++import gleam/order
++
++pub fn stats(xs: List(Float)) -> #(Float, Float, Bool) {
++  let total = float.sum(xs)
++  let scaled = float.product([total, 2.0]) |> float.clamp(min: 0.0, max: 100.0)
++  let root = case float.square_root(scaled) {
++    Ok(r) -> r
++    Error(_) -> 0.0
++  }
++  let p = float.power(2.0, of: 3.0)
++  let m = float.modulo(5.0, by: 3.0)
++  let close = float.loosely_equals(root, with: 1.0, tolerating: 0.5)
++  let _ = #(p, m, float.parse("1.5"), float.negate(root))
++  let _ = order.Lt == float.compare(float.min(1.0, 2.0), with: float.max(1.0, 2.0))
++  #(total, root, close)
++}
+diff --git a/crates/glust-stdlib/src/gleam/float.gleam b/crates/glust-stdlib/src/gleam/float.gleam
+index 6afa21f..08aefdc 100644
+--- a/crates/glust-stdlib/src/gleam/float.gleam
++++ b/crates/glust-stdlib/src/gleam/float.gleam
+@@ -1,3 +1,5 @@
++import gleam/order.{type Order}
++
+ pub fn add(a: Float, b: Float) -> Float {
+   a +. b
+ }
+@@ -39,4 +41,52 @@ pub fn truncate(x: Float) -> Int {
+ 
+ pub fn absolute_value(x: Float) -> Float {
+   todo
+-}
+\ No newline at end of file
++}
++
++pub fn parse(string: String) -> Result(Float, Nil) {
++  todo
++}
++
++pub fn compare(a: Float, with b: Float) -> Order {
++  todo
++}
++
++pub fn min(a: Float, b: Float) -> Float {
++  todo
++}
++
++pub fn max(a: Float, b: Float) -> Float {
++  todo
++}
++
++pub fn clamp(x: Float, min min_bound: Float, max max_bound: Float) -> Float {
++  todo
++}
++
++pub fn negate(x: Float) -> Float {
++  todo
++}
++
++pub fn sum(numbers: List(Float)) -> Float {
++  todo
++}
++
++pub fn product(numbers: List(Float)) -> Float {
++  todo
++}
++
++pub fn power(base: Float, of exponent: Float) -> Result(Float, Nil) {
++  todo
++}
++
++pub fn square_root(x: Float) -> Result(Float, Nil) {
++  todo
++}
++
++pub fn modulo(dividend: Float, by divisor: Float) -> Result(Float, Nil) {
++  todo
++}
++
++pub fn loosely_equals(a: Float, with b: Float, tolerating tolerance: Float) -> Bool {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index 6176c0c..ba3d3f5 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -63,3 +63,112 @@ mod tests {
+         assert_eq!(super::to_string(super::ceiling(-0.5)), "-0.0");
+     }
+ }
++
++/// Gleam's `float.parse` on Erlang: a sign, digits, a dot, digits, and an
++/// optional exponent. `"1"`, `".5"` and `"1."` are errors, as there.
++pub fn parse(string: String) -> Result<f64, ()> {
++    let body = string.strip_prefix(['-', '+']).unwrap_or(&string);
++    let (mantissa, exponent) = match body.find(['e', 'E']) {
++        Some(at) => (&body[..at], Some(&body[at + 1..])),
++        None => (body, None),
++    };
++    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
++    let well_formed = match mantissa.split_once('.') {
++        Some((whole, fraction)) => digits(whole) && digits(fraction),
++        None => false,
++    } && exponent.map_or(true, |e| digits(e.strip_prefix(['-', '+']).unwrap_or(e)));
++    if well_formed {
++        string.parse::<f64>().map_err(|_| ())
++    } else {
++        Err(())
++    }
++}
++
++pub fn compare(a: f64, b: f64) -> crate::gleam_order::Order {
++    if a < b {
++        crate::gleam_order::Order::Lt
++    } else if a > b {
++        crate::gleam_order::Order::Gt
++    } else {
++        crate::gleam_order::Order::Eq
++    }
++}
++
++pub fn min(a: f64, b: f64) -> f64 {
++    if a < b { a } else { b }
++}
++
++pub fn max(a: f64, b: f64) -> f64 {
++    if a > b { a } else { b }
++}
++
++pub fn clamp(x: f64, min_bound: f64, max_bound: f64) -> f64 {
++    min(max(x, min_bound), max_bound)
++}
++
++pub fn negate(x: f64) -> f64 {
++    -x
++}
++
++pub fn sum(numbers: Vec<f64>) -> f64 {
++    numbers.into_iter().fold(0.0, |a, b| a + b)
++}
++
++pub fn product(numbers: Vec<f64>) -> f64 {
++    numbers.into_iter().fold(1.0, |a, b| a * b)
++}
++
++/// An error where Gleam gives one: a negative base with a fractional
++/// exponent, or zero to a negative power.
++pub fn power(base: f64, exponent: f64) -> Result<f64, ()> {
++    let fractional = exponent.fract() != 0.0;
++    if (base < 0.0 && fractional) || (base == 0.0 && exponent < 0.0) {
++        Err(())
++    } else {
++        Ok(base.powf(exponent))
++    }
++}
++
++pub fn square_root(x: f64) -> Result<f64, ()> {
++    power(x, 0.5)
++}
++
++/// The remainder with the sign of the divisor, as Gleam's `float.modulo`.
++pub fn modulo(dividend: f64, divisor: f64) -> Result<f64, ()> {
++    if divisor == 0.0 {
++        Err(())
++    } else {
++        Ok(dividend - divisor * (dividend / divisor).floor())
++    }
++}
++
++pub fn loosely_equals(a: f64, b: f64, tolerance: f64) -> bool {
++    (a - b).abs() <= tolerance
++}
++
++#[cfg(test)]
++mod added_tests {
++    use super::*;
++
++    #[test]
++    fn functions_added_in_patch_0061() {
++        assert_eq!(parse("1.5".into()), Ok(1.5));
++        assert_eq!(parse("-0.25e2".into()), Ok(-25.0));
++        assert_eq!(parse("1".into()), Err(()));
++        assert_eq!(parse(".5".into()), Err(()));
++        assert_eq!(parse("1.".into()), Err(()));
++        assert_eq!(sum(vec![1.5, 2.0]), 3.5);
++        assert_eq!(product(vec![]), 1.0);
++        assert_eq!(clamp(5.0, 0.0, 2.0), 2.0);
++        assert_eq!(power(2.0, 3.0), Ok(8.0));
++        assert_eq!(power(-8.0, 0.5), Err(()));
++        assert_eq!(power(0.0, -1.0), Err(()));
++        assert_eq!(square_root(4.0), Ok(2.0));
++        assert_eq!(square_root(-1.0), Err(()));
++        assert_eq!(modulo(-5.0, 3.0), Ok(1.0));
++        assert_eq!(modulo(5.0, -3.0), Ok(-1.0));
++        assert_eq!(modulo(1.0, 0.0), Err(()));
++        assert!(loosely_equals(0.1 + 0.2, 0.3, 0.0001));
++        assert!(matches!(compare(1.0, 2.0), crate::gleam_order::Order::Lt));
++    }
++}
+-- 
+2.43.0
+

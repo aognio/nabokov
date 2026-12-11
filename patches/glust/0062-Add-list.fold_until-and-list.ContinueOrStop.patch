@@ -1,0 +1,116 @@
+From 08bb21dffb38148483568335445626663e6def17 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:52:44 +0000
+Subject: [PATCH] Add list.fold_until and list.ContinueOrStop
+
+`list.fold_until` was a listed gap: it needs Gleam's `ContinueOrStop`
+type (`Continue(acc)` goes on, `Stop(acc)` ends the fold with that
+value). Both are added, with the labels `over`, `from` and `with`; the
+constructors work qualified (`list.Continue`) and imported by name.
+
+Stdlib compile-gate fixture `fold_until.gleam` failed before; Rust unit
+test `fold_until_stops_at_stop`; compat case `fold_until` prints 3 and
+30.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../fixtures_stdlib/src/fold_until.gleam      | 20 +++++++++++
+ crates/glust-stdlib/src/gleam/list.gleam      | 13 +++++++
+ crates/glust-stdlib/src/gleam_list.rs         | 36 +++++++++++++++++++
+ 3 files changed, 69 insertions(+)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/fold_until.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/fold_until.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/fold_until.gleam
+new file mode 100644
+index 0000000..6934597
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/fold_until.gleam
+@@ -0,0 +1,20 @@
++//// `list.fold_until` and `ContinueOrStop` (patch 0062).
++import gleam/int
++import gleam/io
++import gleam/list.{Continue, Stop}
++
++pub fn run() -> Nil {
++  let total =
++    list.fold_until([1, 2, 3, 4], 0, fn(acc, x) {
++      case x > 2 {
++        True -> Stop(acc)
++        False -> Continue(acc + x)
++      }
++    })
++  io.println(int.to_string(total))
++  let all =
++    list.fold_until(over: [5, 6], from: 1, with: fn(acc, x) {
++      list.Continue(acc * x)
++    })
++  io.println(int.to_string(all))
++}
+diff --git a/crates/glust-stdlib/src/gleam/list.gleam b/crates/glust-stdlib/src/gleam/list.gleam
+index c338fa5..3ebdaf3 100644
+--- a/crates/glust-stdlib/src/gleam/list.gleam
++++ b/crates/glust-stdlib/src/gleam/list.gleam
+@@ -214,3 +214,16 @@ pub fn key_filter(in keyword_list: List(#(k, v)), find desired_key: k) -> List(v
+ pub fn key_set(list: List(#(k, v)), key: k, value: v) -> List(#(k, v)) {
+   todo
+ }
++
++pub type ContinueOrStop(a) {
++  Continue(a)
++  Stop(a)
++}
++
++pub fn fold_until(
++  over list: List(a),
++  from initial: acc,
++  with fun: fn(acc, a) -> ContinueOrStop(acc),
++) -> acc {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_list.rs b/crates/glust-stdlib/src/gleam_list.rs
+index 8a3a7bc..034ad0e 100644
+--- a/crates/glust-stdlib/src/gleam_list.rs
++++ b/crates/glust-stdlib/src/gleam_list.rs
+@@ -405,3 +405,39 @@ mod added_tests {
+         assert_eq!(key_set(vec![("a", 1)], "c", 4), vec![("a", 1), ("c", 4)]);
+     }
+ }
++
++/// Gleam's `list.ContinueOrStop`, for `fold_until`.
++#[derive(Debug, Clone, PartialEq)]
++pub enum ContinueOrStop<A> {
++    Continue(A),
++    Stop(A),
++}
++
++pub fn fold_until<A, Acc>(
++    list: Vec<A>,
++    initial: Acc,
++    fun: impl Fn(Acc, A) -> ContinueOrStop<Acc>,
++) -> Acc {
++    let mut acc = initial;
++    for item in list {
++        match fun(acc, item) {
++            ContinueOrStop::Continue(next) => acc = next,
++            ContinueOrStop::Stop(last) => return last,
++        }
++    }
++    acc
++}
++
++#[cfg(test)]
++mod fold_until_tests {
++    use super::*;
++
++    #[test]
++    fn fold_until_stops_at_stop() {
++        let total = fold_until(vec![1, 2, 3, 4], 0, |acc, x| {
++            if x > 2 { ContinueOrStop::Stop(acc) } else { ContinueOrStop::Continue(acc + x) }
++        });
++        assert_eq!(total, 3);
++        assert_eq!(fold_until(Vec::<i64>::new(), 7, |a, _| ContinueOrStop::Continue(a)), 7);
++    }
++}
+-- 
+2.43.0
+

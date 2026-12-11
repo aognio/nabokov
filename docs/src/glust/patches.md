@@ -66,6 +66,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0058 | Functions and constants imported by name (`import m.{f}`, `f as g`) get their module path; before, rustc could not find them. Compile-gate fixture `fixtures_pkg/src/unqualified.gleam`, compat case `unqualified_imports` |
 | 0059 | `bool.guard` takes Gleam's labels and returns a value (`use <- bool.guard(when: x < 0, return: Error(..))`); the old two-function form is `bool.lazy_guard`, now added. Signatures as in the Gleam compiler's tests. Stdlib fixture `guards.gleam`, compat case `everyday_shapes` |
 | 0060 | Gleam's labels on `result.map`, `map_error`, `try`, `dict.insert`, `get`, `fold`; new `result.unwrap_both`, `unwrap_error`, `lazy_unwrap`, `lazy_or`, `flatten`, `replace_error`, `try_recover` and `dict.upsert`, `is_empty`, `each`. Stdlib fixture `results_and_dicts.gleam`, compat case `everyday_more` |
+| 0061 | `gleam/float` gains `parse`, `compare`, `min`, `max`, `clamp`, `negate`, `sum`, `product`, `power`, `square_root`, `modulo`, `loosely_equals`, with Gleam's labels and error cases. Stdlib fixture `floats.gleam`, compat case `everyday_floats` |
+| 0062 | `list.fold_until` and its type `list.ContinueOrStop` (`Continue`, `Stop`). Stdlib fixture `fold_until.gleam`, compat case `fold_until` |
 
 Apply them with:
 
