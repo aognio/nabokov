@@ -40,6 +40,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0032 | Constants that hold records, lists, tuples with strings, or prelude values (`True`, `Some("x")`) compile: they become functions that build the value |
 | 0033 | 56 missing `gleam/list`, `gleam/int` and `gleam/option` functions, and Gleam's argument labels on the existing ones (`list.fold(over: xs, from: 0, with: f)`) |
 | 0034 | A `None` whose type nothing fixes (`option.to_result(None, e)`) is written `None::<T>`; constructors passed as arguments are not cloned |
+| 0035 | `@internal` types, constants and functions stay `pub`, so other modules of the package can use them |
+| 0036 | `as` patterns over records and string literals, record patterns that mix positional and labelled arguments, and list-bound names that another clause binds outside a list |
 
 Apply them with:
 

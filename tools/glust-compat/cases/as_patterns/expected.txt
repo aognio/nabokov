@@ -1,0 +1,30 @@
+square 2
+big
+rect zz
+dot
+ab|cd
+x|yz
+empty
+other q
+minus one
+ff
+thousand
+n
+half
+minus two
+f
+none
+one 4
+rising 3
+tail 1
+a
+b
+c
+d
+e
+10
+12
+8
+10,1,2,3,4
+2.5
+6,4,0

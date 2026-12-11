@@ -19,10 +19,11 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0034: **30 of 30 pass**.
+Result on 2026-12-11, with patches 0001 to 0036: **32 of 32 pass**.
 
 | Case | Covers |
 |---|---|
+| `as_patterns` | `as` patterns over records and string literals, record patterns mixing positional and labelled arguments, guards, the same names inside and outside lists (patch 0036) |
 | `alternatives` | Alternative patterns (`4 \| 6 \| 9 \| 11 -> 30`), with lists and with two subjects (patch 0025) |
 | `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019); the same for the last expression of a nested block (patch 0021) |
 | `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
@@ -39,6 +40,7 @@ Result on 2026-12-11, with patches 0001 to 0034: **30 of 30 pass**.
 | `ffi_port` | A Rust port called through `@external` |
 | `generics` | Generic functions and types |
 | `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
+| `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
 | `labelled_arguments` | Record calls with positional, labelled and mixed arguments (patch 0030) |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
@@ -57,7 +59,7 @@ Result on 2026-12-11, with patches 0001 to 0034: **30 of 30 pass**.
 ## Known gaps
 
 These are refused with a clear error, or differ from Gleam, as of patch
-0034. Nabokov uses none of them.
+0036. Nabokov uses none of them.
 
 | Gap | What happens |
 |---|---|
@@ -66,4 +68,6 @@ These are refused with a clear error, or differ from Gleam, as of patch
 | Constants built with a record update or an operator (`"a" <> "b"`) | Glust stops with "not supported yet" |
 | `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
+| `string.inspect` | Missing; `io.debug` and `echo` print Rust's debug form instead of Gleam's |
+| Functions kept in lists, tuples or records | Rust rejects them (a closure is not a `fn` pointer); see the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2` | Work under Glust but not in Gleam; avoid them in portable code |
