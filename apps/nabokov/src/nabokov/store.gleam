@@ -2,14 +2,16 @@
 //// to an artifact is written together with its event in one transaction.
 import gleam/int
 import gleam/list
-import gleam/option
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import glust_json
 import glust_sqlite.{type Connection, type Value, Int, Null, SqlError, Text}
+import nabokov/json_bridge
 import nabokov/schema
 import nabokov/search_query
 import nabokov_core/artifact.{type Artifact, Artifact, DatedReference}
 import nabokov_core/dates
+import nabokov_core/details.{type Details, Details}
 import nabokov_core/event.{type DomainEvent}
 import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
 import nabokov_core/json
@@ -206,7 +208,7 @@ pub fn update(db: Connection, a: Artifact, evt: DomainEvent) -> Result(Nil, Stri
       case
         glust_sqlite.execute(
           tx,
-          "UPDATE artifacts SET kind = ?, title = ?, content = ?, epistemic = ?, canon = ?, revision = ?, content_hash = ?, tags = ?, dates = ?, updated_at = ? WHERE id = ?",
+          "UPDATE artifacts SET kind = ?, title = ?, content = ?, epistemic = ?, canon = ?, revision = ?, content_hash = ?, tags = ?, dates = ?, updated_at = ?, subtype = ?, importance = ?, language = ?, editorial = ?, metadata = ? WHERE id = ?",
           [
             Text(kinds.kind_code(a.kind)),
             Text(a.title),
@@ -218,7 +220,7 @@ pub fn update(db: Connection, a: Artifact, evt: DomainEvent) -> Result(Nil, Stri
             Text(tags_text(a)),
             Text(dates_text(a)),
             Text(a.updated_at),
-            Text(a.id),
+            ..list.append(details_values(a.details), [Text(a.id)])
           ],
         )
       {
@@ -240,7 +242,7 @@ fn insert_artifact(tx: Connection, a: Artifact) -> Result(Int, glust_sqlite.SqlE
   case
     glust_sqlite.execute(
       tx,
-      "INSERT INTO artifacts (id, project_id, number, kind, title, content, epistemic, canon, revision, content_hash, tags, dates, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO artifacts (id, project_id, number, kind, title, content, epistemic, canon, revision, content_hash, tags, dates, created_by, created_at, updated_at, subtype, importance, language, editorial, metadata) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [
         Text(a.id),
         Text(a.project_id),
@@ -257,6 +259,7 @@ fn insert_artifact(tx: Connection, a: Artifact) -> Result(Int, glust_sqlite.SqlE
         Text(a.created_by),
         Text(a.created_at),
         Text(a.updated_at),
+        ..details_values(a.details)
       ],
     )
   {
@@ -340,7 +343,7 @@ fn dates_text(a: Artifact) -> String {
   )
 }
 
-const columns = "id, project_id, number, kind, title, content, epistemic, canon, revision, content_hash, tags, dates, created_by, created_at, updated_at"
+const columns = "id, project_id, number, kind, title, content, epistemic, canon, revision, content_hash, tags, dates, created_by, created_at, updated_at, subtype, importance, language, editorial, metadata"
 
 pub fn get(db: Connection, project_id: String, reference: Reference) -> Result(Artifact, String) {
   let #(where, key) = case reference {
@@ -483,15 +486,21 @@ fn to_artifact(row: List(Value)) -> Result(Artifact, String) {
       Text(created_by),
       Text(created_at),
       Text(updated_at),
+      subtype,
+      importance,
+      language,
+      editorial,
+      Text(metadata),
     ] ->
       case
         kinds.parse_kind(kind),
         kinds.parse_epistemic(epistemic),
         kinds.parse_canon(canon),
         parse_tags(tags),
-        parse_dates(dated)
+        parse_dates(dated),
+        parse_details(subtype, importance, language, editorial, metadata)
       {
-        Ok(k), Ok(e), Ok(c), Ok(t), Ok(d) ->
+        Ok(k), Ok(e), Ok(c), Ok(t), Ok(d), Ok(extra) ->
           Ok(Artifact(
             id,
             project_id,
@@ -508,10 +517,68 @@ fn to_artifact(row: List(Value)) -> Result(Artifact, String) {
             created_by,
             created_at,
             updated_at,
+            extra,
           ))
-        _, _, _, _, _ -> Error("the stored artifact " <> id <> " is damaged")
+        _, _, _, _, _, _ -> Error("the stored artifact " <> id <> " is damaged")
       }
     _ -> Error("an artifact row has an unexpected shape")
+  }
+}
+
+/// The details columns, in the order of `columns`.
+fn details_values(d: Details) -> List(Value) {
+  [
+    text_or_null(d.subtype),
+    text_or_null(option.map(d.importance, details.importance_code)),
+    text_or_null(d.language),
+    text_or_null(option.map(d.editorial, details.editorial_code)),
+    Text(json.to_string(d.metadata)),
+  ]
+}
+
+fn text_or_null(value: Option(String)) -> Value {
+  case value {
+    Some(text) -> Text(text)
+    None -> Null
+  }
+}
+
+fn stored_text(value: Value) -> Result(Option(String), Nil) {
+  case value {
+    Text(text) -> Ok(Some(text))
+    Null -> Ok(None)
+    _ -> Error(Nil)
+  }
+}
+
+fn stored_code(value: Value, parse: fn(String) -> Result(a, String)) -> Result(Option(a), Nil) {
+  case stored_text(value) {
+    Ok(Some(code)) ->
+      case parse(code) {
+        Ok(parsed) -> Ok(Some(parsed))
+        Error(_) -> Error(Nil)
+      }
+    Ok(None) -> Ok(None)
+    Error(_) -> Error(Nil)
+  }
+}
+
+fn parse_details(
+  subtype: Value,
+  importance: Value,
+  language: Value,
+  editorial: Value,
+  metadata: String,
+) -> Result(Details, Nil) {
+  case
+    stored_text(subtype),
+    stored_code(importance, details.parse_importance),
+    stored_text(language),
+    stored_code(editorial, details.parse_editorial),
+    json_bridge.parse(metadata)
+  {
+    Ok(s), Ok(i), Ok(l), Ok(e), Ok(m) -> Ok(Details(s, i, l, e, m))
+    _, _, _, _, _ -> Error(Nil)
   }
 }
 

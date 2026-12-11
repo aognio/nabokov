@@ -19,10 +19,11 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0021: **20 of 20 pass**.
+Result on 2026-12-11, with patches 0001 to 0026: **24 of 24 pass**.
 
 | Case | Covers |
 |---|---|
+| `alternatives` | Alternative patterns (`4 \| 6 \| 9 \| 11 -> 30`), with lists and with two subjects (patch 0025) |
 | `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019); the same for the last expression of a nested block (patch 0021) |
 | `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
 | `core_shapes` | Shapes that ordinary domain code mixes: string prefix patterns, a field read then the record, case subjects reused in arms, block operands, typed constants, empty lists |
@@ -30,11 +31,12 @@ Result on 2026-12-11, with patches 0001 to 0021: **20 of 20 pass**.
 | `generic_equality` | `==` on values of a type parameter |
 | `deep_recursion` | One million nested calls |
 | `dicts` | `gleam/dict` |
+| `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
 | `equality` | `==` and `!=` on custom, generic and record types |
 | `ffi_port` | A Rust port called through `@external` |
 | `generics` | Generic functions and types |
 | `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
-| `keyword_names` | Gleam names that are Rust keywords |
+| `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
 | `modules` | Imports between modules |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
@@ -42,4 +44,6 @@ Result on 2026-12-11, with patches 0001 to 0021: **20 of 20 pass**.
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
 | `strings` | Escapes and string functions |
+| `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
+| `update_from_field` | A record update based on a field of another record or tuple (patch 0024) |

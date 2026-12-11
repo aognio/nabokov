@@ -18,8 +18,9 @@ check() { if [ "$2" == "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected
 code() { "$@" >/dev/null 2>&1; echo $?; }
 
 check "version" "$("$n" version)" "nabokov 0.1.0"
+check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 4"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 5"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -144,6 +145,31 @@ check "tag twice is no change" "$("$n" tag 2 character:Vera 2>&1 >/dev/null)" "n
 check "bad tag refused" "$(code "$n" untag 1 nofacet)" 2
 check "tags as JSON" "$("$n" tags --facet character --json)" '[{"facet":"character","value":"Vera","count":1}]'
 
+# N2.7: subtype, importance, language, editorial status and metadata.
+d=$("$n" add --kind character_insight --title "Vera at sea" --content "Vera learns the harbour codes." \
+  --subtype backstory --importance high --language es-PE --editorial drafted --metadata '{"pov":"Vera","age":31}' | sed -n 4p)
+check "add with details" "$d" 'subtype: backstory, importance: high, language: es-PE, editorial_status: drafted, metadata: {"pov":"Vera","age":31}'
+dn=$("$n" list | tail -1 | cut -c5-10)
+check "no details, no line" "$("$n" get 2 | sed -n 4p)" "id: $("$n" get 2 --json | sed 's/.*"id":"\([^"]*\)".*/\1/')"
+check "set changes only what is given" "$("$n" set "$dn" --importance essential --editorial polished | sed -n 4p)" \
+  'subtype: backstory, importance: essential, language: es-PE, editorial_status: polished, metadata: {"pov":"Vera","age":31}'
+check "set is one event" "$("$n" events --artifact "$dn" | tail -1 | awk '{print $4}')" "ArtifactDetailsChanged"
+check "event lists only changes" "$("$n" events --artifact "$dn" --json | grep -o '"changed":{[^}]*}' | tail -1)" \
+  '"changed":{"importance":"essential","editorial_status":"polished"}'
+check "same details is no change" "$("$n" set "$dn" --importance essential 2>&1 >/dev/null)" \
+  "nabokov: no change: the artifact already has those details"
+check "empty value clears" "$("$n" set "$dn" --subtype "" | sed -n 4p | cut -d, -f1)" "importance: essential"
+check "bad importance is a usage error" "$(code "$n" set "$dn" --importance huge)" 2
+check "bad language refused" "$(code "$n" set "$dn" --language english)" 1
+check "metadata must be an object" "$("$n" set "$dn" --metadata '[1]' 2>&1 >/dev/null)" \
+  'nabokov: custom metadata must be a JSON object, like {"pov": "Vera"}'
+check "broken JSON is a usage error" "$(code "$n" set "$dn" --metadata '{pov')" 2
+big=$(python3 -c 'print("{\"text\":\"" + "x"*5000 + "\"}")')
+check "metadata size limit" "$("$n" set "$dn" --metadata "$big" 2>&1 >/dev/null)" \
+  "nabokov: custom metadata is limited to 4096 bytes of JSON"
+check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*","language":"[^"]*"')" \
+  '"importance":"essential","language":"es-PE"'
+
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
 check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "10"
@@ -188,7 +214,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 4"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 5"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 

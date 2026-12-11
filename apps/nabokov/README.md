@@ -33,6 +33,8 @@ nabokov source get SRC-000001
 nabokov list --historical 2017
 nabokov events --artifact 1
 nabokov untag 1 theme:loss && nabokov tags --facet character
+nabokov set 1 --importance high --editorial drafted --language es-PE --metadata '{"pov":"Vera"}'
+nabokov set 1 --language ""   # an empty value clears a detail
 nabokov doctor
 nabokov backup nabokov-2026-12-11.db
 nabokov restore nabokov-2026-12-11.db --force   # keeps the old file

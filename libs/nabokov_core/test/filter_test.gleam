@@ -1,4 +1,5 @@
 import gleam/option.{Some}
+import nabokov_core/details
 import nabokov_core/artifact.{
   type Artifact, Artifact, DatedReference, Historical, NewArtifact, Tag,
 }
@@ -20,6 +21,7 @@ fn make(number: Int, kind, tags, epistemic) -> Artifact {
       canon: NotApplicable,
       tags: tags,
       dates: [],
+      details: details.none(),
     )
   let assert Ok(#(a, _)) =
     artifact.capture(ctx, "p1", number, new, "a", "h", "e")

@@ -27,6 +27,11 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0019 | A variable from outside a `case` that a branch returns is cloned, so code after the `case` can still use it (was rustc E0382) |
 | 0020 | `list.flatten` added to the stdlib |
 | 0021 | The last expression of a nested block (`{ pair.0 }.name`, or a variable from before the block) is cloned, so the record or variable stays usable |
+| 0022 | `float.to_string` keeps the point on whole numbers (`1.0`, not `1`), as in Gleam |
+| 0023 | 13 Gleam string functions added to the stdlib: `repeat`, `pad_start`, `pad_end`, `drop_start`, `drop_end`, `slice`, `split_once`, `first`, `last`, `capitalise`, `append`, `to_graphemes`, `crop` (they count characters, not graphemes) |
+| 0024 | A record update based on a field (`Details(..a.details, x: 1)`) borrows the field instead of moving it out |
+| 0025 | Every alternative of a case clause (`[] \| ["help"] -> ...`) is rendered; before, all but the first were dropped without an error |
+| 0026 | Keyword names bound by a list pattern (`[_, ref] -> ref`) stay raw identifiers in the body and in guards |
 
 Apply them with:
 

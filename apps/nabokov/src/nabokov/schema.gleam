@@ -11,6 +11,7 @@ pub fn migrations() -> List(Migration) {
     Migration(2, "who made each revision", migration_0002),
     Migration(3, "links between artifacts", migration_0003),
     Migration(4, "sources", migration_0004),
+    Migration(5, "artifact details", migration_0005),
   ]
 }
 
@@ -136,4 +137,15 @@ CREATE TABLE sources (
   created_at TEXT NOT NULL,
   UNIQUE (project_id, number)
 );
+"
+
+/// FR-ART-013, FR-ART-014: subtype, importance, language, editorial status
+/// and custom metadata (a JSON object of at most 4096 bytes). Missing values
+/// are NULL; metadata is never NULL.
+const migration_0005 = "
+ALTER TABLE artifacts ADD COLUMN subtype TEXT;
+ALTER TABLE artifacts ADD COLUMN importance TEXT;
+ALTER TABLE artifacts ADD COLUMN language TEXT;
+ALTER TABLE artifacts ADD COLUMN editorial TEXT;
+ALTER TABLE artifacts ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
 "

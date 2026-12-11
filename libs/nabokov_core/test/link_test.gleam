@@ -1,5 +1,6 @@
 import gleam/list
 import gleam/option.{None, Some}
+import nabokov_core/details
 import nabokov_core/artifact.{type Artifact, Artifact, NewArtifact}
 import nabokov_core/event.{Context}
 import nabokov_core/kinds.{Author, Idea, NotApplicable, Supported, Unverified}
@@ -19,6 +20,7 @@ fn make(id: String, number: Int) -> Artifact {
       canon: NotApplicable,
       tags: [],
       dates: [],
+      details: details.none(),
     )
   let assert Ok(#(a, _)) = artifact.capture(ctx(), "p1", number, new, id, "h", "e")
   a

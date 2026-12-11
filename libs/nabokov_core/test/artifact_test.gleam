@@ -1,4 +1,5 @@
 import gleam/option.{None, Some}
+import nabokov_core/details
 import nabokov_core/artifact.{type Artifact, NewArtifact, Tag}
 import nabokov_core/event.{Context}
 import nabokov_core/kinds.{
@@ -23,6 +24,7 @@ fn new(title: String) {
     canon: NotApplicable,
     tags: [Tag("theme", "loss"), Tag("theme", "loss"), Tag("place", "coast")],
     dates: [],
+    details: details.none(),
   )
 }
 

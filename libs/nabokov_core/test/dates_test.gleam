@@ -39,6 +39,14 @@ pub fn bad_dates_are_rejected_test() {
   let assert Error(_) = dates.parse("2017-13")
   let assert Error(_) = dates.parse("2019-02-29")
   let assert Error(_) = dates.parse("someday")
+  // June, September and November have 30 days. Glust dropped the `6 | 9 |
+  // 11` alternatives of `days_in_month` before patch 0025, so these passed.
+  let assert Error(_) = dates.parse("2017-06-31")
+  let assert Error(_) = dates.parse("2017-09-31")
+  let assert Error(_) = dates.parse("2017-11-31")
+  let assert Ok(_) = dates.parse("2017-04-30")
+  let assert Ok(june) = dates.parse("2017-06")
+  let assert #("2017-06-01", "2017-06-30") = dates.bounds(june)
 }
 
 pub fn leap_years_test() {

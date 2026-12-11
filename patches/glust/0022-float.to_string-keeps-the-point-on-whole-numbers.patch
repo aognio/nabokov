@@ -1,0 +1,49 @@
+From 633b6a329b0a2cd25ca7f8d68dbf05ce6af8eba0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 01:08:48 +0000
+Subject: [PATCH] float.to_string keeps the point on whole numbers
+
+Gleam prints 1.0 as "1.0"; Glust printed "1" (Rust's Display format).
+Use Rust's Debug format, which keeps ".0" and uses an exponent for very
+large or small values.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam_float.rs | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index 41c1ef0..dba0214 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -16,8 +16,11 @@ pub fn divide(a: f64, b: f64) -> f64 {
+     a / b
+ }
+ 
++/// As in Gleam, a whole number keeps its `.0` (`1.0`, not `1`). Rust's
++/// `Debug` format does that, and uses an exponent for very large or small
++/// values (`1e21`).
+ pub fn to_string(x: f64) -> String {
+-    format!("{x}")
++    format!("{x:?}")
+ }
+ 
+ pub fn floor(x: f64) -> i64 {
+@@ -39,3 +42,14 @@ pub fn truncate(x: f64) -> i64 {
+ pub fn absolute_value(x: f64) -> f64 {
+     x.abs()
+ }
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn whole_numbers_keep_their_point() {
++        assert_eq!(super::to_string(1.0), "1.0");
++        assert_eq!(super::to_string(-3.0), "-3.0");
++        assert_eq!(super::to_string(2.5), "2.5");
++        assert_eq!(super::to_string(0.1), "0.1");
++    }
++}
+-- 
+2.43.0
+

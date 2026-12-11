@@ -9,7 +9,8 @@ what the core returns. That keeps every rule testable in milliseconds.
 | `kinds` | Artifact kinds, epistemic and canon status, actors |
 | `ids` | Six-digit human numbers, aliases like `SCN-000184`, references |
 | `dates` | Fuzzy dates (`~2017`, `2016..2018`, `before 2018-06`) |
-| `artifact` | Capture, revise, classify, canon decisions, tags |
+| `artifact` | Capture, revise, classify, canon decisions, tags, details |
+| `details` | Subtype, importance, language, editorial status and custom JSON metadata (at most 4096 bytes) |
 | `filter` | Which artifacts a list or search keeps (kind, tags, canon, dates) |
 | `link` | Typed links between artifacts, unlinking, related artifacts by depth |
 | `source` | Sources (books, articles, interviews...) with their own `SRC-` numbers |

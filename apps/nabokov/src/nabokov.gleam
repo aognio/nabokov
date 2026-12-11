@@ -13,8 +13,10 @@ import glust_sqlite.{type Connection}
 import glust_time
 import glust_uuid
 import nabokov/args.{type Args}
+import nabokov/json_bridge
 import nabokov/store
 import nabokov_core/dates
+import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/event.{type Context, Context}
 import nabokov_core/filter.{type Filter, Filter}
@@ -108,6 +110,8 @@ fn run(a: Args) -> Result(String, Failure) {
     ["untag", reference, ..tags] ->
       with_project(a, fn(db, project) { untag(db, project, reference, tags, a) })
     ["tags"] -> with_project(a, fn(db, project) { tag_counts(db, project, a) })
+    ["set", reference] ->
+      with_project(a, fn(db, project) { set_details(db, project, reference, a) })
     ["doctor"] -> with_db(a, fn(db) { doctor(db) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
@@ -127,7 +131,7 @@ Commands:
   project create NAME | project list
   add --kind KIND --title TITLE [--content TEXT] [--tag facet:value]...
       [--date historical:DATE | --date fictional:DATE]...
-      [--epistemic STATUS] [--canon STATUS]
+      [--epistemic STATUS] [--canon STATUS] [DETAILS]
       (without --content, the text is read from standard input)
   get REF          list [FILTERS]          search WORDS... [FILTERS]
       FILTERS: --kind KIND --tag facet:value (repeat; all must match)
@@ -141,6 +145,10 @@ Commands:
             revises supersedes combines splits references foreshadows explains
   classify REF KIND    canon REF STATUS --reason TEXT
   tag REF facet:value...    untag REF facet:value...    tags [--facet FACET]
+  set REF DETAILS   change details; an empty value clears one
+      DETAILS: --subtype TEXT --importance low|medium|high|essential
+               --language TAG (en, es-PE) --metadata JSON-OBJECT
+               --editorial raw|drafted|revised|polished|final
   source add --type TYPE --title TITLE [--author NAME] [--date DATE]
       [--url URL] [--notes TEXT]          source get SRC-000001    source list
       TYPE: book article interview video document personal_note
@@ -302,7 +310,10 @@ fn new_artifact(a: Args) -> Result(artifact.NewArtifact, Failure) {
     parse_dates(args.all(a, "date"))
   {
     Ok(text), Ok(k), Ok(title), Ok(e), Ok(c), Ok(tags), Ok(dated) ->
-      Ok(NewArtifact(k, title, text, e, c, tags, dated))
+      case details_from_flags(a, details.none()) {
+        Ok(extra) -> Ok(NewArtifact(k, title, text, e, c, tags, dated, extra))
+        Error(f) -> Error(f)
+      }
     Error(f), _, _, _, _, _, _ -> Error(f)
     _, Error(f), _, _, _, _, _ -> Error(f)
     _, _, Error(_), _, _, _, _ -> Error(Usage("give a title with --title"))
@@ -310,6 +321,81 @@ fn new_artifact(a: Args) -> Result(artifact.NewArtifact, Failure) {
     _, _, _, _, Error(f), _, _ -> Error(f)
     _, _, _, _, _, Error(f), _ -> Error(f)
     _, _, _, _, _, _, Error(f) -> Error(f)
+  }
+}
+
+/// FR-ART-013, FR-ART-014: `--subtype`, `--importance`, `--language`,
+/// `--editorial` and `--metadata` change the matching field of `base`.
+/// An empty value clears the field; `--metadata '{}'` clears the metadata.
+/// The core checks the rules (lengths, language tag, metadata size).
+fn details_from_flags(a: Args, base: Details) -> Result(Details, Failure) {
+  let text = fn(name, current) {
+    case args.flag(a, name) {
+      Ok(value) -> Some(value)
+      Error(_) -> current
+    }
+  }
+  let metadata = case args.flag(a, "metadata") {
+    Error(_) -> Ok(base.metadata)
+    Ok(raw) ->
+      case json_bridge.parse(raw) {
+        Ok(value) -> Ok(value)
+        Error(message) -> Error(Usage("--metadata is not valid JSON: " <> message))
+      }
+  }
+  case
+    flag_code(a, "importance", base.importance, details.parse_importance),
+    flag_code(a, "editorial", base.editorial, details.parse_editorial),
+    metadata
+  {
+    Ok(importance), Ok(editorial), Ok(m) ->
+      Ok(Details(
+        subtype: text("subtype", base.subtype),
+        importance: importance,
+        language: text("language", base.language),
+        editorial: editorial,
+        metadata: m,
+      ))
+    Error(f), _, _ -> Error(f)
+    _, Error(f), _ -> Error(f)
+    _, _, Error(f) -> Error(f)
+  }
+}
+
+/// A coded flag: absent keeps `current`, empty clears it, anything else is
+/// parsed. (A top-level function, because Gleam's local functions are not
+/// generic and this one is used for two types.)
+fn flag_code(
+  a: Args,
+  name: String,
+  current: Option(t),
+  parse: fn(String) -> Result(t, String),
+) -> Result(Option(t), Failure) {
+  case args.flag(a, name) {
+    Error(_) -> Ok(current)
+    Ok(value) ->
+      case string.trim(value) {
+        "" -> Ok(None)
+        trimmed ->
+          case parse(trimmed) {
+            Ok(parsed) -> Ok(Some(parsed))
+            Error(message) -> Error(Usage(message))
+          }
+      }
+  }
+}
+
+/// `set REF [--subtype S] [--importance I] [--language L] [--editorial E]
+/// [--metadata JSON]`: change the details of an artifact. One event lists
+/// only the fields that changed.
+fn set_details(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case find(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(current) ->
+      case details_from_flags(a, current.details) {
+        Error(f) -> Error(f)
+        Ok(wanted) -> save(db, artifact.set_details(context(a), current, wanted, glust_uuid.v7()), a)
+      }
   }
 }
 
@@ -950,11 +1036,30 @@ fn show(a: Artifact, options: Args) -> String {
       <> int.to_string(a.revision)
       <> "\ntags: "
       <> tags
+      <> details_lines(a.details)
       <> "\nid: "
       <> a.id
       <> "\n\n"
       <> a.content
     }
+  }
+}
+
+/// One line for the details that are set; nothing when none are.
+fn details_lines(d: Details) -> String {
+  let parts =
+    list.filter_map(details.fields(d), fn(field) {
+      case field {
+        #(_, json.JNull) -> Error(Nil)
+        #("metadata", json.JObject([])) -> Error(Nil)
+        #("metadata", value) -> Ok("metadata: " <> json.to_string(value))
+        #(name, json.JString(value)) -> Ok(name <> ": " <> value)
+        #(name, value) -> Ok(name <> ": " <> json.to_string(value))
+      }
+    })
+  case parts {
+    [] -> ""
+    _ -> "\n" <> string.join(parts, ", ")
   }
 }
 

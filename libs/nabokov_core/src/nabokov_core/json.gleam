@@ -2,6 +2,7 @@
 //// Decoding is not needed yet: payloads are written by Nabokov and read back
 //// through SQL projections.
 
+import gleam/float
 import gleam/int
 import gleam/list
 import gleam/string
@@ -11,6 +12,7 @@ pub type Json {
   JNull
   JBool(Bool)
   JInt(Int)
+  JFloat(Float)
   JString(String)
   JArray(List(Json))
   JObject(List(#(String, Json)))
@@ -22,6 +24,7 @@ pub fn to_string(value: Json) -> String {
     JBool(True) -> "true"
     JBool(False) -> "false"
     JInt(n) -> int.to_string(n)
+    JFloat(x) -> float.to_string(x)
     JString(s) -> quote(s)
     JArray(items) -> "[" <> text.join(list.map(items, to_string), ",") <> "]"
     JObject(fields) ->

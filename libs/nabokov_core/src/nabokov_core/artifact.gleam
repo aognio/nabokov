@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/string
 import nabokov_core/dates.{type FuzzyDate}
+import nabokov_core/details.{type Details}
 import nabokov_core/event.{type Context, type DomainEvent}
 import nabokov_core/ids
 import nabokov_core/kinds.{
@@ -53,6 +54,7 @@ pub type Artifact {
     created_by: String,
     created_at: String,
     updated_at: String,
+    details: Details,
   )
 }
 
@@ -66,6 +68,7 @@ pub type NewArtifact {
     canon: CanonStatus,
     tags: List(Tag),
     dates: List(DatedReference),
+    details: Details,
   )
 }
 
@@ -156,9 +159,10 @@ pub fn capture(
   content_hash: String,
   event_id: String,
 ) -> Result(#(Artifact, DomainEvent), String) {
-  case validate_text(input.title, input.content) {
-    Error(e) -> Error(e)
-    Ok(#(title, content)) ->
+  case validate_text(input.title, input.content), details.validate(input.details) {
+    Error(e), _ -> Error(e)
+    _, Error(e) -> Error(e)
+    Ok(#(title, content)), Ok(checked) ->
       case may_set_canon(ctx, input.canon) {
         False ->
           Error("only the author can mark an artifact " <> kinds.canon_code(input.canon))
@@ -180,6 +184,7 @@ pub fn capture(
               kinds.actor_code(ctx.actor),
               ctx.now,
               ctx.now,
+              checked,
             )
           let evt =
             event.new(ctx, event_id, "ArtifactCaptured", project_id, artifact_id, snapshot(artifact))
@@ -310,6 +315,28 @@ pub fn add_tags(
   }
 }
 
+/// FR-ART-013, 014: change the descriptive fields. Only the fields that
+/// differ go in the event; the same values again is "no change".
+pub fn set_details(
+  ctx: Context,
+  artifact: Artifact,
+  wanted: Details,
+  event_id: String,
+) -> Result(#(Artifact, DomainEvent), String) {
+  case details.validate(wanted) {
+    Error(e) -> Error(e)
+    Ok(checked) ->
+      case details.changes(artifact.details, checked) {
+        [] -> Error("no change: the artifact already has those details")
+        changed -> {
+          let updated = Artifact(..artifact, details: checked, updated_at: ctx.now)
+          let payload = JObject([#("changed", JObject(changed))])
+          Ok(#(updated, event.new(ctx, event_id, "ArtifactDetailsChanged", artifact.project_id, artifact.id, payload)))
+        }
+      }
+  }
+}
+
 /// FR-MET-003: removing tags is an event, not a silent delete. Tags the
 /// artifact does not have are ignored; if it has none of them, nothing
 /// changes.
@@ -398,6 +425,7 @@ pub fn snapshot(a: Artifact) -> json.Json {
     #("created_by", JString(a.created_by)),
     #("created_at", JString(a.created_at)),
     #("updated_at", JString(a.updated_at)),
+    ..details.fields(a.details)
   ])
 }
 
