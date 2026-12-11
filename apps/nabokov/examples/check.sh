@@ -87,6 +87,15 @@ check "duplicate text named" "$warn" "nabokov: note: the same text is already in
 "$n" add --kind idea --title " " --content x >/dev/null 2>&1
 check "next number after a failed add" "$("$n" add --kind idea --title Next --content x | head -1)" "IDE-000004  Next"
 
+# Date ranges (N2.3), the acceptance test of FR-MET-007.
+for d in 2017-11-18 "~2017" 2016..2018 2019; do
+  "$n" add --kind research_note --title "Dated $d" --content "Synthetic note for $d." --date "historical:$d" >/dev/null
+done
+check "historical range" "$("$n" list --historical 2017 | awk '{print $3}' | tr '\n' ' ')" "2017-11-18 ~2017 2016..2018 "
+check "fictional is a separate dimension" "$("$n" list --fictional 2017)" "no artifacts"
+check "search with a date range" "$("$n" search synthetic --historical 2019 | head -1 | awk '{print $3}')" "2019"
+check "bad date refused" "$(code "$n" list --historical 2017-13)" 2
+
 # Migration 0002 on an older database: take the column away again, as a
 # schema-1 file would be, and let `init` upgrade it. The actors must come
 # back from the event log, not as "unknown". (Needs python3 for sqlite.)

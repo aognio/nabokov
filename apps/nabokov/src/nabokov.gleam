@@ -113,6 +113,7 @@ Commands:
   get REF          list [FILTERS]          search WORDS... [FILTERS]
       FILTERS: --kind KIND --tag facet:value (repeat; all must match)
                --canon STATUS --epistemic STATUS
+               --historical DATE --fictional DATE (e.g. 2017, 2016..2018)
   revise REF [--title TITLE] [--content TEXT]
   history REF      show REF REVISION      events [--artifact REF]
   classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
@@ -490,20 +491,32 @@ fn list_artifacts(db: Connection, project: store.Project, a: Args) -> Result(Str
 }
 
 /// `--kind`, `--tag` (repeatable: all must match), `--canon` and
-/// `--epistemic` narrow a list or a search (FR-ART-008).
+/// `--epistemic` narrow a list or a search (FR-ART-008); `--historical` and
+/// `--fictional` take a date or range (FR-MET-007).
 fn parse_filter(a: Args) -> Result(Filter, Failure) {
   case
     optional(a, "kind", kinds.parse_kind),
     parse_tags(args.all(a, "tag")),
     optional(a, "canon", kinds.parse_canon),
-    optional(a, "epistemic", kinds.parse_epistemic)
+    optional(a, "epistemic", kinds.parse_epistemic),
+    optional(a, "historical", dates.parse),
+    optional(a, "fictional", dates.parse)
   {
-    Ok(kind), Ok(tags), Ok(canon), Ok(epistemic) ->
-      Ok(Filter(kind: kind, tags: tags, canon: canon, epistemic: epistemic))
-    Error(f), _, _, _ -> Error(f)
-    _, Error(f), _, _ -> Error(f)
-    _, _, Error(f), _ -> Error(f)
-    _, _, _, Error(f) -> Error(f)
+    Ok(kind), Ok(tags), Ok(canon), Ok(epistemic), Ok(historical), Ok(fictional) ->
+      Ok(Filter(
+        kind: kind,
+        tags: tags,
+        canon: canon,
+        epistemic: epistemic,
+        historical: historical,
+        fictional: fictional,
+      ))
+    Error(f), _, _, _, _, _ -> Error(f)
+    _, Error(f), _, _, _, _ -> Error(f)
+    _, _, Error(f), _, _, _ -> Error(f)
+    _, _, _, Error(f), _, _ -> Error(f)
+    _, _, _, _, Error(f), _ -> Error(f)
+    _, _, _, _, _, Error(f) -> Error(f)
   }
 }
 

@@ -7,6 +7,7 @@
 //// SQL can filter by range.
 
 import gleam/int
+import gleam/order
 import gleam/string
 import nabokov_core/text
 
@@ -227,4 +228,17 @@ fn show(d: CalendarDate) -> String {
 
 fn iso(d: CalendarDate) -> String {
   show(CalendarDate(..d, precision: DayPrecision))
+}
+
+/// Whether two dates can mean the same day (FR-MET-007). Uses the bounds,
+/// so `2017` overlaps `2017-11-18`, `~2017` and `2016..2018`, not `2019`.
+pub fn overlaps(a: FuzzyDate, b: FuzzyDate) -> Bool {
+  let #(a_low, a_high) = bounds(a)
+  let #(b_low, b_high) = bounds(b)
+  not_after(a_low, b_high) && not_after(b_low, a_high)
+}
+
+/// `low <= high` for ISO day strings, where "" is an open side.
+fn not_after(low: String, high: String) -> Bool {
+  low == "" || high == "" || string.compare(low, high) != order.Gt
 }
