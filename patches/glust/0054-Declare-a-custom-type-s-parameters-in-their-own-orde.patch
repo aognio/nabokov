@@ -1,0 +1,106 @@
+From e8a4274de2170cfb916c9046b8c765cc7e1c4769 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:21:28 +0000
+Subject: [PATCH] Declare a custom type's parameters in their own order
+
+The Rust letters came from HashMap::values(), whose order is random, so
+type Three(a, b, c) could become struct Three<V, T, U> while every use
+writes Three<i64, String, bool>, and rustc failed with E0308 on some
+builds and not others. Both the typed and the untyped generators now
+declare the letters in the parameters' order.
+
+Unit test type_parameters_keep_their_order (ten compiles; failed before).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs   | 11 ++++++----
+ crates/glust-codegen/src/typed.rs | 34 +++++++++++++++++++++++++++----
+ 2 files changed, 37 insertions(+), 8 deletions(-)
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index e55a3d5..208c144 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -313,10 +313,13 @@ fn generate_custom_type(out: &mut Emitter, ty: &gleam_core::ast::CustomType<()>)
+     let generic = if params.is_empty() {
+         String::new()
+     } else {
+-        format!(
+-            "<{}>",
+-            params.values().cloned().collect::<Vec<_>>().join(", ")
+-        )
++        // In the order of the type's parameters (a `HashMap` has none).
++        let letters = ty
++            .parameters
++            .iter()
++            .filter_map(|(_, name)| params.get(name.as_str()).cloned())
++            .collect::<Vec<_>>();
++        format!("<{}>", letters.join(", "))
+     };
+ 
+     // `type User { User(id: Int, name: String) }` → a Rust struct.
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 0b32489..6eb0715 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -241,13 +241,12 @@ fn generate_custom_type(
+             rust
+         }
+     };
++    // In the order of the type's parameters: uses such as `Three<i64, String,
++    // bool>` give the arguments in that order (a `HashMap` has none).
+     let generic = if params.is_empty() {
+         String::new()
+     } else {
+-        format!(
+-            "<{}>",
+-            params.values().cloned().collect::<Vec<_>>().join(", ")
+-        )
++        format!("<{}>", ordered_params(&ty.typed_parameters, &params).join(", "))
+     };
+ 
+     // `type User { User(id: Int, name: String) }` → a Rust struct.
+@@ -3250,6 +3249,20 @@ fn typed_params(parameters: &[Arc<Type>]) -> HashMap<u64, String> {
+     map
+ }
+ 
++/// The Rust letters of a custom type's parameters, in declaration order.
++fn ordered_params(parameters: &[Arc<Type>], params: &HashMap<u64, String>) -> Vec<String> {
++    parameters
++        .iter()
++        .filter_map(|parameter| match parameter.as_ref() {
++            Type::Var { type_ } => match *type_.borrow() {
++                TypeVar::Generic { id } => params.get(&id).cloned(),
++                _ => None,
++            },
++            _ => None,
++        })
++        .collect()
++}
++
+ /// Allocate a fresh generic letter for a type variable id.
+ fn generic_letter(index: usize, map: &mut HashMap<u64, String>, id: u64) {
+     const LETTERS: [&str; 7] = ["T", "U", "V", "W", "X", "Y", "Z"];
+@@ -3813,6 +3826,19 @@ mod tests {
+         assert_eq!(code.matches("__arm").count(), 4, "{code}");
+     }
+ 
++    #[test]
++    fn type_parameters_keep_their_order() {
++        // A `HashMap` gave the letters in a random order; ten runs make a
++        // lucky pass of the old code all but impossible.
++        for _ in 0..10 {
++            let code = compile(
++                "pub type Three(a, b, c) {\n  Three(first: a, second: b, third: c)\n}\n\npub type Either(l, r) {\n  Left(l)\n  Right(r)\n}\n",
++            );
++            assert!(code.contains("pub struct Three<T, U, V> {"), "{code}");
++            assert!(code.contains("pub enum Either<T, U> {"), "{code}");
++        }
++    }
++
+     #[test]
+     fn generated_code_avoids_style_warnings() {
+         let code = compile(
+-- 
+2.43.0
+
