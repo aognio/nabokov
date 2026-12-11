@@ -6,6 +6,7 @@ import gleam/io
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import glust_fs
 import glust_fs/process
 import glust_hash
 import glust_sqlite.{type Connection}
@@ -104,6 +105,9 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { show_revision(db, project, reference, revision, a) })
     ["tag", reference, ..tags] ->
       with_project(a, fn(db, project) { tag(db, project, reference, tags, a) })
+    ["doctor"] -> with_db(a, fn(db) { doctor(db) })
+    ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
+    ["restore", path] -> restore(path, a)
     ["source", "add"] -> with_project(a, fn(db, project) { add_source(db, project, a) })
     ["source", "get", reference] ->
       with_project(a, fn(db, project) { get_source(db, project, reference, a) })
@@ -136,6 +140,10 @@ Commands:
   source add --type TYPE --title TITLE [--author NAME] [--date DATE]
       [--url URL] [--notes TEXT]          source get SRC-000001    source list
       TYPE: book article interview video document personal_note
+  doctor           check the database (integrity, numbers, events, links)
+  backup PATH      write a consistent copy, then check it
+  restore PATH [--force]   check a backup, then replace the database with it
+                           (keeps the old one as FILE.before-restore-TIME)
   version          help
 
 Options: --db FILE (or NABOKOV_DB; default nabokov.db),
@@ -1011,5 +1019,163 @@ fn show_source(s: Source, a: Args) -> String {
         "\n",
       )
     }
+  }
+}
+
+// Backup, restore and doctor --------------------------------------------------
+
+fn doctor(db: Connection) -> Result(String, Failure) {
+  let findings = store.doctor(db)
+  let report = doctor_report(findings)
+  case list.filter(findings, store.is_fault) {
+    [] -> Ok(report)
+    faults -> {
+      io.println(report)
+      Error(Refused(int.to_string(list.length(faults)) <> " checks failed"))
+    }
+  }
+}
+
+fn doctor_report(findings: List(store.Finding)) -> String {
+  string.join(
+    list.map(findings, fn(f) {
+      case f {
+        store.Passed(check) -> "ok    " <> check
+        store.Fault(check, detail) -> "FAIL  " <> check <> ": " <> detail
+        store.Skipped(check, reason) -> "skip  " <> check <> " (" <> reason <> ")"
+      }
+    }),
+    "\n",
+  )
+}
+
+fn show_counts(counts: List(#(String, Int))) -> String {
+  string.join(
+    list.map(counts, fn(pair) { int.to_string(pair.1) <> " " <> pair.0 }),
+    ", ",
+  )
+}
+
+fn backup(db: Connection, path: String) -> Result(String, Failure) {
+  case glust_fs.kind(path) {
+    glust_fs.Missing ->
+      case store.backup_into(db, path) {
+        Error(message) -> Error(Storage(message))
+        Ok(_) ->
+          case checked(path) {
+            Error(failure) -> Error(failure)
+            Ok(counts) ->
+              case counts == store.counts(db) {
+                True -> Ok("backup written to " <> path <> " and checked: " <> show_counts(counts))
+                False -> Error(Storage("the backup " <> path <> " does not hold the same counts as the database"))
+              }
+          }
+      }
+    _ -> Error(Refused(path <> " already exists; choose a new file name"))
+  }
+}
+
+/// Open a backup as it is (no migrations) and run the doctor checks on it.
+/// Returns what it holds.
+fn checked(path: String) -> Result(List(#(String, Int)), Failure) {
+  case glust_fs.kind(path) {
+    glust_fs.File ->
+      case glust_sqlite.open(path) {
+        Error(glust_sqlite.SqlError(message)) ->
+          Error(Refused(path <> " is not a usable Nabokov backup: " <> message))
+        Ok(copy) -> {
+          let findings = store.doctor(copy)
+          let counts = store.counts(copy)
+          let _ = glust_sqlite.close(copy)
+          case list.filter(findings, store.is_fault) {
+            [] -> Ok(counts)
+            faults -> {
+              io.println_error(doctor_report(faults))
+              Error(Refused(path <> " failed its checks, so it was not used"))
+            }
+          }
+        }
+      }
+    _ -> Error(Refused("no backup file at " <> path))
+  }
+}
+
+/// FR-EXP-002: check the backup first; replace an existing database only
+/// with --force, and keep the replaced one next to it.
+fn restore(path: String, a: Args) -> Result(String, Failure) {
+  let target = db_path(a)
+  case checked(path) {
+    Error(failure) -> Error(failure)
+    Ok(_) ->
+      case glust_fs.kind(target), args.has(a, "force") {
+        glust_fs.File, False ->
+          Error(Refused(
+            target <> " already exists; restore replaces it, so run again with --force (the old file is kept)",
+          ))
+        glust_fs.File, True ->
+          case keep_old(target) {
+            Error(failure) -> Error(failure)
+            Ok(kept) -> replace_with(path, target, " (the old database is now " <> kept <> ")")
+          }
+        _, _ -> replace_with(path, target, "")
+      }
+  }
+}
+
+fn keep_old(target: String) -> Result(String, Failure) {
+  let stamp = string.replace(glust_time.now_rfc3339(), ":", "-")
+  let kept = target <> ".before-restore-" <> stamp
+  case glust_sqlite.open(target) {
+    Error(glust_sqlite.SqlError(message)) -> Error(Storage("cannot open " <> target <> ": " <> message))
+    Ok(old) -> {
+      let saved = store.backup_into(old, kept)
+      let _ = glust_sqlite.close(old)
+      case saved {
+        Ok(_) -> Ok(kept)
+        Error(message) -> Error(Storage(message))
+      }
+    }
+  }
+}
+
+/// Copy the backup next to the target, then move it into place, so the
+/// database is never half written.
+fn replace_with(path: String, target: String, note: String) -> Result(String, Failure) {
+  let staged = target <> ".restoring"
+  let _ = glust_fs.delete_file(staged)
+  case glust_sqlite.open(path) {
+    Error(glust_sqlite.SqlError(message)) -> Error(Storage(message))
+    Ok(copy) -> {
+      let written = store.backup_into(copy, staged)
+      let _ = glust_sqlite.close(copy)
+      case written {
+        Error(message) -> Error(Storage(message))
+        // SQLite removes the -wal file when the last connection closes;
+        // one still there means another program has the database open.
+        Ok(_) ->
+          case glust_fs.kind(target <> "-wal") {
+            glust_fs.File -> {
+              let _ = glust_fs.delete_file(staged)
+              Error(Refused(target <> " is open in another program; close it and try again"))
+            }
+            _ -> move_into_place(staged, path, target, note)
+          }
+      }
+    }
+  }
+}
+
+fn move_into_place(staged: String, path: String, target: String, note: String) -> Result(String, Failure) {
+  case glust_fs.rename(staged, target) {
+    Error(_) -> Error(Storage("cannot move the restored copy into place at " <> target))
+    Ok(_) ->
+      case store.open(target) {
+        Error(message) -> Error(Storage(message))
+        Ok(db) -> {
+          let counts = store.counts(db)
+          let _ = glust_sqlite.close(db)
+          Ok("restored " <> target <> " from " <> path <> ": " <> show_counts(counts) <> note)
+        }
+      }
   }
 }

@@ -132,6 +132,38 @@ check "refused source uses no number" "$("$n" source add --type video --title Cl
 check "unknown source refused" "$(code "$n" source get SRC-000099)" 1
 check "source event in the log" "$("$n" events | grep SourceRegistered | head -1 | awk '{print $4, $5}')" "SourceRegistered SRC-000001"
 
+# Doctor, backup and restore (N3.5, N3.6).
+check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "10"
+check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
+check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
+check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
+check "backup passes doctor" "$("$n" doctor --db "$tmp/one.bak" | grep -c '^FAIL')" "0"
+check "restore needs --force over a database" "$(code "$n" restore "$tmp/one.bak")" 1
+"$n" add --kind idea --title "Made after the backup" --content "Gone after restore." >/dev/null
+check "restore with --force" "$("$n" restore "$tmp/one.bak" --force | cut -c1-8)" "restored"
+check "restore brings back the old state" "$("$n" list | grep -c 'Made after the backup')" "0"
+check "restore keeps the replaced database" "$(ls "$tmp" | grep -c 'demo.db.before-restore-')" "1"
+check "kept database has the newer artifact" "$("$n" list --db "$(ls -d "$tmp"/demo.db.before-restore-* | head -1)" | grep -c 'Made after the backup')" "1"
+check "restore into a new file" "$("$n" restore "$tmp/one.bak" --db "$tmp/fresh.db" | cut -c1-8)" "restored"
+printf 'not a database, just text\n' > "$tmp/bad.bak"
+check "corrupt backup refused" "$(code "$n" restore "$tmp/bad.bak" --force)" 1
+check "missing backup refused" "$(code "$n" restore "$tmp/none.bak" --force)" 1
+check "database unchanged after a refused restore" "$("$n" doctor | grep -c '^FAIL')" "0"
+if command -v python3 >/dev/null; then
+  cp "$tmp/one.bak" "$tmp/broken.db"
+  python3 -I - "$tmp/broken.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+p = db.execute("SELECT project_id FROM artifacts LIMIT 1").fetchone()[0]
+db.execute("INSERT INTO links VALUES ('l-broken', ?, 'no-such-artifact', 'other-missing', 'supports', '', 'unverified', 'author', '2026-12-11T00:00:00Z', NULL)", (p,))
+db.commit()
+PY
+  check "doctor finds a broken link" "$("$n" doctor --db "$tmp/broken.db" | grep '^FAIL' | cut -d: -f1 | tr -s ' ' | tr '\n' '|')" "FAIL foreign keys|FAIL links point at artifacts|"
+  check "doctor fails on faults" "$(code "$n" doctor --db "$tmp/broken.db")" 1
+  check "broken backup refused" "$(code "$n" restore "$tmp/broken.db" --db "$tmp/other.db")" 1
+fi
+
 # Migration 0002 on an older database: take the column away again, as a
 # schema-1 file would be, and let `init` upgrade it (0003 is already there). The actors must come
 # back from the event log, not as "unknown". (Needs python3 for sqlite.)

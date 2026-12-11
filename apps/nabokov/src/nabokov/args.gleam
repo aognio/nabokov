@@ -1,5 +1,5 @@
 //// Command-line arguments: positional words and `--flag value` options.
-//// `--json` takes no value. A flag given twice keeps every value.
+//// `--json`, `--help` and `--force` take no value. A flag given twice keeps every value.
 import gleam/list
 
 pub type Args {
@@ -9,7 +9,7 @@ pub type Args {
 // A function, not a constant: Glust cannot yet make a list constant
 // (note glust-list-constants).
 fn switches() -> List(String) {
-  ["json", "help"]
+  ["json", "help", "force"]
 }
 
 pub fn parse(raw: List(String)) -> Result(Args, String) {

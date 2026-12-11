@@ -968,3 +968,133 @@ fn optional_text(value: Value) -> option.Option(String) {
     _ -> option.None
   }
 }
+
+// Backup and health -----------------------------------------------------------
+
+/// FR-EXP-001: a consistent copy of the whole database, made by SQLite while
+/// the database may be in use. The target must not exist yet.
+pub fn backup_into(db: Connection, path: String) -> Result(Nil, String) {
+  case glust_sqlite.execute(db, "VACUUM INTO ?", [Text(path)]) {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error("cannot write the backup " <> path <> ": " <> message)
+  }
+}
+
+/// One line of the `doctor` report. `skipped` means the check does not
+/// apply to this schema version.
+pub type Finding {
+  Passed(check: String)
+  Fault(check: String, detail: String)
+  Skipped(check: String, reason: String)
+}
+
+pub fn is_fault(f: Finding) -> Bool {
+  case f {
+    Fault(_, _) -> True
+    _ -> False
+  }
+}
+
+/// FR-EVT-008: SQLite's own integrity check, then Nabokov's rules: human
+/// numbers unique and below the counter, every artifact and source has the
+/// event that created it, no link points at a missing artifact, and the
+/// schema is one this program knows.
+pub fn doctor(db: Connection) -> List(Finding) {
+  let latest = list.length(schema.migrations())
+  let version = schema_version(db)
+  [
+    integrity(db),
+    case version {
+      v if v > latest ->
+        Fault("schema", "version " <> int.to_string(v) <> " is newer than this program (" <> int.to_string(latest) <> ")")
+      v if v == 0 -> Fault("schema", "no schema_migrations table: not a Nabokov database")
+      _ -> Passed("schema")
+    },
+    zero(db, "foreign keys", "SELECT count(*) FROM pragma_foreign_key_check", "rows point at missing rows"),
+    zero(
+      db,
+      "artifact numbers unique",
+      "SELECT count(*) FROM (SELECT project_id, number FROM artifacts GROUP BY project_id, number HAVING count(*) > 1)",
+      "numbers used twice",
+    ),
+    zero(
+      db,
+      "artifact numbers within counter",
+      "SELECT count(*) FROM artifacts a JOIN counters c ON c.project_id = a.project_id WHERE a.number > c.last_number",
+      "artifacts above their project's counter",
+    ),
+    zero(
+      db,
+      "artifacts match events",
+      "SELECT count(*) FROM artifacts a WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = a.id AND e.event_type = 'ArtifactCaptured')",
+      "artifacts without an ArtifactCaptured event",
+    ),
+    zero(
+      db,
+      "events match artifacts",
+      "SELECT count(*) FROM domain_events e WHERE e.event_type = 'ArtifactCaptured' AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.id = e.aggregate_id)",
+      "ArtifactCaptured events without an artifact",
+    ),
+    zero(
+      db,
+      "links point at artifacts",
+      "SELECT count(*) FROM links l WHERE NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.id = l.from_id) OR NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.id = l.to_id)",
+      "links to missing artifacts",
+    ),
+    zero(
+      db,
+      "source numbers unique",
+      "SELECT count(*) FROM (SELECT project_id, number FROM sources GROUP BY project_id, number HAVING count(*) > 1)",
+      "numbers used twice",
+    ),
+    zero(
+      db,
+      "sources match events",
+      "SELECT count(*) FROM sources s WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type = 'SourceRegistered')",
+      "sources without a SourceRegistered event",
+    ),
+  ]
+}
+
+fn integrity(db: Connection) -> Finding {
+  case glust_sqlite.query(db, "PRAGMA integrity_check", []) {
+    Ok([[Text("ok")]]) -> Passed("integrity")
+    Ok(rows) -> Fault("integrity", int.to_string(list.length(rows)) <> " problems found by SQLite")
+    Error(SqlError(message)) -> Fault("integrity", message)
+  }
+}
+
+/// A check whose query counts faults. A table this schema version does not
+/// have yet makes the check not apply.
+fn zero(db: Connection, check: String, sql: String, what: String) -> Finding {
+  case glust_sqlite.query(db, sql, []) {
+    Ok([[Int(0)]]) -> Passed(check)
+    Ok([[Int(n)]]) -> Fault(check, int.to_string(n) <> " " <> what)
+    Ok(_) -> Fault(check, "unexpected result")
+    Error(SqlError(message)) ->
+      case string.contains(message, "no such table") {
+        True -> Skipped(check, "not in this schema version")
+        False -> Fault(check, message)
+      }
+  }
+}
+
+/// How much a database holds, to compare a backup with its original.
+pub fn counts(db: Connection) -> List(#(String, Int)) {
+  list.map(
+    [
+      #("projects", "projects"),
+      #("artifacts", "artifacts"),
+      #("sources", "sources"),
+      #("links", "links"),
+      #("events", "domain_events"),
+    ],
+    fn(pair) {
+      let #(label, table) = pair
+      case glust_sqlite.query(db, "SELECT count(*) FROM " <> table, []) {
+        Ok([[Int(n)]]) -> #(label, n)
+        _ -> #(label, 0)
+      }
+    },
+  )
+}
