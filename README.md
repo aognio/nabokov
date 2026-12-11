@@ -45,4 +45,4 @@ The spec (§38) lists the documents Nabokov must have. Where each one is:
 | Data export specification | book: The export format | done |
 | Development roadmap | book: Guide > Roadmap | done |
 | Contribution guidelines | book: Guide > Contributing; `AGENTS.md` | done |
-| Architectural decision records | book: Architecture decisions (12 records, 3 open questions) | done |
+| Architectural decision records | book: Architecture decisions (13 records, 3 open questions) | done |

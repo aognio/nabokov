@@ -1,0 +1,136 @@
+# Glossary and bounded contexts
+
+Status: 2026-12-11. Terms come from the specification; where Nabokov's code
+uses a different word, both are given. "Planned" means the term is in the
+specification but not built yet.
+
+## Bounded contexts
+
+The specification (§9) names seven logical repositories. They are domain
+boundaries, not separate databases: today all live in one SQLite file.
+
+| Context | Holds | Built | Where in the code |
+|---|---|---|---|
+| Corpus | Original material: conversations, messages, books, articles, notes | Sources, conversations with their messages, source spans | `source`, `conversation`, `span` |
+| Genesis | Creative material: ideas, observations, fragments, dialogue, questions, constraints | Artifacts with kinds, revisions, tags, dates, details and links | `artifact`, `kinds`, `dates`, `details`, `link`, `diff` |
+| Composition | Arrangements: scenes, chapters, arcs, manuscripts | Compositions and their items; manuscript export | `composition`, `manuscript` |
+| Canon | What the author has approved | A canon status on each artifact, changed only by recorded decisions | `artifact` (canon rules), canon events |
+| Codex | Lasting knowledge of people, characters, places, events, objects | Planned (M4, world model) | none yet |
+| Author | An inspectable model of the author: preferences, intentions, constraints | Planned (M4, author model); constraints and principles exist as artifact kinds | none yet |
+| Deliberation | The system's own working knowledge: observations, proposals, plans, results | Planned (M5, act model) | none yet |
+
+The context builder (`context`), the event log (`event`, `replay`) and the
+export (`export`) work across contexts.
+
+## Terms
+
+**Actor.** Who made a change: the author, an agent (named by its MCP
+client) or the system. Stored as `author`, `agent:<name>` or `system`.
+
+**Agent.** A program, usually an AI assistant, that uses Nabokov through the
+MCP server. It may capture and propose, but not approve canon or mark its
+own claims as author-confirmed.
+
+**Alias.** An artifact's human number with its kind's prefix, such as
+`IDE-000042`. The number never changes; the prefix follows the kind.
+
+**ANNE.** Agentic Nonlinear Narrative Engineering: the methodology Nabokov
+implements, kept independent of any language, database or AI provider. See
+[ANNE principles](../anne/principles.md).
+
+**Artifact.** One independently identifiable creative contribution: an
+idea, a scene draft, a question. The central object; see
+[Domain model](model.md).
+
+**Artifact kind.** One of 14 kinds, such as `idea`, `scene_draft` or
+`unresolved_question`.
+
+**Author.** The person who owns the work. Only the author approves canon.
+
+**Autonomy level.** How much an agent may do without asking, from manual to
+delegated (spec §19). Planned (M5); until then agents work under one fixed
+rule set ([Agent autonomy](../design/autonomy.md)).
+
+**Canon.** The currently accepted state of the fictional work (spec §9.5).
+
+**Canon status.** Where an artifact stands toward canon: `not_applicable`,
+`exploratory`, `candidate`, `approved`, `superseded` or `rejected`.
+
+**Canon decision.** A recorded change of canon status, with its actor and
+reason. A refused change is recorded too.
+
+**Composition.** An ordered arrangement of artifacts, such as a chapter. It
+never copies the artifacts it holds.
+
+**Composition item.** One place in a composition. It follows the artifact's
+latest revision unless it is **pinned** to one revision.
+
+**Context package.** A selection of material built on request for one
+writing task, within a token budget, with every omission and its reason
+listed. The same request on the same data gives the same package.
+
+**Conversation.** A source of type `conversation`: an imported chat with its
+messages in order.
+
+**Dated reference.** A date on an artifact, either `historical` or
+`fictional`. It may be partial, approximate, a range or open-ended.
+
+**Domain event.** A record of one change, written in the same transaction
+as the change and never altered. The event log is the history; the current
+tables are projections of it.
+
+**Entity, identity, relationship.** Things in the story's world and how
+they relate over time (spec §14). Planned (M4).
+
+**Epistemic status.** How certain a piece of knowledge is: `unverified`,
+`hypothetical`, `supported`, `contested`, `contradicted`,
+`author_confirmed` or `fictionally_established`.
+
+**Glue package.** A small Gleam package that wraps one Rust crate behind a
+Gleam API, in the top-level `glue/` folder.
+
+**Glust.** The experimental compiler from Gleam to Rust that Nabokov is
+written for. See [Compatibility report](../glust/compatibility.md).
+
+**Link.** A typed, directed connection between two artifacts, such as
+`derived_from` or `contradicts`, with its own epistemic status.
+
+**Manuscript.** A composition exported as continuous text.
+
+**MCP.** Model Context Protocol: how agents talk to Nabokov. See
+[The MCP server](../nabokov/mcp.md).
+
+**Nabokov.** The open-source software that implements ANNE.
+
+**Omission.** An item the context builder left out, with the reason
+(private, rejected, superseded, over the token budget).
+
+**Port.** A small Rust function behind a Gleam `@external` declaration; the
+only place Rust code is written by hand.
+
+**Project.** One novel or body of work. Numbers count within a project.
+
+**Projection.** A table of current state kept up to date from events, such
+as `artifacts`.
+
+**Replay.** Rebuilding projections from events to check that they agree
+(`nabokov doctor --replay`).
+
+**Revision.** One saved version of an artifact's title and text. Revisions
+are never changed; restoring an old one adds a new revision.
+
+**Source.** Where material came from: a book, article, interview, video,
+document, personal note or conversation.
+
+**Source span.** The exact place in a source that an artifact came from: a
+character range in a message, or a locator and quote.
+
+**Statement.** A claim about a world, with its evidence and epistemic
+status (spec §16). Planned (M4).
+
+**Tag.** A `dimension:value` pair, such as `character:Vera`. Dimensions are
+open; `privacy:private` marks an artifact private.
+
+**World model.** Explicit models of the real world, the fictional world,
+what each character knows, and possible worlds (spec §15). Planned (M4 and
+M7).

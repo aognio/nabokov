@@ -18,6 +18,7 @@
 # Domain
 
 - [Domain model](domain/model.md)
+- [Glossary and bounded contexts](domain/glossary.md)
 
 # Architecture
 
@@ -38,6 +39,7 @@
   - [ADR 0010: The fixed values of artifact details](adr/0010-artifact-details-values.md)
   - [ADR 0011: An imported conversation is a source](adr/0011-conversation-is-a-source.md)
   - [ADR 0012: Protocol libraries may use glue that does no I/O](adr/0012-protocol-libraries.md)
+  - [ADR 0013: Tests run natively with `glust test`](adr/0013-native-tests.md)
 
 # Nabokov
 

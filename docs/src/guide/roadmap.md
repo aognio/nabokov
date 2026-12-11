@@ -8,9 +8,9 @@ backlog with every story lives in the developer workspace (`.development/`
 
 | Milestone | Goal | Status |
 |---|---|---|
-| M0 Glust validation | Every Gleam feature Nabokov needs compiles and runs natively | Done for what M1 and M2 need; 18 of 35 Glust items closed, the rest are improvements |
+| M0 Glust validation | Every Gleam feature Nabokov needs compiles and runs natively | Done for what M1 and M2 need; 19 of 36 Glust items closed, the rest are improvements |
 | M1 Persistent creative repository | A useful command line: projects, artifacts, numbers, revisions, sources, links, event log, search, backup | Done ([M1 release check](../validation/m1.md)) |
-| M2 MCP and context | Agents use Nabokov as memory over MCP; import, compositions, context packages, export | Features done; docs and owner decisions left (below) |
+| M2 MCP and context | Agents use Nabokov as memory over MCP; import, compositions, context packages, export | Features and required docs done; owner decisions left (below) |
 | M3 Web interface | A local web interface in the browser | Not started |
 | M4 World and Author models | Codex, statements, worlds, canon views, author preferences | Not started |
 | M5 Act model | Actions, proposals, autonomy levels, execution records | Not started |
@@ -25,22 +25,21 @@ script for the 15 steps of spec §41, run with no network: it passes
 
 | Epic | Milestone | Stories done |
 |---|---|---|
-| N0 Skeleton, build and test harness | M0 | 3 of 6 |
+| N0 Skeleton, build and test harness | M0 | 5 of 6 |
 | N1 Artifacts, identity and the event log | M1 | 9 of 9 |
 | N2 Tags, dates, revisions and links | M1 | 8 of 8 |
 | N3 Sources, search, backup and doctor | M1 | 7 of 7 |
 | N4 MCP server | M2 | 7 of 7 |
 | N5 Import, compositions, context and export | M2 | 9 of 9 |
-| N6 Demo project and R1 release | M2 | 3 of 5 |
+| N6 Demo project and R1 release | M2 | 6 of 7 |
 | G1 Glust for networking (HTTP) | M3 | 0 of 3 |
 | N7 to N12 | M3 to M7 | not started |
 
 ## Left before R1
 
-- The remaining required documents: this roadmap, install, schema,
-  security, autonomy and contributing pages are new; the ANNE principles
-  document (NFR-011), the domain model, the prior-art register and the
-  Glust compatibility report are still to write.
+- The required documents are written (see the checklist in the
+  repository's README). The ANNE principles are a draft: the specification
+  gives only their names, so each reading waits for the owner's review.
 - Decisions that belong to the owner:
   - the license (no license file is added until the owner chooses one);
   - where the code lives, which blocks any push;
