@@ -4,17 +4,20 @@
 //// command line, JSON for MCP.
 
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import glust_hash
 import glust_sqlite.{type Connection}
 import glust_time
 import glust_uuid
-import nabokov/store.{type Hit, type Project}
-import nabokov_core/artifact.{type Artifact, type NewArtifact}
-import nabokov_core/event.{type Context, Context}
+import nabokov/store.{type Hit, type Project, type Revision}
+import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
+import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
 import nabokov_core/ids
-import nabokov_core/kinds.{type Actor}
+import nabokov_core/kinds.{type Actor, type ArtifactKind, type EpistemicStatus}
+import nabokov_core/link.{type Link, type LinkType}
+import nabokov_core/source.{type Source}
 
 pub type Failure {
   /// A rule of the domain said no (a missing project, an unknown number).
@@ -119,6 +122,210 @@ pub fn search(db: Connection, project: Project, words: String, wanted: Filter) -
     _ ->
       case store.search(db, project.id, words) {
         Ok(found) -> Ok(list.filter(found, fn(hit) { filter.matches(wanted, hit.artifact) }))
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+/// Save one change the core made, or say why it refused.
+pub fn save(
+  db: Connection,
+  outcome: Result(#(Artifact, DomainEvent), String),
+) -> Result(Artifact, Failure) {
+  save_all(db, result_list(outcome))
+}
+
+fn result_list(outcome: Result(a, String)) -> Result(List(a), String) {
+  case outcome {
+    Ok(value) -> Ok([value])
+    Error(message) -> Error(message)
+  }
+}
+
+/// Save a chain of changes in one transaction and return the last state.
+fn save_all(
+  db: Connection,
+  changes: Result(List(#(Artifact, DomainEvent)), String),
+) -> Result(Artifact, Failure) {
+  case changes {
+    Error(message) -> Error(Refused(message))
+    Ok([]) -> Error(Usage("nothing to change"))
+    Ok(steps) ->
+      case store.update_all(db, steps), list.last(steps) {
+        Ok(_), Ok(#(last, _)) -> Ok(last)
+        Error(message), _ -> Error(Storage(message))
+        _, Error(Nil) -> Error(Usage("nothing to change"))
+      }
+  }
+}
+
+/// What one update asks for; `None` and `[]` leave a part alone.
+pub type Changes {
+  Changes(
+    title: Option(String),
+    content: Option(String),
+    kind: Option(ArtifactKind),
+    add_tags: List(Tag),
+    remove_tags: List(Tag),
+  )
+}
+
+/// Apply several changes to one artifact as one step: a new revision of the
+/// text (when `title` or `content` is given), a new kind, tags added and
+/// tags removed, in that order. The core checks each; if any is refused,
+/// nothing is saved.
+pub fn update(db: Connection, current: Artifact, changes: Changes, ctx: Context) -> Result(Artifact, Failure) {
+  // Glust cannot keep functions in a list, so the four steps are spelled out.
+  let steps =
+    Ok(#(current, []))
+    |> step(fn(a) {
+      case changes.title, changes.content {
+        None, None -> Ok(None)
+        title, content -> {
+          let text = option.unwrap(content, a.content)
+          some(artifact.revise(ctx, a, title, text, glust_hash.sha256_text(text), glust_uuid.v7()))
+        }
+      }
+    })
+    |> step(fn(a) {
+      case changes.kind {
+        None -> Ok(None)
+        Some(kind) -> some(artifact.classify(ctx, a, kind, glust_uuid.v7()))
+      }
+    })
+    |> step(fn(a) {
+      case changes.add_tags {
+        [] -> Ok(None)
+        tags -> some(artifact.add_tags(ctx, a, tags, glust_uuid.v7()))
+      }
+    })
+    |> step(fn(a) {
+      case changes.remove_tags {
+        [] -> Ok(None)
+        tags -> some(artifact.remove_tags(ctx, a, tags, glust_uuid.v7()))
+      }
+    })
+  save_all(db, result_map(steps, fn(pair) { list.reverse(pair.1) }))
+}
+
+fn some(outcome: Result(a, String)) -> Result(Option(a), String) {
+  case outcome {
+    Ok(value) -> Ok(Some(value))
+    Error(message) -> Error(message)
+  }
+}
+
+fn result_map(outcome: Result(a, String), f: fn(a) -> b) -> Result(b, String) {
+  case outcome {
+    Ok(value) -> Ok(f(value))
+    Error(message) -> Error(message)
+  }
+}
+
+fn step(
+  so_far: Result(#(Artifact, List(#(Artifact, DomainEvent))), String),
+  next: fn(Artifact) -> Result(Option(#(Artifact, DomainEvent)), String),
+) -> Result(#(Artifact, List(#(Artifact, DomainEvent))), String) {
+  case so_far {
+    Error(message) -> Error(message)
+    Ok(#(current, done)) ->
+      case next(current) {
+        Error(message) -> Error(message)
+        Ok(None) -> Ok(#(current, done))
+        Ok(Some(#(changed, evt))) -> Ok(#(changed, [#(changed, evt), ..done]))
+      }
+  }
+}
+
+/// Link two artifacts (FR-LNK-001). The core refuses a link to itself and a
+/// link that is already open.
+pub fn link(
+  db: Connection,
+  from: Artifact,
+  link_type: LinkType,
+  to: Artifact,
+  note: String,
+  epistemic: EpistemicStatus,
+  ctx: Context,
+) -> Result(Link, Failure) {
+  case store.links_of(db, from.id) {
+    Error(message) -> Error(Storage(message))
+    Ok(existing) ->
+      case link.link(ctx, from, link_type, to, note, epistemic, existing, glust_uuid.v7(), glust_uuid.v7()) {
+        Error(message) -> Error(Refused(message))
+        Ok(#(made, evt)) ->
+          case store.add_link(db, made, evt) {
+            Ok(_) -> Ok(made)
+            Error(message) -> Error(Storage(message))
+          }
+      }
+  }
+}
+
+/// The open links of one artifact.
+pub fn links_of(db: Connection, found: Artifact) -> Result(List(Link), Failure) {
+  case store.links_of(db, found.id) {
+    Ok(links) -> Ok(list.filter(links, link.is_open))
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Artifacts reachable from `start` within `depth` links, each with how
+/// many steps away it is (FR-LNK-005).
+pub fn related(
+  db: Connection,
+  project: Project,
+  start: Artifact,
+  only: Option(LinkType),
+  depth: Int,
+) -> Result(List(#(Artifact, Int)), Failure) {
+  case depth >= 1 && depth <= 5 {
+    False -> Error(Usage("depth is a number from 1 to 5"))
+    True ->
+      case store.project_links(db, project.id) {
+        Error(message) -> Error(Storage(message))
+        Ok(links) ->
+          Ok(
+            list.filter_map(link.related(start.id, links, only, depth), fn(pair) {
+              case store.get(db, project.id, ids.ByMachineId(pair.0)) {
+                Ok(other) -> Ok(#(other, pair.1))
+                Error(_) -> Error(Nil)
+              }
+            }),
+          )
+      }
+  }
+}
+
+/// Every revision of an artifact's text, oldest first (FR-ART-006).
+pub fn history(db: Connection, found: Artifact) -> Result(List(Revision), Failure) {
+  case store.revisions(db, found.id) {
+    Ok(revisions) -> Ok(revisions)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Register a source (FR-SRC-001); the core checks the title, date and URL.
+pub fn register_source(db: Connection, project: Project, draft: source.Draft, ctx: Context) -> Result(Source, Failure) {
+  let source_id = glust_uuid.v7()
+  let event_id = glust_uuid.v7()
+  case
+    store.register_source(db, project.id, fn(number) {
+      source.register(ctx, project.id, number, draft, source_id, event_id)
+    })
+  {
+    Ok(#(made, _)) -> Ok(made)
+    Error(message) -> Error(Refused(message))
+  }
+}
+
+/// Find a source by `SRC-000001`, `1` or its id.
+pub fn find_source(db: Connection, project: Project, reference: String) -> Result(Source, Failure) {
+  case source.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get_source(db, project.id, r) {
+        Ok(found) -> Ok(found)
         Error(message) -> Error(Refused(message))
       }
   }

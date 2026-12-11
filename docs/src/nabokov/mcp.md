@@ -40,13 +40,19 @@ change is recorded as the client, an agent: the events show
 | `artifact_create` | `project`, `kind`, `title`, `content`; optional `epistemic`, `tags` (`dimension:value`) | the artifact, and `same_text_in`: aliases that already hold the same text |
 | `artifact_get` | `project`, `reference` (alias like `IDE-000001`, number or id) | the artifact with its text, tags, dates and details |
 | `artifact_search` | `project`; optional `query`, `kind`, `tags` | `artifacts`; with `query`, each has a `snippet` |
+| `artifact_update` | `project`, `reference`; at least one of `title`, `content`, `kind`, `add_tags`, `remove_tags` | the artifact as saved. A new title or text is a new revision. All changes are saved in one transaction, or none if the core refuses one. |
+| `artifact_link` | `project`, `from`, `type`, `to`; optional `note`, `epistemic` | the link, with `from` and `to` as aliases. A link to itself, or the same open link twice, is refused. |
+| `artifact_get_related` | `project`, `reference`; optional `type`, `depth` (1 to 5, default 1) | `links`: the open links, each with `direction` (`in`/`out`) and `other`; `related`: artifacts within `depth` links, each with `distance` |
+| `artifact_get_history` | `project`, `reference` | `revisions`, oldest first: number, title, text, hash, who and when |
+| `source_create` | `project`, `title`, `type`; optional `author`, `date`, `url`, `notes` | the source, such as `SRC-000001`. Fields not given stay empty. |
+| `source_get` | `project`, `reference` (`SRC-000001`, number or id) | the source |
 
 Agents cannot set an artifact's canon status through `artifact_create`: it
 starts as `not_applicable`. Canon changes come later, with the permission
 checks of N4.6.
 
-More tools from FR-MCP-002 (update, link, related, history, sources,
-conversation import, context building) come next.
+Conversation import and context building (FR-MCP-002) wait for the
+conversation and context work of N5.
 
 ## Errors
 

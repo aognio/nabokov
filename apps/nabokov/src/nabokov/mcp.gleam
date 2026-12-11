@@ -27,6 +27,8 @@ import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/details
 import nabokov_core/filter.{Filter}
 import nabokov_core/kinds
+import nabokov_core/link.{type Link}
+import nabokov_core/source
 
 const instructions = "Nabokov keeps the fragments of a novel (artifacts: ideas, scenes, notes, research) inside projects, with tags, dates and a full history. Every change you make is recorded under your client name as an agent. Find a project with project_list, then use artifact_search to find material before creating new artifacts, so you do not add the same idea twice. Refer to an artifact by its alias, such as IDE-000001 (the letters come from its kind) or by its number."
 
@@ -62,10 +64,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("content", string_schema("The text itself.")),
           #(
             "epistemic",
-            enum_schema("How sure the author is of it. Default: unverified.", [
-              "unverified", "hypothetical", "supported", "contested", "contradicted", "author_confirmed",
-              "fictionally_established",
-            ]),
+            enum_schema("How sure the author is of it. Default: unverified.", epistemic_codes()),
           ),
           #("tags", tags_schema()),
         ],
@@ -94,6 +93,91 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("tags", tags_schema()),
         ],
         ["project"],
+      ),
+    ),
+    ToolSpec(
+      name: "artifact_update",
+      description: "Change an artifact. A new title or text makes a new revision and keeps the old one in its history; `kind` reclassifies it; `add_tags` and `remove_tags` change its tags. Give at least one change. All changes are saved together, or none if one is refused.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("The artifact's alias (IDE-000001), number (1) or id.")),
+          #("title", string_schema("A new title.")),
+          #("content", string_schema("The new full text. It replaces the old text, which stays in the history.")),
+          #("kind", enum_schema("A new kind.", list.map(kinds.all_kinds(), kinds.kind_code))),
+          #("add_tags", tags_schema()),
+          #("remove_tags", tags_schema()),
+        ],
+        ["project", "reference"],
+      ),
+    ),
+    ToolSpec(
+      name: "artifact_link",
+      description: "Link two artifacts, such as a scene that expands an idea. The link reads `from` <type> `to`. An artifact cannot link to itself, and the same open link cannot be made twice.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("from", string_schema("The artifact the link starts at (alias, number or id).")),
+          #("type", enum_schema("How `from` relates to `to`.", list.map(link.all_types(), link.type_code))),
+          #("to", string_schema("The artifact the link points to (alias, number or id).")),
+          #("note", string_schema("Why they are linked, in a sentence.")),
+          #(
+            "epistemic",
+            enum_schema("How sure the link is. Default: unverified.", epistemic_codes()),
+          ),
+        ],
+        ["project", "from", "type", "to"],
+      ),
+    ),
+    ToolSpec(
+      name: "artifact_get_related",
+      description: "Find what an artifact is connected to: its open links, and the artifacts reachable through links within `depth` steps (1 to 5, default 1), each with its distance.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("The artifact's alias (IDE-000001), number (1) or id.")),
+          #("type", enum_schema("Follow only links of this type.", list.map(link.all_types(), link.type_code))),
+          #("depth", integer_schema("How many links away to look, 1 to 5. Default: 1.")),
+        ],
+        ["project", "reference"],
+      ),
+    ),
+    ToolSpec(
+      name: "artifact_get_history",
+      description: "Every revision of an artifact's title and text, oldest first, with who made it and when.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("The artifact's alias (IDE-000001), number (1) or id.")),
+        ],
+        ["project", "reference"],
+      ),
+    ),
+    ToolSpec(
+      name: "source_create",
+      description: "Register a source the novel draws on (a book, article, interview, web page). Returns its alias, such as SRC-000001. Only write what you know: blank fields stay empty and nothing is guessed.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("title", string_schema("The source's title.")),
+          #("type", enum_schema("What sort of source it is.", list.map(source.all_types(), source.type_code))),
+          #("author", string_schema("Who wrote or made it.")),
+          #("date", string_schema("When it was published: YYYY, YYYY-MM or YYYY-MM-DD.")),
+          #("url", string_schema("Where to find it, an http or https address.")),
+          #("notes", string_schema("Anything else worth keeping about it.")),
+        ],
+        ["project", "title", "type"],
+      ),
+    ),
+    ToolSpec(
+      name: "source_get",
+      description: "Get one source by its alias (SRC-000001), number or id.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("The source's alias (SRC-000001), number (1) or id.")),
+        ],
+        ["project", "reference"],
       ),
     ),
   ]
@@ -140,6 +224,15 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
     "artifact_get" -> with_project(db, arguments, fn(project) { artifact_get(db, project, arguments) })
     "artifact_search" ->
       with_project(db, arguments, fn(project) { artifact_search(db, project, arguments) })
+    "artifact_update" ->
+      with_project(db, arguments, fn(project) { artifact_update(db, session, project, arguments) })
+    "artifact_link" -> with_project(db, arguments, fn(project) { artifact_link(db, session, project, arguments) })
+    "artifact_get_related" ->
+      with_project(db, arguments, fn(project) { artifact_get_related(db, project, arguments) })
+    "artifact_get_history" ->
+      with_project(db, arguments, fn(project) { artifact_get_history(db, project, arguments) })
+    "source_create" -> with_project(db, arguments, fn(project) { source_create(db, session, project, arguments) })
+    "source_get" -> with_project(db, arguments, fn(project) { source_get(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -232,7 +325,187 @@ fn artifact_search(db: Connection, project: Project, arguments: Json) -> ToolOut
   }
 }
 
+fn artifact_update(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "reference"))
+  use changes <- argument(changes(arguments))
+  use current <- done(service.find(db, project, reference))
+  use changed <- done(service.update(db, current, changes, service.context(actor(session))))
+  structured("updated " <> artifact.alias(changed) <> "  " <> changed.title, artifact_json(changed))
+}
+
+fn artifact_link(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use from_reference <- argument(required_string(arguments, "from"))
+  use to_reference <- argument(required_string(arguments, "to"))
+  use link_type <- argument(result.try(required_string(arguments, "type"), link.parse_type))
+  use note <- argument(optional_string(arguments, "note"))
+  use epistemic_code <- argument(optional_string(arguments, "epistemic"))
+  use epistemic <- argument(kinds.parse_epistemic(option.unwrap(epistemic_code, "unverified")))
+  use from <- done(service.find(db, project, from_reference))
+  use to <- done(service.find(db, project, to_reference))
+  use made <- done(
+    service.link(db, from, link_type, to, option.unwrap(note, ""), epistemic, service.context(actor(session))),
+  )
+  structured(
+    "linked " <> artifact.alias(from) <> " " <> link.type_code(link_type) <> " " <> artifact.alias(to),
+    with_fields(link_json(made), [
+      #("from", glust_json.String(artifact.alias(from))),
+      #("to", glust_json.String(artifact.alias(to))),
+    ]),
+  )
+}
+
+fn artifact_get_related(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "reference"))
+  use type_code <- argument(optional_string(arguments, "type"))
+  use only <- argument(case type_code {
+    None -> Ok(None)
+    Some(code) -> result.map(link.parse_type(code), Some)
+  })
+  use depth <- argument(optional_int(arguments, "depth"))
+  use start <- done(service.find(db, project, reference))
+  use links <- done(service.links_of(db, start))
+  use reached <- done(service.related(db, project, start, only, option.unwrap(depth, 1)))
+  let link_lines =
+    list.map(links, fn(l) {
+      let other = case l.from_id == start.id {
+        True -> l.to_id
+        False -> l.from_id
+      }
+      let other_alias = case service.find(db, project, other) {
+        Ok(a) -> artifact.alias(a)
+        Error(_) -> other
+      }
+      let direction = case l.from_id == start.id {
+        True -> "out"
+        False -> "in"
+      }
+      #(direction <> " " <> link.type_code(l.link_type) <> " " <> other_alias, l, direction, other_alias)
+    })
+  let text =
+    string.join(
+      [
+        artifact.alias(start) <> "  " <> start.title,
+        "links:",
+        list_text(list.map(link_lines, fn(entry) { "  " <> entry.0 })),
+        "reachable:",
+        list_text(
+          list.map(reached, fn(pair) { "  " <> line(pair.0) <> "  (" <> int.to_string(pair.1) <> " away)" }),
+        ),
+      ],
+      "\n",
+    )
+  structured(
+    text,
+    glust_json.Object([
+      #("artifact", glust_json.String(artifact.alias(start))),
+      #(
+        "links",
+        glust_json.Array(
+          list.map(link_lines, fn(entry) {
+            with_fields(link_json(entry.1), [
+              #("direction", glust_json.String(entry.2)),
+              #("other", glust_json.String(entry.3)),
+            ])
+          }),
+        ),
+      ),
+      #(
+        "related",
+        glust_json.Array(
+          list.map(reached, fn(pair) {
+            with_fields(artifact_json(pair.0), [#("distance", glust_json.Int(pair.1))])
+          }),
+        ),
+      ),
+    ]),
+  )
+}
+
+fn artifact_get_history(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "reference"))
+  use found <- done(service.find(db, project, reference))
+  use revisions <- done(service.history(db, found))
+  structured(
+    string.join(
+      list.map(revisions, fn(r) {
+        "revision " <> int.to_string(r.revision) <> "  " <> r.created_at <> "  " <> r.created_by <> "  " <> r.title
+      }),
+      "\n",
+    ),
+    glust_json.Object([
+      #("artifact", glust_json.String(artifact.alias(found))),
+      #(
+        "revisions",
+        glust_json.Array(
+          list.map(revisions, fn(r) {
+            glust_json.Object([
+              #("revision", glust_json.Int(r.revision)),
+              #("title", glust_json.String(r.title)),
+              #("content", glust_json.String(r.content)),
+              #("content_hash", glust_json.String(r.content_hash)),
+              #("created_by", glust_json.String(r.created_by)),
+              #("created_at", glust_json.String(r.created_at)),
+            ])
+          }),
+        ),
+      ),
+    ]),
+  )
+}
+
+fn source_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use draft <- argument(source_draft(arguments))
+  use made <- done(service.register_source(db, project, draft, service.context(actor(session))))
+  structured("registered " <> source.alias(made) <> "  " <> made.title, json_bridge.to_glue(source.snapshot(made)))
+}
+
+fn source_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "reference"))
+  use found <- done(service.find_source(db, project, reference))
+  structured(source.alias(found) <> "  " <> found.title, json_bridge.to_glue(source.snapshot(found)))
+}
+
 // Arguments ------------------------------------------------------------------
+
+fn changes(arguments: Json) -> Result(service.Changes, String) {
+  use title <- result.try(optional_string(arguments, "title"))
+  use content <- result.try(optional_string(arguments, "content"))
+  use kind_code <- result.try(optional_string(arguments, "kind"))
+  use kind <- result.try(case kind_code {
+    None -> Ok(None)
+    Some(code) -> result.map(kinds.parse_kind(code), Some)
+  })
+  use add <- result.try(tag_list(arguments, "add_tags"))
+  use remove <- result.try(tag_list(arguments, "remove_tags"))
+  Ok(service.Changes(title: title, content: content, kind: kind, add_tags: add, remove_tags: remove))
+}
+
+fn source_draft(arguments: Json) -> Result(source.Draft, String) {
+  use title <- result.try(required_string(arguments, "title"))
+  use type_code <- result.try(required_string(arguments, "type"))
+  use source_type <- result.try(source.parse_type(type_code))
+  use author <- result.try(optional_string(arguments, "author"))
+  use date <- result.try(optional_string(arguments, "date"))
+  use url <- result.try(optional_string(arguments, "url"))
+  use notes <- result.try(optional_string(arguments, "notes"))
+  Ok(source.Draft(
+    title: title,
+    source_type: source_type,
+    author: option.unwrap(author, ""),
+    date: option.unwrap(date, ""),
+    url: option.unwrap(url, ""),
+    notes: option.unwrap(notes, ""),
+  ))
+}
+
+fn optional_int(arguments: Json, name: String) -> Result(Option(Int), String) {
+  case glust_json.field(arguments, name) {
+    Ok(glust_json.Int(value)) -> Ok(Some(value))
+    Ok(glust_json.Null) -> Ok(None)
+    Ok(_) -> Error(name <> " must be a whole number")
+    Error(Nil) -> Ok(None)
+  }
+}
 
 fn new_artifact(arguments: Json) -> Result(artifact.NewArtifact, String) {
   use kind_code <- result.try(required_string(arguments, "kind"))
@@ -256,7 +529,11 @@ fn search_filter(arguments: Json) -> Result(filter.Filter, String) {
 }
 
 fn tags(arguments: Json) -> Result(List(artifact.Tag), String) {
-  case glust_json.field(arguments, "tags") {
+  tag_list(arguments, "tags")
+}
+
+fn tag_list(arguments: Json, name: String) -> Result(List(artifact.Tag), String) {
+  case glust_json.field(arguments, name) {
     Error(Nil) -> Ok([])
     Ok(glust_json.Null) -> Ok([])
     Ok(glust_json.Array(items)) ->
@@ -266,7 +543,7 @@ fn tags(arguments: Json) -> Result(List(artifact.Tag), String) {
           _ -> Error("each tag must be a string such as \"theme:memory\"")
         }
       })
-    Ok(_) -> Error("tags must be a list of strings")
+    Ok(_) -> Error(name <> " must be a list of strings")
   }
 }
 
@@ -337,6 +614,17 @@ fn artifact_json(a: Artifact) -> Json {
   json_bridge.to_glue(artifact.snapshot(a))
 }
 
+fn link_json(l: Link) -> Json {
+  json_bridge.to_glue(link.snapshot(l))
+}
+
+fn with_fields(value: Json, extra: List(#(String, Json))) -> Json {
+  case value {
+    glust_json.Object(fields) -> glust_json.Object(list.append(fields, extra))
+    other -> other
+  }
+}
+
 fn line(a: Artifact) -> String {
   artifact.alias(a) <> "  " <> a.title <> "  [" <> kinds.kind_code(a.kind) <> "]"
 }
@@ -369,6 +657,17 @@ fn enum_schema(description: String, values: List(String)) -> Json {
     #("description", glust_json.String(description)),
     #("enum", glust_json.Array(list.map(values, glust_json.String))),
   ])
+}
+
+fn epistemic_codes() -> List(String) {
+  [
+    "unverified", "hypothetical", "supported", "contested", "contradicted", "author_confirmed",
+    "fictionally_established",
+  ]
+}
+
+fn integer_schema(description: String) -> Json {
+  glust_json.Object([#("type", glust_json.String("integer")), #("description", glust_json.String(description))])
 }
 
 fn tags_schema() -> Json {

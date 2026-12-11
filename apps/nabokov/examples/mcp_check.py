@@ -46,9 +46,13 @@ async def main(program, db):
             check("mcp initialize names the server", field(init, "server_info", "serverInfo").name == "nabokov")
             tools = await session.list_tools()
             names = sorted(t.name for t in tools.tools)
-            check("mcp tools/list has the first tools", names == sorted([
+            check("mcp tools/list has every tool", names == sorted([
                 "project_list", "project_get", "project_create",
-                "artifact_create", "artifact_get", "artifact_search"]))
+                "artifact_create", "artifact_get", "artifact_search",
+                "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
+                "source_create", "source_get"]))
+            check("mcp every tool has an input schema",
+                  all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
             async def call(name, arguments):
                 result = await session.call_tool(name, arguments)
@@ -79,6 +83,53 @@ async def main(program, db):
             error, text, data = await call("artifact_search", {"project": "Lighthouse", "kind": "scene_draft"})
             check("mcp artifact_search filters by kind", not error and data["artifacts"] == [])
 
+            # Changes: a new revision, a new kind and tags, saved together.
+            error, text, data = await call("artifact_update", {
+                "project": "Lighthouse", "reference": "IDE-000001",
+                "content": "The keeper writes the weather in a ledger the sea reads.",
+                "add_tags": ["place:lighthouse"], "remove_tags": ["character:keeper"]})
+            check("mcp artifact_update", not error and data["content"].endswith("the sea reads.")
+                  and data["tags"] == ["theme:solitude", "place:lighthouse"])
+            error, text, data = await call("artifact_get_history", {"project": "Lighthouse", "reference": "1"})
+            check("mcp artifact_get_history", not error and [r["revision"] for r in data["revisions"]] == [1, 2]
+                  and data["revisions"][0]["content"].endswith("nobody reads."))
+            check("mcp history names the agent", data["revisions"][1]["created_by"] == "agent:mcp")
+            error, text, data = await call("artifact_update", {
+                "project": "Lighthouse", "reference": "2", "kind": "scene_draft", "remove_tags": ["place:nowhere"]})
+            check("mcp artifact_update refuses a missing tag", error and "none of those tags" in text)
+            error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": "2"})
+            check("mcp a refused update changes nothing", data["kind"] == "idea")
+
+            # Links and what they reach.
+            scene = {"project": "Lighthouse", "kind": "scene_draft", "title": "Storm night",
+                     "content": "The lamp fails; the keeper reads the ledger aloud."}
+            error, text, data = await call("artifact_create", scene)
+            scene_alias = data["alias"]
+            error, text, data = await call("artifact_link", {
+                "project": "Lighthouse", "from": scene_alias, "type": "expands", "to": "IDE-000001",
+                "note": "The storm scene grows from the ledger idea."})
+            check("mcp artifact_link", not error and data["from"] == scene_alias and data["to"] == "IDE-000001"
+                  and data["type"] == "expands")
+            error, text, data = await call("artifact_link", {
+                "project": "Lighthouse", "from": scene_alias, "type": "expands", "to": "IDE-000001"})
+            check("mcp artifact_link refuses the same link twice", error)
+            error, text, data = await call("artifact_link", {
+                "project": "Lighthouse", "from": "1", "type": "supports", "to": "1"})
+            check("mcp artifact_link refuses a link to itself", error)
+            error, text, data = await call("artifact_get_related", {"project": "Lighthouse", "reference": "1"})
+            check("mcp artifact_get_related", not error
+                  and [(l["direction"], l["type"], l["other"]) for l in data["links"]] == [("in", "expands", scene_alias)]
+                  and [(a["alias"], a["distance"]) for a in data["related"]] == [(scene_alias, 1)])
+
+            # Sources keep only what was given.
+            error, text, data = await call("source_create", {
+                "project": "Lighthouse", "title": "Notes on coastal weather", "type": "book", "date": "1998"})
+            check("mcp source_create", not error and data["alias"] == "SRC-000001" and data["author"] is None)
+            error, text, data = await call("source_get", {"project": "Lighthouse", "reference": "SRC-000001"})
+            check("mcp source_get", not error and data["title"] == "Notes on coastal weather")
+            error, text, data = await call("source_get", {"project": "Lighthouse", "reference": "SRC-000009"})
+            check("mcp source_get unknown source is a tool error", error)
+
             # A refusal is a tool result the model can read; bad arguments are a protocol error.
             error, text, data = await call("artifact_get", {"project": "Nowhere", "reference": "1"})
             check("mcp unknown project is a tool error", error)
@@ -86,6 +137,10 @@ async def main(program, db):
                 ("artifact_create", {"project": "Lighthouse", "kind": "idea"}, "title is required"),
                 ("artifact_create", dict(fragment, kind="poem"), "kind"),
                 ("artifact_create", dict(fragment, tags=["no-colon"]), "tag"),
+                ("artifact_update", {"project": "Lighthouse", "reference": "1"}, "nothing to change"),
+                ("artifact_get_related", {"project": "Lighthouse", "reference": "1", "depth": 9}, "depth"),
+                ("artifact_link", {"project": "Lighthouse", "from": "1", "type": "likes", "to": "2"}, "link type"),
+                ("source_create", {"project": "Lighthouse", "title": "X", "type": "poem"}, "source type"),
                 ("no_such_tool", {}, "Unknown tool"),
             ]:
                 try:

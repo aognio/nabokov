@@ -1,0 +1,3 @@
+ends out:b:n in:a:n
+pick xxy yxy
+map out:c:1,in:d:2

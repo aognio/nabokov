@@ -22,7 +22,6 @@ import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
-import nabokov_core/ids
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
@@ -488,37 +487,19 @@ fn link_artifacts(
     _, _, Error(f), _ -> Error(f)
     _, _, _, Error(f) -> Error(f)
     Ok(from), Ok(t), Ok(to), Ok(epistemic) ->
-      case store.links_of(db, from.id) {
-        Error(message) -> Error(Storage(message))
-        Ok(existing) ->
-          case
-            link.link(
-              context(a),
-              from,
-              t,
-              to,
-              args.flag_or(a, "note", ""),
-              option.unwrap(epistemic, kinds.Unverified),
-              existing,
-              glust_uuid.v7(),
-              glust_uuid.v7(),
-            )
-          {
-            Error(message) -> Error(Refused(message))
-            Ok(#(l, evt)) ->
-              case store.add_link(db, l, evt) {
-                Error(message) -> Error(Storage(message))
-                Ok(_) ->
-                  Ok(
-                    "linked "
-                    <> artifact.alias(from)
-                    <> " "
-                    <> type_code
-                    <> " "
-                    <> artifact.alias(to),
-                  )
-              }
-          }
+      case
+        service.link(
+          db,
+          from,
+          t,
+          to,
+          args.flag_or(a, "note", ""),
+          option.unwrap(epistemic, kinds.Unverified),
+          context(a),
+        )
+      {
+        Error(f) -> Error(f)
+        Ok(_) -> Ok("linked " <> artifact.alias(from) <> " " <> type_code <> " " <> artifact.alias(to))
       }
   }
 }
@@ -534,29 +515,20 @@ fn related(db: Connection, project: store.Project, reference: String, a: Args) -
     _, Error(f), _ -> Error(f)
     _, _, Error(f) -> Error(f)
     Ok(start), Ok(only), Ok(n) ->
-      case store.project_links(db, project.id) {
-        Error(message) -> Error(Storage(message))
-        Ok(links) -> {
-          let found = link.related(start.id, links, only, n)
-          case found {
-            [] -> Ok("nothing linked to " <> artifact.alias(start))
-            _ ->
-              Ok(string.join(
-                list.map(found, fn(pair) {
-                  let #(id, steps) = pair
-                  case store.get(db, project.id, ids.ByMachineId(id)) {
-                    Ok(other) ->
-                      artifact.alias(other) <> "  " <> other.title <> "  (" <> int.to_string(steps) <> case steps {
-                        1 -> " step)"
-                        _ -> " steps)"
-                      }
-                    Error(_) -> id
-                  }
-                }),
-                "\n",
-              ))
-          }
-        }
+      case service.related(db, project, start, only, n) {
+        Error(f) -> Error(f)
+        Ok([]) -> Ok("nothing linked to " <> artifact.alias(start))
+        Ok(found) ->
+          Ok(string.join(
+            list.map(found, fn(pair) {
+              let #(other, steps) = pair
+              artifact.alias(other) <> "  " <> other.title <> "  (" <> int.to_string(steps) <> case steps {
+                1 -> " step)"
+                _ -> " steps)"
+              }
+            }),
+            "\n",
+          ))
       }
   }
 }
@@ -672,8 +644,8 @@ fn history(db: Connection, project: store.Project, reference: String, a: Args) -
   case find(db, project, reference) {
     Error(f) -> Error(f)
     Ok(found) ->
-      case store.revisions(db, found.id) {
-        Error(message) -> Error(Storage(message))
+      case service.history(db, found) {
+        Error(f) -> Error(f)
         Ok(revisions) ->
           case args.has(a, "json") {
             True -> Ok(json.to_string(json.JArray(list.map(revisions, revision_json))))
@@ -975,13 +947,9 @@ fn save(
   outcome: Result(#(Artifact, event.DomainEvent), String),
   a: Args,
 ) -> Result(String, Failure) {
-  case outcome {
-    Error(message) -> Error(Refused(message))
-    Ok(#(changed, evt)) ->
-      case store.update(db, changed, evt) {
-        Ok(_) -> Ok(show(changed, a))
-        Error(message) -> Error(Storage(message))
-      }
+  case service.save(db, outcome) {
+    Ok(changed) -> Ok(show(changed, a))
+    Error(f) -> Error(f)
   }
 }
 
@@ -1074,30 +1042,18 @@ fn add_source(db: Connection, project: store.Project, a: Args) -> Result(String,
   }
   case draft {
     Error(failure) -> Error(failure)
-    Ok(d) -> {
-      let ctx = context(a)
-      let source_id = glust_uuid.v7()
-      let event_id = glust_uuid.v7()
-      case
-        store.register_source(db, project.id, fn(number) {
-          source.register(ctx, project.id, number, d, source_id, event_id)
-        })
-      {
-        Ok(#(s, _)) -> Ok(show_source(s, a))
-        Error(message) -> Error(Refused(message))
+    Ok(d) ->
+      case service.register_source(db, project, d, context(a)) {
+        Ok(s) -> Ok(show_source(s, a))
+        Error(f) -> Error(f)
       }
-    }
   }
 }
 
 fn get_source(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
-  case source.parse_reference(reference) {
-    Error(message) -> Error(Usage(message))
-    Ok(ref) ->
-      case store.get_source(db, project.id, ref) {
-        Ok(s) -> Ok(show_source(s, a))
-        Error(message) -> Error(Refused(message))
-      }
+  case service.find_source(db, project, reference) {
+    Ok(s) -> Ok(show_source(s, a))
+    Error(f) -> Error(f)
   }
 }
 

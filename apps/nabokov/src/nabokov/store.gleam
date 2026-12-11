@@ -203,38 +203,53 @@ pub fn capture(
 
 /// Store a changed artifact and its event, in one transaction.
 pub fn update(db: Connection, a: Artifact, evt: DomainEvent) -> Result(Nil, String) {
+  update_all(db, [#(a, evt)])
+}
+
+/// Save several changes to artifacts in one transaction: all of them or
+/// none. Each pair is the artifact after its change and the change's event,
+/// in order (FR-MCP-006: one tool call, one outcome).
+pub fn update_all(db: Connection, changes: List(#(Artifact, DomainEvent))) -> Result(Nil, String) {
   let result =
     glust_sqlite.transaction(db, fn(tx) {
-      case
-        glust_sqlite.execute(
-          tx,
-          "UPDATE artifacts SET kind = ?, title = ?, content = ?, epistemic = ?, canon = ?, revision = ?, content_hash = ?, tags = ?, dates = ?, updated_at = ?, subtype = ?, importance = ?, language = ?, editorial = ?, metadata = ? WHERE id = ?",
-          [
-            Text(kinds.kind_code(a.kind)),
-            Text(a.title),
-            Text(a.content),
-            Text(kinds.epistemic_code(a.epistemic)),
-            Text(kinds.canon_code(a.canon)),
-            Int(a.revision),
-            Text(a.content_hash),
-            Text(tags_text(a)),
-            Text(dates_text(a)),
-            Text(a.updated_at),
-            ..list.append(details_values(a.details), [Text(a.id)])
-          ],
-        )
-      {
-        Error(e) -> Error(e)
-        Ok(_) ->
-          case write_revision_and_search(tx, a, kinds.actor_code(evt.actor)) {
-            Error(e) -> Error(e)
-            Ok(_) -> append(tx, evt)
-          }
-      }
+      list.try_fold(changes, Nil, fn(_, change) { update_in(tx, change.0, change.1) })
     })
   case result {
     Ok(_) -> Ok(Nil)
     Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn update_in(tx: Connection, a: Artifact, evt: DomainEvent) -> Result(Nil, glust_sqlite.SqlError) {
+  case
+    glust_sqlite.execute(
+      tx,
+      "UPDATE artifacts SET kind = ?, title = ?, content = ?, epistemic = ?, canon = ?, revision = ?, content_hash = ?, tags = ?, dates = ?, updated_at = ?, subtype = ?, importance = ?, language = ?, editorial = ?, metadata = ? WHERE id = ?",
+      [
+        Text(kinds.kind_code(a.kind)),
+        Text(a.title),
+        Text(a.content),
+        Text(kinds.epistemic_code(a.epistemic)),
+        Text(kinds.canon_code(a.canon)),
+        Int(a.revision),
+        Text(a.content_hash),
+        Text(tags_text(a)),
+        Text(dates_text(a)),
+        Text(a.updated_at),
+        ..list.append(details_values(a.details), [Text(a.id)])
+      ],
+    )
+  {
+    Error(e) -> Error(e)
+    Ok(_) ->
+      case write_revision_and_search(tx, a, kinds.actor_code(evt.actor)) {
+        Error(e) -> Error(e)
+        Ok(_) ->
+          case append(tx, evt) {
+            Error(e) -> Error(e)
+            Ok(_) -> Ok(Nil)
+          }
+      }
   }
 }
 

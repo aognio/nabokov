@@ -19,11 +19,12 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0040: **34 of 34 pass**.
+Result on 2026-12-11, with patches 0001 to 0041: **35 of 35 pass**.
 
 | Case | Covers |
 |---|---|
 | `arithmetic` | Guards with arithmetic, field and tuple access and `<>`; `x / 0`, `x % 0` and `x /. 0.0` are zero, as in Gleam; constants built with `<>` (patch 0037) |
+| `field_in_branches` | A record field read as the value of a case branch, with the record read again after the case (patch 0041) |
 | `constructor_values` | Constructors passed to functions as values: imported and local, with and without labels, kept in a variable; a module named `box`, a Rust keyword (patch 0040) |
 | `as_patterns` | `as` patterns over records and string literals, record patterns mixing positional and labelled arguments, guards, the same names inside and outside lists (patch 0036) |
 | `alternatives` | Alternative patterns (`4 \| 6 \| 9 \| 11 -> 30`), with lists and with two subjects (patch 0025) |
@@ -61,7 +62,7 @@ Result on 2026-12-11, with patches 0001 to 0040: **34 of 34 pass**.
 ## Known gaps
 
 These are refused with a clear error, or differ from Gleam, as of patch
-0040. Nabokov uses none of them.
+0041. Nabokov uses none of them.
 
 | Gap | What happens |
 |---|---|

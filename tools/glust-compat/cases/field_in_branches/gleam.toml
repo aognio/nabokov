@@ -1,0 +1,3 @@
+name = "field_in_branches"
+version = "0.1.0"
+target = "erlang"
