@@ -17,3 +17,7 @@
 
 - [Compatibility suite](glust/compatibility.md)
 - [Local Glust patches](glust/patches.md)
+
+# Validation
+
+- [M1 release check](validation/m1.md)

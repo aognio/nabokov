@@ -5,6 +5,7 @@
 # Needs `glust` and `cargo` on PATH. Usage: bash tools/test.sh
 set -u
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tools/toolchain.sh"
 compat_log="$(mktemp)"; packages_log="$(mktemp)"
 trap 'rm -f "$compat_log" "$packages_log"' EXIT
 bash "$here/tools/glust-compat/run.sh" >"$compat_log" 2>&1; compat=$?

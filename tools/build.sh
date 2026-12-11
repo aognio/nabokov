@@ -5,6 +5,7 @@
 # Needs `glust` and `cargo` on PATH. Usage: bash tools/build.sh
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/tools/toolchain.sh"
 export CARGO_TARGET_DIR="${NABOKOV_TARGET:-${TMPDIR:-/tmp}/nabokov-target}"
 app="$here/apps/nabokov"
 build="${TMPDIR:-/tmp}/glust-build/apps_nabokov_release"
