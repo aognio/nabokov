@@ -108,3 +108,26 @@ pub fn parse_tag_test() {
   let assert Ok(Tag("theme", "loss")) = artifact.parse_tag("theme:loss")
   let assert Error(_) = artifact.parse_tag("loss")
 }
+
+pub fn remove_tags_test() {
+  let a = captured()
+  let assert Ok(#(b, evt)) =
+    artifact.remove_tags(author(), a, [Tag("theme", "loss"), Tag("mood", "none")], "e3")
+  let assert [Tag("place", "coast")] = b.tags
+  let assert "ArtifactUntagged" = evt.event_type
+  let assert Error("no change: the artifact has none of those tags") =
+    artifact.remove_tags(author(), b, [Tag("theme", "loss")], "e4")
+}
+
+pub fn tag_counts_test() {
+  let a = captured()
+  let assert Ok(#(b, _)) = artifact.add_tags(author(), a, [Tag("character", "Vera")], "e2")
+  let counts = artifact.tag_counts([a, b, b], "")
+  let assert [
+    #(Tag("character", "Vera"), 2),
+    #(Tag("place", "coast"), 3),
+    #(Tag("theme", "loss"), 3),
+  ] = counts
+  let assert [#(Tag("place", "coast"), 3)] = artifact.tag_counts([a, b, b], "place")
+  let assert [] = artifact.tag_counts([], "")
+}

@@ -7,6 +7,7 @@
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/order
 import gleam/string
 import nabokov_core/dates.{type FuzzyDate}
 import nabokov_core/event.{type Context, type DomainEvent}
@@ -299,13 +300,61 @@ pub fn add_tags(
 ) -> Result(#(Artifact, DomainEvent), String) {
   let new_tags = list.filter(dedupe_tags(tags), fn(t) { !list.contains(artifact.tags, t) })
   case new_tags {
-    [] -> Error("the artifact already has those tags")
+    [] -> Error("no change: the artifact already has those tags")
     _ -> {
       let updated =
         Artifact(..artifact, tags: list.append(artifact.tags, new_tags), updated_at: ctx.now)
       let payload = JObject([#("added", json.string_list(list.map(new_tags, tag_code)))])
       Ok(#(updated, event.new(ctx, event_id, "ArtifactTagged", artifact.project_id, artifact.id, payload)))
     }
+  }
+}
+
+/// FR-MET-003: removing tags is an event, not a silent delete. Tags the
+/// artifact does not have are ignored; if it has none of them, nothing
+/// changes.
+pub fn remove_tags(
+  ctx: Context,
+  artifact: Artifact,
+  tags: List(Tag),
+  event_id: String,
+) -> Result(#(Artifact, DomainEvent), String) {
+  let gone = list.filter(dedupe_tags(tags), fn(t) { list.contains(artifact.tags, t) })
+  case gone {
+    [] -> Error("no change: the artifact has none of those tags")
+    _ -> {
+      let updated =
+        Artifact(
+          ..artifact,
+          tags: list.filter(artifact.tags, fn(t) { !list.contains(gone, t) }),
+          updated_at: ctx.now,
+        )
+      let payload = JObject([#("removed", json.string_list(list.map(gone, tag_code)))])
+      Ok(#(updated, event.new(ctx, event_id, "ArtifactUntagged", artifact.project_id, artifact.id, payload)))
+    }
+  }
+}
+
+/// FR-MET-004: every tag used in these artifacts with how many artifacts
+/// carry it, by facet then value. `facet` keeps one facet ("" for all).
+pub fn tag_counts(artifacts: List(Artifact), facet: String) -> List(#(Tag, Int)) {
+  let counted =
+    list.fold(list.flat_map(artifacts, fn(a) { a.tags }), [], fn(acc, t) { bump(acc, t, []) })
+  counted
+  |> list.filter(fn(pair) { facet == "" || { pair.0 }.facet == facet })
+  |> list.sort(fn(x, y) {
+    case string.compare({ x.0 }.facet, { y.0 }.facet) {
+      order.Eq -> string.compare({ x.0 }.value, { y.0 }.value)
+      other -> other
+    }
+  })
+}
+
+fn bump(counts: List(#(Tag, Int)), t: Tag, done: List(#(Tag, Int))) -> List(#(Tag, Int)) {
+  case counts {
+    [] -> list.reverse([#(t, 1), ..done])
+    [#(seen, n), ..rest] if seen == t -> list.append(list.reverse(done), [#(seen, n + 1), ..rest])
+    [first, ..rest] -> bump(rest, t, [first, ..done])
   }
 }
 

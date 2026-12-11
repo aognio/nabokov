@@ -132,6 +132,18 @@ check "refused source uses no number" "$("$n" source add --type video --title Cl
 check "unknown source refused" "$(code "$n" source get SRC-000099)" 1
 check "source event in the log" "$("$n" events | grep SourceRegistered | head -1 | awk '{print $4, $5}')" "SourceRegistered SRC-000001"
 
+# Tags (N2.1): remove, and counts per facet and value.
+"$n" tag 1 character:Vera >/dev/null
+check "tags with counts" "$("$n" tags | grep '^character:Vera')" "character:Vera (2)"
+check "tags for one facet" "$("$n" tags --facet character)" "character:Vera (2)"
+check "untag" "$("$n" untag 1 character:Vera | grep -c 'character:Vera')" "0"
+check "untag is an event" "$("$n" events --artifact 1 | tail -1 | awk '{print $4}')" "ArtifactUntagged"
+check "counts follow removal" "$("$n" tags --facet character)" "character:Vera (1)"
+check "untag a missing tag is no change" "$("$n" untag 1 character:Vera 2>&1 >/dev/null)" "nabokov: no change: the artifact has none of those tags"
+check "tag twice is no change" "$("$n" tag 2 character:Vera 2>&1 >/dev/null)" "nabokov: no change: the artifact already has those tags"
+check "bad tag refused" "$(code "$n" untag 1 nofacet)" 2
+check "tags as JSON" "$("$n" tags --facet character --json)" '[{"facet":"character","value":"Vera","count":1}]'
+
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
 check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "10"

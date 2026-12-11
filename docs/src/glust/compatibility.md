@@ -19,11 +19,11 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0020: **20 of 20 pass**.
+Result on 2026-12-11, with patches 0001 to 0021: **20 of 20 pass**.
 
 | Case | Covers |
 |---|---|
-| `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019) |
+| `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019); the same for the last expression of a nested block (patch 0021) |
 | `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
 | `core_shapes` | Shapes that ordinary domain code mixes: string prefix patterns, a field read then the record, case subjects reused in arms, block operands, typed constants, empty lists |
 | `custom_types` | Custom types, labelled and unlabelled fields |

@@ -3,3 +3,5 @@ long/long
 plain|plain
 none or none
 a or none
+vera:vera
+same+same

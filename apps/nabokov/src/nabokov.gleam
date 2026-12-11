@@ -105,6 +105,9 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { show_revision(db, project, reference, revision, a) })
     ["tag", reference, ..tags] ->
       with_project(a, fn(db, project) { tag(db, project, reference, tags, a) })
+    ["untag", reference, ..tags] ->
+      with_project(a, fn(db, project) { untag(db, project, reference, tags, a) })
+    ["tags"] -> with_project(a, fn(db, project) { tag_counts(db, project, a) })
     ["doctor"] -> with_db(a, fn(db) { doctor(db) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
@@ -136,7 +139,8 @@ Commands:
   related REF [--type TYPE] [--depth N]   (both directions; depth 1 to 5)
       TYPE: derived_from inspired_by expands condenses contradicts supports
             revises supersedes combines splits references foreshadows explains
-  classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
+  classify REF KIND    canon REF STATUS --reason TEXT
+  tag REF facet:value...    untag REF facet:value...    tags [--facet FACET]
   source add --type TYPE --title TITLE [--author NAME] [--date DATE]
       [--url URL] [--notes TEXT]          source get SRC-000001    source list
       TYPE: book article interview video document personal_note
@@ -861,6 +865,50 @@ fn tag(
     _, Error(f) -> Error(f)
     _, Ok([]) -> Error(Usage("give at least one tag, e.g. character:Vera"))
     Ok(current), Ok(tags) -> save(db, artifact.add_tags(context(a), current, tags, glust_uuid.v7()), a)
+  }
+}
+
+fn untag(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  codes: List(String),
+  a: Args,
+) -> Result(String, Failure) {
+  case find(db, project, reference), parse_tags(codes) {
+    Error(f), _ -> Error(f)
+    _, Error(f) -> Error(f)
+    _, Ok([]) -> Error(Usage("give at least one tag, e.g. character:Vera"))
+    Ok(current), Ok(tags) ->
+      save(db, artifact.remove_tags(context(a), current, tags, glust_uuid.v7()), a)
+  }
+}
+
+/// FR-MET-004: every tag in the project with how many artifacts carry it.
+fn tag_counts(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case store.list_artifacts(db, project.id, "") {
+    Error(message) -> Error(Storage(message))
+    Ok(found) -> {
+      let counts = artifact.tag_counts(found, args.flag_or(a, "facet", ""))
+      case args.has(a, "json"), counts {
+        True, _ ->
+          Ok(json.to_string(json.JArray(list.map(counts, fn(pair) {
+            json.JObject([
+              #("facet", json.JString({ pair.0 }.facet)),
+              #("value", json.JString({ pair.0 }.value)),
+              #("count", json.JInt(pair.1)),
+            ])
+          }))))
+        False, [] -> Ok("no tags")
+        False, _ ->
+          Ok(string.join(
+            list.map(counts, fn(pair) {
+              artifact.tag_code(pair.0) <> " (" <> int.to_string(pair.1) <> ")"
+            }),
+            "\n",
+          ))
+      }
+    }
   }
 }
 

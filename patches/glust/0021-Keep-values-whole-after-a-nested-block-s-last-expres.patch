@@ -1,0 +1,157 @@
+From b41e634daba90c4eef13b04d8d6eb5be9908bb3a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 01:04:43 +0000
+Subject: [PATCH] Keep values whole after a nested block's last expression
+
+The last expression of a nested block is the block's value. A field read
+there (`{ pair.0 }.name`) moved the field out of the tuple, and a
+variable from before the block was moved, so a later use did not compile
+(rustc E0382). Both are now cloned. Function and closure bodies, whose
+last expression is returned, are unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs   |  9 ++++++
+ crates/glust-codegen/src/typed.rs | 50 +++++++++++++++++++++++++++----
+ 2 files changed, 54 insertions(+), 5 deletions(-)
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index 5616e05..c93f140 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -40,6 +40,13 @@ pub(crate) struct Context {
+     /// owns them and may run many times (`Fn`), so a use that would move one
+     /// out (`fn(_) { fixed }`) clones it instead.
+     pub(crate) captured_bindings: std::cell::RefCell<HashSet<String>>,
++    /// While the statements of a nested block (`{ ... }` inside an
++    /// expression) are rendered: where the block starts. Its last expression
++    /// is the block's value, and code after the block may still use what that
++    /// expression reads, so a field read or a variable from before the block
++    /// is cloned there. `None` in function and closure bodies, whose last
++    /// expression is returned.
++    pub(crate) block_start: std::cell::Cell<Option<u32>>,
+     /// Routing for `@external(erlang, MODULE, FN)` bindings whose `MODULE`
+     /// names neither `std` nor a `ports_*` port. Maps the Gleam-side module
+     /// string to the crate-local port module that implements it
+@@ -73,6 +80,7 @@ impl Context {
+             interfaces: HashMap::new(),
+             borrowed_bindings: std::cell::RefCell::new(HashSet::new()),
+             captured_bindings: std::cell::RefCell::new(HashSet::new()),
++            block_start: std::cell::Cell::new(None),
+             external_routing: HashMap::new(),
+         };
+ 
+@@ -109,6 +117,7 @@ impl Context {
+             interfaces: interfaces.clone(),
+             borrowed_bindings: std::cell::RefCell::new(HashSet::new()),
+             captured_bindings: std::cell::RefCell::new(HashSet::new()),
++            block_start: std::cell::Cell::new(None),
+             external_routing: HashMap::new(),
+         };
+ 
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index b97b8fa..44652de 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -401,6 +401,7 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     ));
+     {
+         let _indent = out.indent();
++        ctx.block_start.set(None);
+         emit_statements(out, &function.body, &mut generics, ctx)?;
+     }
+     out.push_line("}");
+@@ -460,7 +461,10 @@ fn emit_statements(
+     for (i, statement) in statements.iter().enumerate() {
+         match statement {
+             Statement::Expression(expr) => {
+-                let code = expr_to_rust(expr, generics, ctx)?;
++                let code = match ctx.block_start.get() {
++                    Some(start) if i == last => block_result(expr, start, generics, ctx)?,
++                    _ => expr_to_rust(expr, generics, ctx)?,
++                };
+                 let sep = if i == last { "" } else { ";" };
+                 out.push_line(format!("{code}{sep}"));
+             }
+@@ -674,13 +678,20 @@ fn expr_to_rust(
+                 Ok(var_to_rust(name, ctx))
+             }
+         }
+-        TypedExpr::Block { statements, .. } => {
++        TypedExpr::Block {
++            statements,
++            location,
++            ..
++        } => {
+             let mut out = Emitter::new();
+             out.push_line("{");
+-            {
++            let outer = ctx.block_start.replace(Some(location.start));
++            let result = {
+                 let _indent = out.indent();
+-                emit_statements(&mut out, statements, generics, ctx)?;
+-            }
++                emit_statements(&mut out, statements, generics, ctx)
++            };
++            ctx.block_start.set(outer);
++            result?;
+             out.push_line("}");
+             Ok(out.finish_inline())
+         }
+@@ -769,10 +780,13 @@ fn expr_to_rust(
+                 .filter(|(name, _)| ctx.captured_bindings.borrow_mut().insert(name.to_string()))
+                 .map(|(name, _)| name.to_string())
+                 .collect();
++            // A closure returns its last expression, like a function.
++            let outer = ctx.block_start.replace(None);
+             let result = {
+                 let _indent = out.indent();
+                 emit_statements(&mut out, body, generics, ctx)
+             };
++            ctx.block_start.set(outer);
+             for name in &newly_captured {
+                 ctx.captured_bindings.borrow_mut().remove(name.as_str());
+             }
+@@ -1405,6 +1419,23 @@ fn branch_result(
+     expr_to_rust(then, generics, ctx)
+ }
+ 
++/// The last expression of a nested block, which is the block's value. A
++/// field read (`{ x.0 }.facet`) is cloned so the record stays whole, and a
++/// variable from before the block is cloned as in `branch_result`.
++fn block_result(
++    expr: &TypedExpr,
++    block_start: u32,
++    generics: &mut HashMap<u64, String>,
++    ctx: &Context,
++) -> Result<String> {
++    match expr {
++        TypedExpr::RecordAccess { .. }
++        | TypedExpr::PositionalAccess { .. }
++        | TypedExpr::TupleIndex { .. } => owned_expr(expr, generics, ctx),
++        _ => branch_result(expr, block_start, generics, ctx),
++    }
++}
++
+ /// A clause's `if` guard joined with the checks its pattern needs (string
+ /// literals, lifted lists), or an empty string when there are none.
+ fn case_guard(
+@@ -2749,6 +2780,15 @@ mod tests {
+         assert!(code.contains("Ok(v) => v,"), "{code}");
+     }
+ 
++    #[test]
++    fn nested_block_results_leave_their_sources_whole() {
++        let code = compile(
++            "pub fn f(x: #(String, Int)) -> String {\n  let a = { x.0 }\n  a <> x.0\n}\n\npub fn g(s: String) -> String {\n  let t = {\n    let n = 1\n    s\n  }\n  t <> s\n}\n",
++        );
++        assert!(code.contains("x.0.clone()\n    };"), "{code}");
++        assert!(code.contains("s.clone()\n    };"), "{code}");
++    }
++
+     #[test]
+     fn type_parameters_can_be_compared() {
+         let code = compile("pub fn same(a, b) -> Bool {\n  a == b\n}\n");
+-- 
+2.43.0
+
