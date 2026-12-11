@@ -1,0 +1,524 @@
+From 8c26a3f6f39f0cbf0fd313804f0ace27934e31b3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:44:14 +0000
+Subject: [PATCH] stdlib: match Gleam for string labels, codepoints,
+ string_tree and bit_array
+
+- string.replace(in:, each:, with:), contains(does:, contain:) and
+  split(on:) take Gleam's labels.
+- New string.to_utf_codepoints, from_utf_codepoints, utf_codepoint,
+  utf_codepoint_to_int and to_option. UtfCodepoint maps to u32 and
+  inspects as an integer, as on Erlang.
+- New string_tree.lowercase, uppercase, reverse, split, replace and
+  is_equal.
+- bit_array.slice, to_string, base64_decode, base64_url_decode and
+  base16_decode return Result(_, Nil), not Option; compare returns
+  Order, not Int. slice takes a negative length as Erlang's binary:part
+  does. base64_encode honours padding: False; base64_decode accepts
+  unpadded text; base16_encode is upper-case, as binary:encode_hex.
+
+Signatures and behaviour are from memory of gleam_stdlib (hex.pm is
+blocked here).
+
+Regression: fixtures_stdlib/src/text_and_bytes.gleam failed type
+analysis with 12 unknown values, 3 unexpected labels and 7 type
+mismatches before; Rust unit tests cover the new behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs             |  5 ++
+ .../fixtures_stdlib/src/text_and_bytes.gleam  | 60 ++++++++++++++
+ crates/glust-stdlib/src/gleam/bit_array.gleam | 13 +--
+ crates/glust-stdlib/src/gleam/string.gleam    | 26 +++++-
+ .../glust-stdlib/src/gleam/string_tree.gleam  | 24 ++++++
+ crates/glust-stdlib/src/gleam_bit_array.rs    | 79 +++++++++++++------
+ crates/glust-stdlib/src/gleam_string.rs       | 44 +++++++++++
+ crates/glust-stdlib/src/gleam_string_tree.rs  | 45 +++++++++++
+ 8 files changed, 263 insertions(+), 33 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/text_and_bytes.gleam
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index dc7c52f..e6ccb77 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -1873,6 +1873,7 @@ fn inspect_code(
+                 ("gleam", "Bool") => Ok(format!("{RT}::bool(*({value}))")),
+                 ("gleam", "Nil") => Ok("\"Nil\".to_string()".to_string()),
+                 ("gleam", "BitArray") => Ok(format!("{RT}::bit_array({value})")),
++                ("gleam", "UtfCodepoint") => Ok(format!("({value}).to_string()")),
+                 ("gleam", "List") => {
+                     let item = argument(0)?;
+                     if is_named(&item, "gleam", "Int") {
+@@ -4014,6 +4015,8 @@ fn rust_type(
+                 ("Result", "gleam") => "Result",
+                 ("Option", "gleam") | ("Option", "gleam/option") => "Option",
+                 ("BitArray", "gleam") => "Vec<u8>",
++                // On Erlang a codepoint is a plain integer.
++                ("UtfCodepoint", "gleam") => "u32",
+                 (other, _) if module.as_str() == current_module => other,
+                 // Types from other modules are referenced by their original
+                 // module path (`my/mod` → `crate::my_mod`), which is how the
+@@ -4151,6 +4154,8 @@ fn rust_type_params(
+                 ("Result", "gleam") => "Result",
+                 ("Option", "gleam") | ("Option", "gleam/option") => "Option",
+                 ("BitArray", "gleam") => "Vec<u8>",
++                // On Erlang a codepoint is a plain integer.
++                ("UtfCodepoint", "gleam") => "u32",
+                 (other, _) if module.as_str() == current_module => other,
+                 (other, _) => {
+                     let rust_module = rust_module_name(module);
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/text_and_bytes.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/text_and_bytes.gleam
+new file mode 100644
+index 0000000..a91adb9
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/text_and_bytes.gleam
+@@ -0,0 +1,60 @@
++import gleam/bit_array
++import gleam/list
++import gleam/option
++import gleam/order
++import gleam/string
++import gleam/string_tree
++
++pub fn labelled(line: String) -> List(String) {
++  let cleaned = string.replace(in: line, each: "-", with: " ")
++  case string.contains(does: cleaned, contain: " ") {
++    True -> string.split(cleaned, on: " ")
++    False -> [cleaned]
++  }
++}
++
++pub fn codepoints(text: String) -> Int {
++  let points = string.to_utf_codepoints(text)
++  let total = list.fold(points, 0, fn(acc, cp) { acc + string.utf_codepoint_to_int(cp) })
++  case string.utf_codepoint(total) {
++    Ok(cp) -> string.utf_codepoint_to_int(cp) + string.length(string.from_utf_codepoints(points))
++    Error(Nil) -> 0
++  }
++}
++
++pub fn optional(text: String) -> Bool {
++  case string.to_option(text) {
++    option.Some(_) -> True
++    option.None -> False
++  }
++}
++
++pub fn shout(tree: string_tree.StringTree) -> List(string_tree.StringTree) {
++  string_tree.uppercase(tree)
++  |> string_tree.replace(each: "A", with: "4")
++  |> string_tree.reverse
++  |> string_tree.lowercase
++  |> string_tree.split(on: ",")
++}
++
++pub fn same(a: string_tree.StringTree, b: string_tree.StringTree) -> Bool {
++  string_tree.is_equal(a, b)
++}
++
++pub fn decoded(bits: BitArray) -> Result(String, Nil) {
++  case bit_array.slice(from: bits, at: 0, take: 2) {
++    Ok(head) -> bit_array.to_string(head)
++    Error(Nil) -> bit_array.base64_decode("aGk") |> result_to_text
++  }
++}
++
++fn result_to_text(bits: Result(BitArray, Nil)) -> Result(String, Nil) {
++  case bits {
++    Ok(b) -> bit_array.to_string(b)
++    Error(Nil) -> bit_array.base16_decode("41") |> result_to_text
++  }
++}
++
++pub fn ordered(a: BitArray, b: BitArray) -> Bool {
++  bit_array.compare(a, with: b) == order.Lt
++}
+diff --git a/crates/glust-stdlib/src/gleam/bit_array.gleam b/crates/glust-stdlib/src/gleam/bit_array.gleam
+index 7a0d203..cddb673 100644
+--- a/crates/glust-stdlib/src/gleam/bit_array.gleam
++++ b/crates/glust-stdlib/src/gleam/bit_array.gleam
+@@ -2,6 +2,7 @@ import gleam/list
+ import gleam/option.{type Option, Some, None}
+ import gleam/string
+ import gleam/int
++import gleam/order.{type Order}
+ 
+ /// BitArrays are a sequence of binary data of any length.
+ /// The `BitArray` type itself lives in the prelude, as in the standard library.
+@@ -36,7 +37,7 @@ pub fn slice(
+   from string: BitArray,
+   at position: Int,
+   take length: Int,
+-) -> Option(BitArray) {
++) -> Result(BitArray, Nil) {
+   todo
+ }
+ 
+@@ -47,7 +48,7 @@ pub fn is_utf8(bits: BitArray) -> Bool {
+ 
+ /// Converts a bit array to a string.
+ /// Returns an error if the bit array is invalid UTF-8 data.
+-pub fn to_string(bits: BitArray) -> Option(String) {
++pub fn to_string(bits: BitArray) -> Result(String, Nil) {
+   todo
+ }
+ 
+@@ -62,7 +63,7 @@ pub fn base64_encode(input: BitArray, padding: Bool) -> String {
+ }
+ 
+ /// Decodes a base 64 encoded string into a `BitArray`.
+-pub fn base64_decode(encoded: String) -> Option(BitArray) {
++pub fn base64_decode(encoded: String) -> Result(BitArray, Nil) {
+   todo
+ }
+ 
+@@ -72,7 +73,7 @@ pub fn base64_url_encode(input: BitArray, padding: Bool) -> String {
+ }
+ 
+ /// Decodes a base 64 encoded string with URL and filename safe alphabet into a `BitArray`.
+-pub fn base64_url_decode(encoded: String) -> Option(BitArray) {
++pub fn base64_url_decode(encoded: String) -> Result(BitArray, Nil) {
+   todo
+ }
+ 
+@@ -82,7 +83,7 @@ pub fn base16_encode(input: BitArray) -> String {
+ }
+ 
+ /// Decodes a base 16 encoded string into a `BitArray`.
+-pub fn base16_decode(input: String) -> Option(BitArray) {
++pub fn base16_decode(input: String) -> Result(BitArray, Nil) {
+   todo
+ }
+ 
+@@ -92,7 +93,7 @@ pub fn inspect(input: BitArray) -> String {
+ }
+ 
+ /// Compare two bit arrays as sequences of bytes.
+-pub fn compare(a: BitArray, with b: BitArray) -> Int {
++pub fn compare(a: BitArray, with b: BitArray) -> Order {
+   todo
+ }
+ 
+diff --git a/crates/glust-stdlib/src/gleam/string.gleam b/crates/glust-stdlib/src/gleam/string.gleam
+index ef0cc25..a005a0f 100644
+--- a/crates/glust-stdlib/src/gleam/string.gleam
++++ b/crates/glust-stdlib/src/gleam/string.gleam
+@@ -26,7 +26,7 @@ pub fn ends_with(string: String, suffix: String) -> Bool {
+   todo
+ }
+ 
+-pub fn contains(string: String, substring: String) -> Bool {
++pub fn contains(does string: String, contain substring: String) -> Bool {
+   todo
+ }
+ 
+@@ -42,11 +42,11 @@ pub fn trim_end(string: String) -> String {
+   todo
+ }
+ 
+-pub fn replace(string: String, pattern: String, replacement: String) -> String {
++pub fn replace(in string: String, each pattern: String, with replacement: String) -> String {
+   todo
+ }
+ 
+-pub fn split(string: String, separator: String) -> List(String) {
++pub fn split(string: String, on separator: String) -> List(String) {
+   todo
+ }
+ 
+@@ -136,3 +136,23 @@ pub fn inspect(term: anything) -> String {
+ pub fn pop_grapheme(string: String) -> Result(#(String, String), Nil) {
+   todo
+ }
++
++pub fn to_utf_codepoints(string: String) -> List(UtfCodepoint) {
++  todo
++}
++
++pub fn from_utf_codepoints(utf_codepoints: List(UtfCodepoint)) -> String {
++  todo
++}
++
++pub fn utf_codepoint(value: Int) -> Result(UtfCodepoint, Nil) {
++  todo
++}
++
++pub fn utf_codepoint_to_int(cp: UtfCodepoint) -> Int {
++  todo
++}
++
++pub fn to_option(string: String) -> Option(String) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/string_tree.gleam b/crates/glust-stdlib/src/gleam/string_tree.gleam
+index a82fd40..cbfee45 100644
+--- a/crates/glust-stdlib/src/gleam/string_tree.gleam
++++ b/crates/glust-stdlib/src/gleam/string_tree.gleam
+@@ -47,3 +47,27 @@ pub fn join(trees: List(StringTree), with sep: String) -> StringTree {
+ pub fn is_empty(tree: StringTree) -> Bool {
+   todo
+ }
++
++pub fn lowercase(tree: StringTree) -> StringTree {
++  todo
++}
++
++pub fn uppercase(tree: StringTree) -> StringTree {
++  todo
++}
++
++pub fn reverse(tree: StringTree) -> StringTree {
++  todo
++}
++
++pub fn split(tree: StringTree, on pattern: String) -> List(StringTree) {
++  todo
++}
++
++pub fn replace(in tree: StringTree, each pattern: String, with substitute: String) -> StringTree {
++  todo
++}
++
++pub fn is_equal(a: StringTree, b: StringTree) -> Bool {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_bit_array.rs b/crates/glust-stdlib/src/gleam_bit_array.rs
+index f1b7fa2..74c1f0b 100644
+--- a/crates/glust-stdlib/src/gleam_bit_array.rs
++++ b/crates/glust-stdlib/src/gleam_bit_array.rs
+@@ -27,36 +27,47 @@ pub fn append(first: Vec<u8>, second: Vec<u8>) -> Vec<u8> {
+     concat(vec![first, second])
+ }
+ 
+-pub fn slice(string: Vec<u8>, position: i64, length: i64) -> Option<Vec<u8>> {
+-    if position < 0 || length < 0 {
+-        return None;
++/// Gleam's `bit_array.slice`: a negative `length` takes bytes before
++/// `position`, as Erlang's `binary:part` does.
++pub fn slice(string: Vec<u8>, position: i64, length: i64) -> Result<Vec<u8>, ()> {
++    let (start, end) = if length < 0 {
++        (position + length, position)
++    } else {
++        (position, position + length)
++    };
++    if start < 0 || end > string.len() as i64 {
++        return Err(());
+     }
+-    let pos = position as usize;
+-    let len = length as usize;
+-    if pos + len > string.len() {
+-        return None;
+-    }
+-    Some(string[pos..pos + len].to_vec())
++    Ok(string[start as usize..end as usize].to_vec())
+ }
+ 
+ pub fn is_utf8(bits: Vec<u8>) -> bool {
+     std::str::from_utf8(&bits).is_ok()
+ }
+ 
+-pub fn to_string(bits: Vec<u8>) -> Option<String> {
+-    String::from_utf8(bits).ok()
++pub fn to_string(bits: Vec<u8>) -> Result<String, ()> {
++    String::from_utf8(bits).map_err(|_| ())
+ }
+ 
+ pub fn concat(bit_arrays: Vec<Vec<u8>>) -> Vec<u8> {
+     bit_arrays.into_iter().flatten().collect()
+ }
+ 
+-pub fn base64_encode(input: Vec<u8>, _padding: bool) -> String {
+-    general_purpose::STANDARD.encode(&input)
++pub fn base64_encode(input: Vec<u8>, padding: bool) -> String {
++    if padding {
++        general_purpose::STANDARD.encode(&input)
++    } else {
++        general_purpose::STANDARD_NO_PAD.encode(&input)
++    }
+ }
+ 
+-pub fn base64_decode(encoded: String) -> Option<Vec<u8>> {
+-    general_purpose::STANDARD.decode(&encoded).ok()
++/// Accepts the text with or without `=` padding.
++pub fn base64_decode(encoded: String) -> Result<Vec<u8>, ()> {
++    let mut s = encoded;
++    while !s.len().is_multiple_of(4) {
++        s.push('=');
++    }
++    general_purpose::STANDARD.decode(&s).map_err(|_| ())
+ }
+ 
+ pub fn base64_url_encode(input: Vec<u8>, padding: bool) -> String {
+@@ -69,20 +80,21 @@ pub fn base64_url_encode(input: Vec<u8>, padding: bool) -> String {
+     s
+ }
+ 
+-pub fn base64_url_decode(encoded: String) -> Option<Vec<u8>> {
++pub fn base64_url_decode(encoded: String) -> Result<Vec<u8>, ()> {
+     let mut s = encoded.replace('-', "+").replace('_', "/");
+     while !s.len().is_multiple_of(4) {
+         s.push('=');
+     }
+-    general_purpose::STANDARD.decode(&s).ok()
++    general_purpose::STANDARD.decode(&s).map_err(|_| ())
+ }
+ 
++/// Upper-case, as Erlang's `binary:encode_hex`.
+ pub fn base16_encode(input: Vec<u8>) -> String {
+-    hex::encode(&input)
++    hex::encode_upper(&input)
+ }
+ 
+-pub fn base16_decode(input: String) -> Option<Vec<u8>> {
+-    hex::decode(&input).ok()
++pub fn base16_decode(input: String) -> Result<Vec<u8>, ()> {
++    hex::decode(&input).map_err(|_| ())
+ }
+ 
+ pub fn inspect(input: Vec<u8>) -> String {
+@@ -100,14 +112,33 @@ pub fn inspect(input: Vec<u8>) -> String {
+     out
+ }
+ 
+-pub fn compare(a: Vec<u8>, b: Vec<u8>) -> i64 {
++pub fn compare(a: Vec<u8>, b: Vec<u8>) -> crate::gleam_order::Order {
+     match a.cmp(&b) {
+-        std::cmp::Ordering::Less => -1,
+-        std::cmp::Ordering::Equal => 0,
+-        std::cmp::Ordering::Greater => 1,
++        std::cmp::Ordering::Less => crate::gleam_order::Order::Lt,
++        std::cmp::Ordering::Equal => crate::gleam_order::Order::Eq,
++        std::cmp::Ordering::Greater => crate::gleam_order::Order::Gt,
+     }
+ }
+ 
+ pub fn starts_with(bits: Vec<u8>, prefix: Vec<u8>) -> bool {
+     bits.starts_with(&prefix)
+ }
++
++#[cfg(test)]
++mod gleam_shape_tests {
++    use super::*;
++
++    #[test]
++    fn results_padding_and_case_match_gleam() {
++        assert_eq!(slice(b"hello".to_vec(), 1, 2), Ok(b"el".to_vec()));
++        assert_eq!(slice(b"hello".to_vec(), 3, -2), Ok(b"el".to_vec()));
++        assert_eq!(slice(b"hello".to_vec(), 4, 3), Err(()));
++        assert_eq!(to_string(vec![255]), Err(()));
++        assert_eq!(base64_encode(b"hi".to_vec(), false), "aGk");
++        assert_eq!(base64_encode(b"hi".to_vec(), true), "aGk=");
++        assert_eq!(base64_decode("aGk".to_string()), Ok(b"hi".to_vec()));
++        assert_eq!(base16_encode(vec![1, 171]), "01AB");
++        assert_eq!(base16_decode("01ab".to_string()), Ok(vec![1, 171]));
++        assert_eq!(compare(vec![1, 2], vec![1, 3]), crate::gleam_order::Order::Lt);
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_string.rs b/crates/glust-stdlib/src/gleam_string.rs
+index c1c3bcf..0b2f958 100644
+--- a/crates/glust-stdlib/src/gleam_string.rs
++++ b/crates/glust-stdlib/src/gleam_string.rs
+@@ -263,3 +263,47 @@ mod pop_grapheme_tests {
+         assert_eq!(pop_grapheme(String::new()), Err(()));
+     }
+ }
++
++/// Gleam's `string.to_utf_codepoints`: one codepoint per `char`.
++pub fn to_utf_codepoints(string: String) -> Vec<u32> {
++    string.chars().map(|c| c as u32).collect()
++}
++
++pub fn from_utf_codepoints(utf_codepoints: Vec<u32>) -> String {
++    utf_codepoints.into_iter().filter_map(char::from_u32).collect()
++}
++
++/// Gleam's `string.utf_codepoint`: `Error(Nil)` for surrogates, negative
++/// numbers and anything above U+10FFFF.
++pub fn utf_codepoint(value: i64) -> Result<u32, ()> {
++    u32::try_from(value)
++        .ok()
++        .and_then(char::from_u32)
++        .map(|c| c as u32)
++        .ok_or(())
++}
++
++pub fn utf_codepoint_to_int(cp: u32) -> i64 {
++    i64::from(cp)
++}
++
++/// Gleam's `string.to_option`: `None` for the empty string.
++pub fn to_option(string: String) -> Option<String> {
++    if string.is_empty() { None } else { Some(string) }
++}
++
++#[cfg(test)]
++mod codepoint_tests {
++    use super::*;
++
++    #[test]
++    fn codepoints_round_trip() {
++        assert_eq!(to_utf_codepoints("hé".to_string()), vec![104, 233]);
++        assert_eq!(from_utf_codepoints(vec![104, 233]), "hé");
++        assert_eq!(utf_codepoint(65), Ok(65));
++        assert_eq!(utf_codepoint(0xD800), Err(()));
++        assert_eq!(utf_codepoint(-1), Err(()));
++        assert_eq!(utf_codepoint(0x110000), Err(()));
++        assert_eq!(to_option(String::new()), None);
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_string_tree.rs b/crates/glust-stdlib/src/gleam_string_tree.rs
+index 7665229..ab5e95f 100644
+--- a/crates/glust-stdlib/src/gleam_string_tree.rs
++++ b/crates/glust-stdlib/src/gleam_string_tree.rs
+@@ -115,3 +115,48 @@ pub fn join(trees: Vec<StringTree>, with: String) -> StringTree {
+ pub fn is_empty(tree: StringTree) -> bool {
+     tree.byte_size() == 0
+ }
++
++pub fn lowercase(tree: StringTree) -> StringTree {
++    from_string(tree.to_string().to_lowercase())
++}
++
++pub fn uppercase(tree: StringTree) -> StringTree {
++    from_string(tree.to_string().to_uppercase())
++}
++
++/// Reverses by `char`, as `string.reverse` does here (no grapheme clusters).
++pub fn reverse(tree: StringTree) -> StringTree {
++    from_string(tree.to_string().chars().rev().collect())
++}
++
++pub fn split(tree: StringTree, pattern: String) -> Vec<StringTree> {
++    crate::gleam_string::split(tree.to_string(), pattern)
++        .into_iter()
++        .map(from_string)
++        .collect()
++}
++
++pub fn replace(tree: StringTree, pattern: String, substitute: String) -> StringTree {
++    from_string(tree.to_string().replace(&pattern, &substitute))
++}
++
++/// Gleam's `string_tree.is_equal`: compares the text, not the shape.
++pub fn is_equal(a: StringTree, b: StringTree) -> bool {
++    a.to_string() == b.to_string()
++}
++
++#[cfg(test)]
++mod tree_text_tests {
++    use super::*;
++
++    #[test]
++    fn tree_text_helpers() {
++        let tree = from_strings(vec!["Hel".to_string(), "lo, you".to_string()]);
++        assert_eq!(to_string(uppercase(tree.clone())), "HELLO, YOU");
++        assert_eq!(to_string(replace(tree.clone(), "l".into(), "L".into())), "HeLLo, you");
++        let parts: Vec<String> = split(tree.clone(), ", ".into()).into_iter().map(to_string).collect();
++        assert_eq!(parts, vec!["Hello", "you"]);
++        assert!(is_equal(from_string("ab".into()), from_strings(vec!["a".into(), "b".into()])));
++        assert_eq!(to_string(reverse(from_string("abc".into()))), "cba");
++    }
++}
+-- 
+2.43.0
+

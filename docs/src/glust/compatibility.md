@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0069, see
+against the suite run of 2026-12-11 (Glust at patch 0070, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 59 of 59 suite cases pass, and all 196
+- Everything Nabokov uses works: 60 of 60 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0069: **59 of 59 pass**.
+Result on 2026-12-11, with patches 0001 to 0070: **60 of 60 pass**.
 
 | Case | Covers |
 |---|---|
@@ -107,6 +107,7 @@ Result on 2026-12-11, with patches 0001 to 0069: **59 of 59 pass**.
 | `echo_output` | `echo` prints Gleam's text: the grey file and line header, an optional message, then the value as Gleam on Erlang shows it, for ints, floats, strings with escapes, charlists, tuples, records without labels, nested custom types, `Option`, `Result`, dicts and functions. The case compares standard error exactly (patch 0055) |
 | `echo_pipeline` | `echo` as a pipeline step, with a message, and as an expression (patch 0029) |
 | `everyday_records` | A generic record with an `Option` field and record update, label shorthand in a pattern (`Inc(by:)`), user functions called with labels out of order, three `use` steps with `result.try` and `result.map`, alternatives and guards on a pair of lists, string prefix patterns with a guard, a bit array, an annotated `let`; builds with no warnings (patch 0067) |
+| `everyday_text` | Labelled `string.replace`, `contains`, `split`; `split_once`, padding, `slice` with negative index, `drop_start`/`drop_end`, `crop`, codepoints, `to_option`; `string_tree` case, `replace`, `split`, `is_equal`; `bit_array` results, negative-safe `slice`, base64 and upper-case base16, `compare` as `Order` (patch 0070) |
 | `everyday_helpers` | Sorting with `order.break_tie` and `order.reverse` (stable), `gleam/option` helpers, `use` with `result.try`, `result.unwrap(or:)`, `result.partition` (reversed, as in Gleam), `try_recover`, `list.map_fold`, `fold_until`, `window`, `combination_pairs`, `key_pop`, `interleave`, `strict_zip`, `try_each` (patch 0069) |
 | `everyday_sets_pairs` | `gleam/set` (size, contains, intersection, union), `gleam/pair` on tuples, `order.negate`, `int.sum`, `product`, `clamp`, `modulo`, `remainder`, `floor_divide`, `power`, `/` and `%` on negatives, division by zero, `string.length` and `byte_size` on accented text (patch 0068) |
 | `everyday_shapes` | Ordinary Gleam from outside Nabokov: `use x <- result.try`, `use <- bool.guard(when:, return:)`, label shorthand, opaque types, type aliases, a tuple accumulator, `<>` patterns, `let assert` (patch 0059) |
@@ -147,7 +148,7 @@ Result on 2026-12-11, with patches 0001 to 0069: **59 of 59 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0069. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0070. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -175,7 +176,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 69 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 70 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

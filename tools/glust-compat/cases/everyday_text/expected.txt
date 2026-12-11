@@ -1,0 +1,29 @@
+  The storm, a letter, a dawn.  
+True
+["The storm", "the letter", "the dawn."]
+Ok(#("key", "value=x"))
+007|ab...
+uscr
+scr
+12 draft
+Hello desserts
+end of it
+[104, 233]
+None Some("x")
+>> Hello, World
+>> HELLO, WORLD
+>> HeLLo, WorLd
+[">> Hello", "World"]
+True
+15
+6
+Ok("héllo")
+Error(Nil)
+Ok("é")
+Error(Nil)
+aGk/
+Ok("hi?")
+Error(Nil)
+01AB
+Ok(<<1, 171>>)
+True
