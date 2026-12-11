@@ -8,6 +8,7 @@ nabokov_core = { path = "../../libs/nabokov_core" }
 glust_sqlite = { path = "../../glue/glust_sqlite" }
 glust_fs = { path = "../../glue/glust_fs" }
 glust_json = { path = "../../glue/glust_json" }
+mcp_protocol = { path = "../../libs/mcp_protocol" }
 glust_time = { path = "../../glue/glust_time" }
 glust_uuid = { path = "../../glue/glust_uuid" }
 glust_hash = { path = "../../glue/glust_hash" }

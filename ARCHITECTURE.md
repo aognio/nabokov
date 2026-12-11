@@ -12,12 +12,14 @@ This is the short map of how Nabokov is built. The rules behind it are in
            ▼
   apps/nabokov            the shell: reads arguments, does all I/O
    ├─ nabokov.gleam       commands, output, exit codes
+   ├─ nabokov/mcp         `nabokov mcp`: stdin/stdout loop, tool dispatch
    ├─ nabokov/args        --flag parsing
    ├─ nabokov/store       SQLite: projects, artifacts, revisions, search, events
    └─ nabokov/schema      migrations
            │  plain values in, records and events out
            ▼
   libs/nabokov_core       the core: domain rules, pure Gleam
+  libs/mcp_protocol       MCP messages and lifecycle, no transport
            ▲
            │  (never imports glue)
   glue/glust_*            generic needs over one Rust crate each
@@ -32,6 +34,7 @@ Each layer may depend only on the layers below it.
 |---|---|---|
 | Applications | `apps/` | `libs/`, `glue/`, the Glust stdlib |
 | Domain libraries | `libs/` | the Glust stdlib only |
+| Protocol libraries | `libs/` | the Glust stdlib, glue that does no I/O (`glust_json`) |
 | Glue packages | `glue/` | the Glust stdlib, one Rust crate through ports |
 
 So the core has no files, no database and no clock. It cannot do I/O even

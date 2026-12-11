@@ -10,6 +10,7 @@ Rust code of its own: every crate is reached through a glue package.
 | `nabokov/args` | `--flag value` parsing |
 | `nabokov/store` | SQLite: projects, artifacts, revisions, links, sources, search with snippets, append-only events |
 | `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources) |
+| `nabokov/mcp` | `nabokov mcp`: the MCP server on stdio (the book page "The MCP server") |
 | `nabokov/search_query` | Makes the author's words safe for SQLite full-text search |
 
 Try it (synthetic text only):

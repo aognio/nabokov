@@ -1,0 +1,7 @@
+name = "mcp_protocol"
+version = "0.1.0"
+description = "The Model Context Protocol over stdio: JSON-RPC messages and the server lifecycle, pure Gleam"
+target = "erlang"
+
+[dependencies]
+glust_json = { path = "../../glue/glust_json" }

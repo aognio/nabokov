@@ -218,4 +218,18 @@ PY
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
+# The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
+# official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
+# without it).
+mcp_out="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' 'not json' \
+  '{"jsonrpc":"2.0","id":2,"method":"no/such"}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  | "$n" mcp --db "$NABOKOV_DB" 2>/dev/null)"
+check "mcp answers ping" "$(echo "$mcp_out" | sed -n 1p)" '{"jsonrpc":"2.0","id":1,"result":{}}'
+check "mcp parse error" "$(echo "$mcp_out" | sed -n 2p | grep -o '"code":-32700')" '"code":-32700'
+check "mcp unknown method" "$(echo "$mcp_out" | sed -n 3p | grep -o '"code":-32601')" '"code":-32601'
+check "mcp never answers a notification" "$(echo "$mcp_out" | wc -l | tr -d ' ')" 3
+if command -v python3 >/dev/null; then
+  python3 -I "$here/examples/mcp_check.py" "$n" 2>/dev/null || fail=1
+fi
+
 exit $fail

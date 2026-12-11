@@ -14,6 +14,7 @@ import glust_time
 import glust_uuid
 import nabokov/args.{type Args}
 import nabokov/json_bridge
+import nabokov/mcp
 import nabokov/store
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
@@ -112,6 +113,11 @@ fn run(a: Args) -> Result(String, Failure) {
     ["tags"] -> with_project(a, fn(db, project) { tag_counts(db, project, a) })
     ["set", reference] ->
       with_project(a, fn(db, project) { set_details(db, project, reference, a) })
+    ["mcp"] ->
+      with_db(a, fn(db) {
+        mcp.serve(db, version)
+        Ok("")
+      })
     ["doctor"] -> with_db(a, fn(db) { doctor(db) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
@@ -152,6 +158,7 @@ Commands:
   source add --type TYPE --title TITLE [--author NAME] [--date DATE]
       [--url URL] [--notes TEXT]          source get SRC-000001    source list
       TYPE: book article interview video document personal_note
+  mcp              serve the database to an AI client over MCP (stdio)
   doctor           check the database (integrity, numbers, events, links)
   backup PATH      write a consistent copy, then check it
   restore PATH [--force]   check a backup, then replace the database with it
