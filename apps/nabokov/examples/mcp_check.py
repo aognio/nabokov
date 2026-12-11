@@ -182,6 +182,12 @@ async def main(program, db):
             after = (await call("project_get", {"project": "Lighthouse"}))[2]["artifacts"]
             check("mcp a bad span refuses the whole batch", error and "item 2: SRC-000002 has 2 messages" in text
                   and before == after)
+            error, text, data = await call("artifact_search", {"project": "Lighthouse", "query": "aloud"})
+            check("mcp artifact_search also finds messages", not error and data["sources"]
+                  and data["sources"][0]["source"] == "SRC-000002" and data["sources"][0]["message"] == 2
+                  and "SRC-000002 message 2 (Claude)" in text)
+            error, text, data = await call("artifact_search", {"project": "Lighthouse", "query": "aloud", "kind": "idea"})
+            check("mcp a filtered artifact_search leaves sources out", not error and data["sources"] == [])
             try:
                 await call("artifact_create", {"project": "Lighthouse", "kind": "idea", "title": "No text"})
                 check("mcp artifact_create needs content or a span", False)

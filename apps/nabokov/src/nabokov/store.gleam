@@ -475,6 +475,63 @@ fn run_search(db: Connection, project_id: String, query: String) -> Result(List(
   }
 }
 
+/// A search hit in a source: the source itself (its title, author or
+/// notes), or one message of an imported conversation (FR-SRCH-005).
+pub type SourceHit {
+  SourceHit(
+    source_id: String,
+    number: Int,
+    title: String,
+    source_type: String,
+    message_id: Option(String),
+    position: Option(Int),
+    speaker: Option(String),
+    snippet: String,
+  )
+}
+
+/// Full-text search over source titles, authors and notes, and over the
+/// messages of imported conversations, best match first.
+pub fn search_sources(db: Connection, project_id: String, words: String) -> Result(List(SourceHit), String) {
+  case search_query.to_fts(words) {
+    Error(Nil) -> Ok([])
+    Ok(query) ->
+      case
+        glust_sqlite.query(
+          db,
+          "SELECT src.id, src.number, src.title, src.source_type, m.id, m.position, m.speaker, snippet(source_search, -1, '[', ']', '...', 10)"
+            <> " FROM source_search x JOIN sources src ON src.id = x.source_id LEFT JOIN messages m ON m.id = x.message_id"
+            <> " WHERE source_search MATCH ? AND x.project_id = ? ORDER BY rank",
+          [Text(query), Text(project_id)],
+        )
+      {
+        Error(SqlError(message)) -> Error("search failed: " <> message)
+        Ok(rows) ->
+          case list.try_map(rows, to_source_hit) {
+            Ok(hits) -> Ok(hits)
+            Error(Nil) -> Error("unexpected row in source search results")
+          }
+      }
+  }
+}
+
+fn to_source_hit(row: List(Value)) -> Result(SourceHit, Nil) {
+  case row {
+    [Text(id), Int(number), Text(title), Text(source_type), message_id, position, speaker, Text(snippet)] ->
+      Ok(SourceHit(
+        source_id: id,
+        number: number,
+        title: title,
+        source_type: source_type,
+        message_id: optional_text(message_id),
+        position: optional_int(position),
+        speaker: optional_text(speaker),
+        snippet: snippet,
+      ))
+    _ -> Error(Nil)
+  }
+}
+
 fn all_hits(rows: List(List(Value)), done: List(Hit)) -> Result(List(Hit), String) {
   case rows {
     [] -> Ok(list.reverse(done))
@@ -1226,8 +1283,34 @@ pub fn doctor(db: Connection) -> List(Finding) {
     zero(
       db,
       "sources match events",
-      "SELECT count(*) FROM sources s WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type = 'SourceRegistered')",
-      "sources without a SourceRegistered event",
+      "SELECT count(*) FROM sources s WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type = CASE s.source_type WHEN 'conversation' THEN 'ConversationImported' ELSE 'SourceRegistered' END)",
+      "sources without the event that made them",
+    ),
+    zero(
+      db,
+      "conversations have their messages",
+      "SELECT count(*) FROM sources s WHERE s.source_type = 'conversation' AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.source_id = s.id)",
+      "conversations without messages",
+    ),
+    // SQLite's substr counts characters (code points) of UTF-8 text, from 1:
+    // a check of the offsets that does not use Nabokov's own code.
+    zero(
+      db,
+      "spans match their messages",
+      "SELECT count(*) FROM source_spans sp JOIN messages m ON m.id = sp.message_id WHERE sp.quote IS NOT substr(m.text, sp.start_offset + 1, sp.end_offset - sp.start_offset) OR sp.end_offset > length(m.text)",
+      "spans whose quote is not the text at their offsets",
+    ),
+    zero(
+      db,
+      "spans match events",
+      "SELECT count(*) FROM source_spans sp WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = sp.artifact_id AND e.event_type = 'SourceSpanAttached' AND json_extract(e.payload, '$.span_id') = sp.id)",
+      "spans without a SourceSpanAttached event",
+    ),
+    zero(
+      db,
+      "search covers messages",
+      "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
+      "sources or messages missing from the search index (or extra entries)",
     ),
   ]
 }

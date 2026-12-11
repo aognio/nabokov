@@ -14,6 +14,7 @@ pub fn migrations() -> List(Migration) {
     Migration(5, "artifact details", migration_0005),
     Migration(6, "imported conversations", migration_0006),
     Migration(7, "source spans", migration_0007),
+    Migration(8, "search over sources and messages", migration_0008),
   ]
 }
 
@@ -205,4 +206,27 @@ CREATE TABLE source_spans (
 );
 CREATE INDEX source_spans_artifact ON source_spans(artifact_id);
 CREATE INDEX source_spans_source ON source_spans(source_id);
+"
+
+// FR-SRCH-005: search covers sources and imported messages. Sources and
+// messages are only ever inserted, so triggers keep the index in the same
+// transaction as the row (FR-SRCH-006). Existing rows are indexed here.
+const migration_0008 = "
+CREATE VIRTUAL TABLE source_search USING fts5(
+  title, body, project_id UNINDEXED, source_id UNINDEXED, message_id UNINDEXED
+);
+CREATE TRIGGER sources_index AFTER INSERT ON sources BEGIN
+  INSERT INTO source_search (title, body, project_id, source_id, message_id)
+  VALUES (NEW.title, TRIM(COALESCE(NEW.author, '') || ' ' || NEW.notes), NEW.project_id, NEW.id, NULL);
+END;
+CREATE TRIGGER messages_index AFTER INSERT ON messages BEGIN
+  INSERT INTO source_search (title, body, project_id, source_id, message_id)
+  SELECT COALESCE(NEW.speaker, ''), NEW.text, s.project_id, NEW.source_id, NEW.id
+  FROM sources s WHERE s.id = NEW.source_id;
+END;
+INSERT INTO source_search (title, body, project_id, source_id, message_id)
+  SELECT title, TRIM(COALESCE(author, '') || ' ' || notes), project_id, id, NULL FROM sources;
+INSERT INTO source_search (title, body, project_id, source_id, message_id)
+  SELECT COALESCE(m.speaker, ''), m.text, s.project_id, m.source_id, m.id
+  FROM messages m JOIN sources s ON s.id = m.source_id;
 "

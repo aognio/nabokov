@@ -9,7 +9,7 @@ Rust code of its own: every crate is reached through a glue package.
 | `nabokov` | Commands, output, exit codes (0 done, 1 refused, 2 usage, 3 storage) |
 | `nabokov/args` | `--flag value` parsing |
 | `nabokov/store` | SQLite: projects, artifacts, revisions, links, sources, conversations and messages, search with snippets, append-only events |
-| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources, 0005 artifact details, 0006 imported conversations and their messages, 0007 source spans) |
+| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources, 0005 artifact details, 0006 imported conversations and their messages, 0007 source spans, 0008 search over sources and messages) |
 | `nabokov/mcp` | `nabokov mcp`: the MCP server on stdio (the book page "The MCP server") |
 | `nabokov/search_query` | Makes the author's words safe for SQLite full-text search |
 
@@ -36,6 +36,7 @@ nabokov conversation import chat.txt --format text --title "Pasted chat"   # pla
 nabokov conversation show SRC-000002 && nabokov conversation list
 nabokov add --kind idea --title "Unread ledger" --from SRC-000002 --message 1 --quote "ledger nobody reads"
 nabokov span add 1 --from SRC-000001 --locator "p. 112"
+nabokov search candle && nabokov source search candle
 nabokov list --historical 2017
 nabokov events --artifact 1
 nabokov untag 1 theme:loss && nabokov tags --facet character
@@ -95,3 +96,17 @@ more than once, is refused rather than guessed.
 A source with no stored text, such as a book, takes `--locator "p. 112"`
 and an optional `--quote` instead. Every span records who made it and when,
 and the SHA-256 of its quote, and is one `SourceSpanAttached` event.
+
+## Searching sources and messages
+
+`search WORDS` with no filters lists matching artifacts, then an `in
+sources:` part with hits in source titles, authors and notes and in the
+messages of imported conversations, such as `SRC-000002 message 3 (Ana)`.
+Filters such as `--kind` are about artifacts, so a filtered search, and
+`search --json`, list artifacts only. `source search WORDS [--json]`
+searches only sources and messages.
+
+The index is kept by SQLite triggers in the same transaction as each new
+source or message. `doctor` checks that every source and message is in it,
+and that every span's quote is the text at its offsets (with SQLite's own
+`substr`, not Nabokov's code).

@@ -230,7 +230,7 @@ Structured reply:
 
 ## `artifact_search`
 
-Find artifacts in a project. With `query`, a full-text search over titles and text, each hit with a snippet; without it, every artifact. `kind` and `tags` narrow either one.
+Find artifacts in a project. With `query`, a full-text search over titles and text, each hit with a snippet; without it, every artifact. `kind` and `tags` narrow either one. A `query` with no `kind` or `tags` also searches sources and the messages of imported conversations, returned as `sources` (each with its source alias, message number and snippet).
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -259,6 +259,7 @@ Structured reply:
 
 ```json
 {
+  "sources": [],
   "artifacts": [
     {
       "id": "<id>",

@@ -47,7 +47,7 @@ argument and a real request and reply for each tool.
 | `project_create` | `name` | the new project |
 | `artifact_create` | `project`, `kind`, `title`, `content`; optional `epistemic`, `tags` (`dimension:value`), `source_span` (see below; with it, `content` may be left out) | the artifact with its `source_spans`, and `same_text_in`: aliases that already hold the same text |
 | `artifact_get` | `project`, `reference` (alias like `IDE-000001`, number or id) | the artifact with its text, tags, dates, details and `source_spans` |
-| `artifact_search` | `project`; optional `query`, `kind`, `tags` | `artifacts`; with `query`, each has a `snippet` |
+| `artifact_search` | `project`; optional `query`, `kind`, `tags` | `artifacts`; with `query`, each has a `snippet`. A `query` with no `kind` or `tags` also fills `sources`: hits in source titles, authors and notes and in imported messages, each with `source`, `message`, `speaker` and `snippet`. |
 | `artifact_update` | `project`, `reference`; at least one of `title`, `content`, `kind`, `add_tags`, `remove_tags` | the artifact as saved. A new title or text is a new revision. All changes are saved in one transaction, or none if the core refuses one. |
 | `artifact_link` | `project`, `from`, `type`, `to`; optional `note`, `epistemic` | the link, with `from` and `to` as aliases. A link to itself, or the same open link twice, is refused. |
 | `artifact_get_related` | `project`, `reference`; optional `type`, `depth` (1 to 5, default 1) | `links`: the open links, each with `direction` (`in`/`out`) and `other`; `related`: artifacts within `depth` links, each with `distance` |

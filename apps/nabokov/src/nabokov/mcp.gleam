@@ -109,7 +109,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
     ),
     ToolSpec(
       name: "artifact_search",
-      description: "Find artifacts in a project. With `query`, a full-text search over titles and text, each hit with a snippet; without it, every artifact. `kind` and `tags` narrow either one.",
+      description: "Find artifacts in a project. With `query`, a full-text search over titles and text, each hit with a snippet; without it, every artifact. `kind` and `tags` narrow either one. A `query` with no `kind` or `tags` also searches sources and the messages of imported conversations, returned as `sources` (each with its source alias, message number and snippet).",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),
@@ -599,9 +599,23 @@ fn artifact_search(db: Connection, project: Project, arguments: Json) -> ToolOut
     }
     Some(words) -> {
       use hits <- done(service.search(db, project, words, wanted))
+      use in_sources <- done(case wanted == filter.everything() {
+        True -> service.search_sources(db, project, words)
+        False -> Ok([])
+      })
+      let sources_text = case in_sources {
+        [] -> ""
+        _ ->
+          "\n\nin sources:\n"
+          <> string.join(
+            list.map(in_sources, fn(hit) { service.source_hit_place(hit) <> "  " <> hit.title <> "\n    " <> hit.snippet }),
+            "\n",
+          )
+      }
       structured(
-        list_text(list.map(hits, fn(hit) { line(hit.artifact) <> "\n    " <> hit.snippet })),
+        list_text(list.map(hits, fn(hit) { line(hit.artifact) <> "\n    " <> hit.snippet })) <> sources_text,
         glust_json.Object([
+          #("sources", glust_json.Array(list.map(in_sources, fn(hit) { json_bridge.to_glue(service.source_hit_json(hit)) }))),
           #(
             "artifacts",
             glust_json.Array(

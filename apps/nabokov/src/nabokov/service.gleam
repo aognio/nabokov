@@ -228,6 +228,50 @@ pub fn list_artifacts(db: Connection, project: Project, wanted: Filter) -> Resul
   }
 }
 
+/// Search sources and imported messages (FR-SRCH-005).
+pub fn search_sources(db: Connection, project: Project, words: String) -> Result(List(store.SourceHit), Failure) {
+  case string.trim(words) {
+    "" -> Error(Usage("say what to search for"))
+    _ ->
+      case store.search_sources(db, project.id, words) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+/// `SRC-000002 message 3 (Ana)` or `SRC-000001` for a hit in a source.
+pub fn source_hit_place(hit: store.SourceHit) -> String {
+  let alias = "SRC-" <> ids.format_number(hit.number)
+  case hit.position, hit.speaker {
+    Some(p), Some(who) -> alias <> " message " <> int.to_string(p) <> " (" <> who <> ")"
+    Some(p), None -> alias <> " message " <> int.to_string(p)
+    None, _ -> alias
+  }
+}
+
+pub fn source_hit_json(hit: store.SourceHit) -> json.Json {
+  json.JObject([
+    #("source", json.JString("SRC-" <> ids.format_number(hit.number))),
+    #("source_id", json.JString(hit.source_id)),
+    #("title", json.JString(hit.title)),
+    #("type", json.JString(hit.source_type)),
+    #("message", case hit.position {
+      Some(p) -> json.JInt(p)
+      None -> json.JNull
+    }),
+    #("message_id", case hit.message_id {
+      Some(id) -> json.JString(id)
+      None -> json.JNull
+    }),
+    #("speaker", case hit.speaker {
+      Some(who) -> json.JString(who)
+      None -> json.JNull
+    }),
+    #("snippet", json.JString(hit.snippet)),
+  ])
+}
+
 pub fn search(db: Connection, project: Project, words: String, wanted: Filter) -> Result(List(Hit), Failure) {
   case string.trim(words) {
     "" -> Error(Usage("say what to search for"))

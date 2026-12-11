@@ -121,6 +121,8 @@ fn run(a: Args) -> Result(String, Failure) {
     ["source", "get", reference] ->
       with_project(a, fn(db, project) { get_source(db, project, reference, a) })
     ["source", "list"] -> with_project(a, fn(db, project) { list_sources(db, project, a) })
+    ["source", "search", ..words] ->
+      with_project(a, fn(db, project) { search_sources(db, project, string.join(words, " "), a) })
     ["conversation", "import", path] ->
       with_project(a, fn(db, project) { import_conversation(db, project, path, a) })
     ["conversation", "show", reference] ->
@@ -161,6 +163,8 @@ Commands:
                --editorial raw|drafted|revised|polished|final
   source add --type TYPE --title TITLE [--author NAME] [--date DATE]
       [--url URL] [--notes TEXT]          source get SRC-000001    source list
+  source search WORDS   search sources and imported messages only
+      (search WORDS without filters also lists hits in sources)
       TYPE: book article interview video document personal_note
   conversation import FILE [--format markdown|text|json] [--title TITLE]
       (format from the extension: .md .txt .json; - reads standard input)
@@ -877,8 +881,44 @@ fn search(db: Connection, project: store.Project, words: String, a: Args) -> Res
         Ok(wanted) ->
           case service.search(db, project, words, wanted) {
             Error(failure) -> Error(failure)
-            Ok(found) -> Ok(show_hits(found, a))
+            Ok(found) ->
+              // Filters are about artifacts, and --json keeps its list of
+              // artifacts; otherwise sources and messages are searched too.
+              case wanted == filter.everything() && !args.has(a, "json") {
+                False -> Ok(show_hits(found, a))
+                True ->
+                  case service.search_sources(db, project, words) {
+                    Error(failure) -> Error(failure)
+                    Ok([]) -> Ok(show_hits(found, a))
+                    Ok(in_sources) ->
+                      case found {
+                        [] -> Ok("no artifacts\n\nin sources:\n" <> source_hit_lines(in_sources))
+                        _ -> Ok(show_hits(found, a) <> "\n\nin sources:\n" <> source_hit_lines(in_sources))
+                      }
+                  }
+              }
           }
+      }
+  }
+}
+
+fn source_hit_lines(hits: List(store.SourceHit)) -> String {
+  hits
+  |> list.map(fn(hit) {
+    service.source_hit_place(hit) <> "  " <> hit.title <> "\n    " <> text.squash_whitespace(hit.snippet)
+  })
+  |> string.join("\n")
+}
+
+/// `source search WORDS`: only sources and imported messages.
+fn search_sources(db: Connection, project: store.Project, words: String, a: Args) -> Result(String, Failure) {
+  case service.search_sources(db, project, words) {
+    Error(f) -> Error(f)
+    Ok(hits) ->
+      case args.has(a, "json"), hits {
+        True, _ -> Ok(json.to_string(json.JArray(list.map(hits, service.source_hit_json))))
+        False, [] -> Ok("nothing found in sources")
+        False, _ -> Ok(source_hit_lines(hits))
       }
   }
 }

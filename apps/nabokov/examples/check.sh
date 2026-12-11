@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 7"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 8"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -172,7 +172,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "10"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "14"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -214,7 +214,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 7"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 8"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -296,6 +296,18 @@ check "get shows where it came from" "$("$n" get 1 "${conv[@]}" | tail -3)" "fro
 check "get --json has the spans and their hashes" \
   "$("$n" get 1 --json "${conv[@]}" | python3 -c 'import json,sys,hashlib; s=json.load(sys.stdin)["source_spans"]; print(len(s), all(x["quote_hash"] == hashlib.sha256(x["quote"].encode()).hexdigest() for x in s))')" "2 True"
 check "each span is one event" "$("$n" events --project Talks --db "$tmp/conv.db" | awk '$4 == "SourceSpanAttached"' | wc -l | tr -d ' ')" 5
+# Search across sources and messages (M2 N5.3).
+check "a phrase only in a message is found, with its source" \
+  "$("$n" search candle "${conv[@]}")" "no artifacts
+
+in sources:
+SRC-000001 message 3 (Author)  Storm night at the lighthouse
+    Yes. The lamp fails and he reads by [candle]."
+check "source search finds Spanish text" \
+  "$("$n" source search cuaderno --json "${conv[@]}" | python3 -c 'import json,sys; h=json.load(sys.stdin); m=[x for x in h if x["message"]]; print(len(h), m[0]["source"], m[0]["message"], m[0]["speaker"])')" "2 SRC-000006 1 Vera"
+check "source search finds a book by title" "$("$n" source search atlas "${conv[@]}" | head -1)" "SRC-000007  A Synthetic Atlas"
+check "a filtered search stays with artifacts" "$("$n" search ledger --kind idea "${conv[@]}" | grep -c 'in sources')" 0
+check "doctor passes with conversations and spans" "$(code "$n" doctor --db "$tmp/conv.db")" 0
 
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
