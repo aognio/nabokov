@@ -50,6 +50,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0042 | When type analysis and the untyped fallback both fail, the type error is shown first; the fallback's unrelated message (such as a missing constant annotation) follows as a note. Tested in `glust-cli/tests/glust_test.rs` |
 | 0043 | A variable taken apart by a `let` pattern (`let #(a, b) = state`) is cloned, so `state` can still be used afterwards (was rustc E0382) |
 | 0044 | A pipeline that starts from a variable or a field (`xs \|> f`, `p.items \|> f`) clones it, so it can still be used afterwards (was rustc E0382) |
+| 0045 | A top-level module named after a Rust keyword (`src/box.gleam`) becomes `crate_box` in Rust, as `lib` and `main` already did; the CLI uses the code generator's naming rule instead of its own copy |
 
 Apply them with:
 

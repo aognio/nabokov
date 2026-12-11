@@ -2,15 +2,15 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0044, see
+against the suite run of 2026-12-11 (Glust at patch 0045, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 37 of 37 suite cases pass, and all 188
+- Everything Nabokov uses works: 38 of 38 suite cases pass, and all 188
   package tests (glue packages, core library, app) and 381 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
-- 44 local patches were needed to get here. They fix generated Rust that
+- 45 local patches were needed to get here. They fix generated Rust that
   did not compile (a value used after it was moved, Rust keywords, some
   patterns), add missing stdlib functions, and improve the tools (`glust
   test`, error messages).
@@ -79,7 +79,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0044: **37 of 37 pass**.
+Result on 2026-12-11, with patches 0001 to 0045: **38 of 38 pass**.
 
 | Case | Covers |
 |---|---|
@@ -105,6 +105,7 @@ Result on 2026-12-11, with patches 0001 to 0044: **37 of 37 pass**.
 | `generics` | Generic functions and types |
 | `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
+| `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
 | `labelled_arguments` | Record calls with positional, labelled and mixed arguments (patch 0030) |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
@@ -123,13 +124,12 @@ Result on 2026-12-11, with patches 0001 to 0044: **37 of 37 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0044. The first four
-rows were checked again on 2026-12-11 with small programs. Nabokov uses
-none of them.
+These are refused, or differ from Gleam, at patch 0045. The guard and
+`echo` message rows were checked again on 2026-12-11 with small programs.
+Nabokov uses none of them.
 
 | Gap | What happens |
 |---|---|
-| A top-level module whose name is a Rust keyword (`src/box.gleam`) | The generated Rust does not compile ("expected identifier, found reserved keyword `box`"). A nested one (`src/shapes/box.gleam`) works since patch 0040. |
 | Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
 | A function call in a case guard (not valid Gleam either) | Glust reports only "Syntax error" with a Rust backtrace, not where or why (G0.35) |
 | `echo` with a message that is not a string literal | Glust stops with "dynamic `echo` messages are not supported yet" |
@@ -150,7 +150,7 @@ none of them.
   for the small maps Nabokov keeps; slow for large ones.
 - **Error messages.** Some refusals print a Rust backtrace instead of a place
   in the Gleam file, which makes them hard to act on.
-- **Local patches.** Nabokov depends on 44 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 45 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

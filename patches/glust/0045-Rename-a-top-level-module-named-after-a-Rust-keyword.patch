@@ -1,0 +1,90 @@
+From fa6d71c17642dcbf69028833aae21090eb6ce58a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 17:53:25 +0000
+Subject: [PATCH] Rename a top-level module named after a Rust keyword
+
+src/box.gleam became `pub mod box;` and `use crate::box;`, which rustc
+rejects ("expected identifier, found reserved keyword `box`"). Patch 0040
+fixed only nested modules (shapes/box becomes shapes_box) and aliases.
+
+rust_module_name now renames such a module to crate_<name>, as it already
+did for lib and main, and the CLI uses the codegen's rule instead of its
+own copy, so the two cannot differ. The import alias stays r#box, so code
+that names the module is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs      | 11 +++--------
+ crates/glust-codegen/src/lib.rs   |  3 ++-
+ crates/glust-codegen/src/typed.rs | 11 +++++++++++
+ 3 files changed, 16 insertions(+), 9 deletions(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 62dfd4b..2475523 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -810,15 +810,10 @@ fn module_name(path: &Utf8PathBuf, root: &Utf8PathBuf) -> String {
+     relative.replace('/', "_")
+ }
+ 
+-/// The Rust module name for a Gleam module path, matching the codegen.
+-/// `lib` is renamed because `lib.rs` is the crate root and `main` because
+-/// `src/main.rs` is the binary crate root.
++/// The Rust module name for a Gleam module path: the codegen's own rule
++/// (`lib`, `main` and Rust keywords are renamed), so the two never differ.
+ fn rust_module_name(module: &str) -> String {
+-    match module {
+-        "lib" => "crate_lib".to_string(),
+-        "main" => "crate_main".to_string(),
+-        _ => module.to_string(),
+-    }
++    glust_codegen::rust_module_name(module)
+ }
+ 
+ /// Configuration module for glust.toml
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index 38d6f2c..fb638a3 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -188,7 +188,8 @@ mod typed;
+ 
+ pub use typed::{
+     external_ffi_signatures, generate_typed_module, generate_typed_package,
+-    generate_typed_package_with, generate_typed_package_with_routing, FfiSignature,
++    generate_typed_package_with, generate_typed_package_with_routing, rust_module_name,
++    FfiSignature,
+ };
+ 
+ /// Generate Rust source for an entire Gleam module.
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 65f4c72..0089cb8 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -80,6 +80,9 @@ pub fn rust_module_name(module: &str) -> String {
+     match module {
+         "lib" => "crate_lib".to_string(),
+         "main" => "crate_main".to_string(),
++        // `src/box.gleam` cannot become `mod box;`: `box` is a Rust keyword.
++        // A nested module (`shapes/box`) is already `shapes_box`.
++        _ if crate::rust_ident(module) != module => format!("crate_{module}"),
+         _ => module.replace("/", "_"),
+     }
+ }
+@@ -3076,6 +3079,14 @@ mod tests {
+         super::generate_typed_module(&module).expect("typed codegen succeeded")
+     }
+ 
++    #[test]
++    fn top_level_modules_named_after_rust_keywords_are_renamed() {
++        assert_eq!(super::rust_module_name("box"), "crate_box");
++        assert_eq!(super::rust_module_name("match"), "crate_match");
++        assert_eq!(super::rust_module_name("shapes/box"), "shapes_box");
++        assert_eq!(super::rust_module_name("boxes"), "boxes");
++    }
++
+     #[test]
+     fn infers_unannotated_signatures() {
+         let code = compile("pub fn add(a, b) { a + b }\n");
+-- 
+2.43.0
+
