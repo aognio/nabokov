@@ -76,6 +76,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0068 | `gleam/pair` works on 2-tuples as in Gleam (it had its own `Pair` record type); `map_first` and `map_second` take `of:` and `with:`. Stdlib fixture `pairs.gleam`, compat case `everyday_sets_pairs` |
 | 0069 | Adds `list.map_fold`, `window`, `combination_pairs`, `key_pop`, `interleave`, `strict_zip`, `try_each`; `order.break_tie`, `lazy_break_tie`, `reverse`; `result.partition`; the `or` label on `result.unwrap` and `unwrap_error`. Signatures from memory. Stdlib fixture `everyday_helpers.gleam`, compat case `everyday_helpers` |
 | 0070 | Gleam's labels on `string.replace`, `contains`, `split`; codepoint functions and a `UtfCodepoint` type (an integer, as on Erlang); `string.to_option`; six `string_tree` functions; `bit_array` decoders and `slice` return `Result`, `compare` returns `Order`; base64 padding and upper-case base16. From memory. Stdlib fixture `text_and_bytes.gleam`, compat case `everyday_text` |
+| 0071 | Integer bit array segments of 8 to 64 bits: `x:16`, `size(32)`, `unit`, `little`, `signed`, in values and patterns. Unit test, compile-gate fixture `typed_bit_sizes.gleam`, compat case `everyday_patterns` |
 
 Apply them with:
 

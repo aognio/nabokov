@@ -1,0 +1,33 @@
+top Book
+sub Part one
+empty heading
+blank
+Note("a note")
+todo
+Note("plain")
+top Untitled
+draft/canon
+0 250
+none
+one 7
+pair of same
+starts 1 then 2 more
+3
+one failed: b
+one failed: a
+a+b
+nov v2 +2
+byte 200
+empty
+zero empty
+Ada wins
+no winner
+nobody
+draft
+<<1, 44, 254, 1, 2, 0, 1, 17, 112, 255, 255>>
+300 -2 513 70000 -1
+literal 300 then "\t"
+signed -2
+three bytes
+<<1, 0, 1, 250>>
+1two3.0
