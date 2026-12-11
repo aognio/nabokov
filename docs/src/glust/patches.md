@@ -54,6 +54,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0046 | A syntax error (such as a function call in a case guard) is shown once, with its place in the file, instead of three times; no Glust error prints a Rust backtrace, even with `RUST_BACKTRACE` set |
 | 0047 | `assert`, `let assert`, `echo` and `todo` accept a message that is any `String` expression, not only a literal (was "dynamic ... messages are not supported yet"); an `assert` message is built only when the assertion fails |
 | 0048 | Glust's own refusals ("not supported yet") name the file, line and definition: `src/sized.gleam:5:1: in function `wide` of module `sized`: ...`. Tested in `glust-cli/tests/glust_test.rs` |
+| 0049 | `float.floor` and `float.ceiling` return a `Float`, as in Gleam (they returned an `Int`, so `float.floor(x) == x` did not type-check). Compat case `float_rounding` |
+| 0050 | A package that has `src/` compiles only `src/`, `test/` and `dev/`, as `gleam` does. A nested example project under `examples/` that used another package was compiled too and failed with "cannot resolve imports". Tested in `glust-cli/tests/glust_test.rs` |
 
 Apply them with:
 

@@ -1,0 +1,96 @@
+From 48bc5b68531f120377f74c482f39cd5ce6a22e33 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 21:33:38 +0000
+Subject: [PATCH] Make float.floor and float.ceiling return Float, as in Gleam
+
+Gleam's stdlib has floor(Float) -> Float and ceiling(Float) -> Float; Glust
+returned Int, so Gleam code such as float.floor(x) == x failed type
+analysis. round and truncate still return Int. The stdlib fixture now
+compares floor(x) with x, and the Rust helpers have a unit test.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tests/fixtures_stdlib/src/lib.gleam        |  8 +++++++-
+ crates/glust-stdlib/src/gleam/float.gleam      |  7 +++++--
+ crates/glust-stdlib/src/gleam_float.rs         | 18 ++++++++++++++----
+ 3 files changed, 26 insertions(+), 7 deletions(-)
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/lib.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/lib.gleam
+index 85001e2..666bfbc 100644
+--- a/crates/glust-codegen/tests/fixtures_stdlib/src/lib.gleam
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/lib.gleam
+@@ -50,7 +50,13 @@ pub fn main() {
+   let users = [User("ann", 30), User("bob", 41)]
+   io.println(int.to_string(list.length(names(users))))
+   io.println(describe(list.fold(list.map(users, fn(u) { u.age }), 0, fn(a, b) { a + b })))
+-  io.println(int.to_string(float.ceiling(1.25)))
++  io.println(float.to_string(float.ceiling(1.25)))
++  // floor and ceiling return a Float, as in Gleam's stdlib (G0.39).
++  let x = 3.0
++  io.println(case float.floor(x) == x {
++    True -> "whole"
++    False -> "fraction"
++  })
+   io.print("ok")
+   io.println(greet("world"))
+   io.println(shout("hello"))
+diff --git a/crates/glust-stdlib/src/gleam/float.gleam b/crates/glust-stdlib/src/gleam/float.gleam
+index e61c6c8..6afa21f 100644
+--- a/crates/glust-stdlib/src/gleam/float.gleam
++++ b/crates/glust-stdlib/src/gleam/float.gleam
+@@ -18,11 +18,14 @@ pub fn to_string(x: Float) -> String {
+   todo
+ }
+ 
+-pub fn floor(x: Float) -> Int {
++/// As in Gleam's stdlib: the result is a `Float` (`floor(2.5)` is `2.0`).
++/// Use `round` or `truncate` for an `Int`.
++pub fn floor(x: Float) -> Float {
+   todo
+ }
+ 
+-pub fn ceiling(x: Float) -> Int {
++/// As in Gleam's stdlib: the result is a `Float` (`ceiling(2.5)` is `3.0`).
++pub fn ceiling(x: Float) -> Float {
+   todo
+ }
+ 
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index dba0214..6176c0c 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -23,12 +23,14 @@ pub fn to_string(x: f64) -> String {
+     format!("{x:?}")
+ }
+ 
+-pub fn floor(x: f64) -> i64 {
+-    x.floor() as i64
++/// A `Float`, as in Gleam's stdlib, not an `Int`.
++pub fn floor(x: f64) -> f64 {
++    x.floor()
+ }
+ 
+-pub fn ceiling(x: f64) -> i64 {
+-    x.ceil() as i64
++/// A `Float`, as in Gleam's stdlib, not an `Int`.
++pub fn ceiling(x: f64) -> f64 {
++    x.ceil()
+ }
+ 
+ pub fn round(x: f64) -> i64 {
+@@ -52,4 +54,12 @@ mod tests {
+         assert_eq!(super::to_string(2.5), "2.5");
+         assert_eq!(super::to_string(0.1), "0.1");
+     }
++
++    #[test]
++    fn floor_and_ceiling_are_floats_as_in_gleam() {
++        assert_eq!(super::floor(2.5), 2.0);
++        assert_eq!(super::floor(-1.5), -2.0);
++        assert_eq!(super::ceiling(1.25), 2.0);
++        assert_eq!(super::to_string(super::ceiling(-0.5)), "-0.0");
++    }
+ }
+-- 
+2.43.0
+

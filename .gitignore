@@ -13,3 +13,4 @@ target/
 docs/book/
 .test.log
 .build.log
+__pycache__/

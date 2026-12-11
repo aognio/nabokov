@@ -1,0 +1,7 @@
+name = "jtd"
+version = "0.1.0"
+description = "JSON Type Definition (RFC 8927): check a schema and validate JSON against it, pure Gleam"
+target = "erlang"
+
+[dependencies]
+glust_json = { path = "../../glue/glust_json" }

@@ -1,0 +1,9 @@
+name = "jtd_cases"
+version = "0.1.0"
+description = "Runs the jtd library over a file of cases, for comparison with other validators"
+target = "erlang"
+
+[dependencies]
+jtd = { path = "../.." }
+glust_json = { path = "../../../../glue/glust_json" }
+glust_fs = { path = "../../../../glue/glust_fs" }

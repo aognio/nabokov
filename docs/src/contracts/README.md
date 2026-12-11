@@ -195,6 +195,15 @@ uses only the Python standard library, with its own self-test. It reports
 errors as the RFC does: the JSON Pointer of the bad value and of the schema
 rule it breaks.
 
+A second validator, the pure-Gleam library `libs/jtd`, checks the same
+things from Gleam code. `libs/jtd/examples/check.sh` compares the two on
+every contract, every CLI and MCP sample and many small schemas, and on the
+official JSON Typedef test suite when it is present. On 2026-12-11 they
+agreed on all 1704 cases. The official suite also found four schemas that
+`jtd.py` wrongly accepted (a keyword with the wrong type, `additionalProperties`
+without properties, and `discriminator` without `mapping`); they are fixed
+and in its self-test.
+
 The first run found two real problems. `ArtifactRevised` has an optional
 `restored_from` field when a revision restores an older one, which the first
 draft of its contract left out. And `--as agent:researcher` stored the actor

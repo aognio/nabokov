@@ -1,0 +1,6 @@
+[package]
+name = "jtd"
+version = "0.1.0"
+
+# No Rust ports of its own: JSON comes from the glue package glust_json.
+[ffi.mappings]

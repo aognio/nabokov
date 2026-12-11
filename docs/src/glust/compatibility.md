@@ -2,15 +2,15 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0048, see
+against the suite run of 2026-12-11 (Glust at patch 0050, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 39 of 39 suite cases pass, and all 188
-  package tests (glue packages, core library, app) and 381 end-to-end
+- Everything Nabokov uses works: 40 of 40 suite cases pass, and all 196
+  package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
-- 46 local patches were needed to get here. They fix generated Rust that
+- 50 local patches were needed to get here. They fix generated Rust that
   did not compile (a value used after it was moved, Rust keywords, some
   patterns), add missing stdlib functions, and improve the tools (`glust
   test`, error messages).
@@ -79,7 +79,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0048: **39 of 39 pass**.
+Result on 2026-12-11, with patches 0001 to 0050: **40 of 40 pass**.
 
 | Case | Covers |
 |---|---|
@@ -99,6 +99,7 @@ Result on 2026-12-11, with patches 0001 to 0048: **39 of 39 pass**.
 | `dicts` | `gleam/dict` |
 | `dynamic_messages` | `assert`, `let assert`, `echo` and `todo` with a message built at run time, not a literal (patch 0047) |
 | `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
+| `float_rounding` | `float.floor` and `float.ceiling` return a `Float`; `float.round` and `float.truncate` return an `Int` (patch 0049) |
 | `echo_pipeline` | `echo` as a pipeline step, with a message, and as an expression (patch 0029) |
 | `enum_fields` | A field of a type with several variants: shared by all variants, or narrowed by `Cat(..) as c` (patch 0028) |
 | `equality` | `==` and `!=` on custom, generic and record types |
@@ -125,11 +126,12 @@ Result on 2026-12-11, with patches 0001 to 0048: **39 of 39 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0048. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0050. Nabokov uses none
 of them.
 
 | Gap | What happens |
 |---|---|
+| Recursive custom types (`Branch(left: Tree, right: Tree)`, or two types that hold each other) | Rust rejects them: "recursive type has infinite size" (E0072). Glust does not put the inner value behind a `Box` yet (G0.40). `libs/jtd` keeps a schema as JSON for this reason |
 | Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
 | `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
@@ -150,7 +152,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and definition (patch 0048), but not yet the exact
   expression inside it.
-- **Local patches.** Nabokov depends on 48 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 50 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
