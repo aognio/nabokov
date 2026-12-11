@@ -1,0 +1,48 @@
+From 92ddf0dbc3924b477cace1c940d49f7710688e38 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 00:55:03 +0000
+Subject: [PATCH] Add list.flatten to the stdlib
+
+Gleam's list.flatten was missing, so a call to it failed type analysis
+(UnknownModuleValue). The Gleam declaration and the Rust function are
+added together, so the stdlib step check still passes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam/list.gleam | 4 ++++
+ crates/glust-stdlib/src/gleam_list.rs    | 4 ++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/crates/glust-stdlib/src/gleam/list.gleam b/crates/glust-stdlib/src/gleam/list.gleam
+index 21e07e2..9606f70 100644
+--- a/crates/glust-stdlib/src/gleam/list.gleam
++++ b/crates/glust-stdlib/src/gleam/list.gleam
+@@ -68,6 +68,10 @@ pub fn flat_map(over list: List(a), with fun: fn(a) -> List(b)) -> List(b) {
+   todo
+ }
+ 
++pub fn flatten(lists: List(List(a))) -> List(a) {
++  todo
++}
++
+ pub fn filter_map(list: List(a), with fun: fn(a) -> Result(b, e)) -> List(b) {
+   todo
+ }
+diff --git a/crates/glust-stdlib/src/gleam_list.rs b/crates/glust-stdlib/src/gleam_list.rs
+index fa366d6..6b177d0 100644
+--- a/crates/glust-stdlib/src/gleam_list.rs
++++ b/crates/glust-stdlib/src/gleam_list.rs
+@@ -84,6 +84,10 @@ pub fn flat_map<T, U>(list: Vec<T>, fun: impl Fn(T) -> Vec<U>) -> Vec<U> {
+     list.into_iter().flat_map(fun).collect()
+ }
+ 
++pub fn flatten<T>(lists: Vec<Vec<T>>) -> Vec<T> {
++    lists.into_iter().flatten().collect()
++}
++
+ pub fn filter_map<T, U, E>(list: Vec<T>, fun: impl Fn(T) -> Result<U, E>) -> Vec<U> {
+     list.into_iter().filter_map(|x| fun(x).ok()).collect()
+ }
+-- 
+2.43.0
+

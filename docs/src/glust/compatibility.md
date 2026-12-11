@@ -19,10 +19,11 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0018: **19 of 19 pass**.
+Result on 2026-12-11, with patches 0001 to 0020: **20 of 20 pass**.
 
 | Case | Covers |
 |---|---|
+| `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019) |
 | `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
 | `core_shapes` | Shapes that ordinary domain code mixes: string prefix patterns, a field read then the record, case subjects reused in arms, block operands, typed constants, empty lists |
 | `custom_types` | Custom types, labelled and unlabelled fields |
@@ -39,6 +40,6 @@ Result on 2026-12-11, with patches 0001 to 0018: **19 of 19 pass**.
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `qualified_constructor` | `option.Some` written with its module |
-| `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree` |
+| `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
 | `strings` | Escapes and string functions |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |

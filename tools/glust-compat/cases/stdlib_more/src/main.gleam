@@ -64,4 +64,5 @@ pub fn main() {
     |> string_tree.append("c")
     |> string_tree.prepend("a")
   io.println(string_tree.to_string(t))
+  io.println(show(list.flatten([[1], [], [2, 3]])))
 }

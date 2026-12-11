@@ -21,6 +21,7 @@ import nabokov_core/ids
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/source.{type Source}
 import nabokov_core/text
 
 pub const version = "0.1.0"
@@ -103,6 +104,10 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { show_revision(db, project, reference, revision, a) })
     ["tag", reference, ..tags] ->
       with_project(a, fn(db, project) { tag(db, project, reference, tags, a) })
+    ["source", "add"] -> with_project(a, fn(db, project) { add_source(db, project, a) })
+    ["source", "get", reference] ->
+      with_project(a, fn(db, project) { get_source(db, project, reference, a) })
+    ["source", "list"] -> with_project(a, fn(db, project) { list_sources(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
   }
 }
@@ -128,6 +133,9 @@ Commands:
       TYPE: derived_from inspired_by expands condenses contradicts supports
             revises supersedes combines splits references foreshadows explains
   classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
+  source add --type TYPE --title TITLE [--author NAME] [--date DATE]
+      [--url URL] [--notes TEXT]          source get SRC-000001    source list
+      TYPE: book article interview video document personal_note
   version          help
 
 Options: --db FILE (or NABOKOV_DB; default nabokov.db),
@@ -908,5 +916,100 @@ fn show_list(found: List(Artifact), options: Args) -> String {
             "\n",
           )
       }
+  }
+}
+
+// Sources --------------------------------------------------------------------
+
+fn add_source(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  let draft = case args.flag(a, "type"), args.flag(a, "title") {
+    Error(_), _ -> Error(Usage("source add needs --type TYPE"))
+    _, Error(_) -> Error(Usage("source add needs --title TITLE"))
+    Ok(code), Ok(title) ->
+      case source.parse_type(code) {
+        Error(message) -> Error(Usage(message))
+        Ok(t) ->
+          Ok(source.Draft(
+            title: title,
+            source_type: t,
+            author: args.flag_or(a, "author", ""),
+            date: args.flag_or(a, "date", ""),
+            url: args.flag_or(a, "url", ""),
+            notes: args.flag_or(a, "notes", ""),
+          ))
+      }
+  }
+  case draft {
+    Error(failure) -> Error(failure)
+    Ok(d) -> {
+      let ctx = context(a)
+      let source_id = glust_uuid.v7()
+      let event_id = glust_uuid.v7()
+      case
+        store.register_source(db, project.id, fn(number) {
+          source.register(ctx, project.id, number, d, source_id, event_id)
+        })
+      {
+        Ok(#(s, _)) -> Ok(show_source(s, a))
+        Error(message) -> Error(Refused(message))
+      }
+    }
+  }
+}
+
+fn get_source(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case source.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(ref) ->
+      case store.get_source(db, project.id, ref) {
+        Ok(s) -> Ok(show_source(s, a))
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+fn list_sources(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case store.list_sources(db, project.id) {
+    Error(message) -> Error(Storage(message))
+    Ok(sources) ->
+      case args.has(a, "json") {
+        True -> Ok(json.to_string(json.JArray(list.map(sources, source.snapshot))))
+        False ->
+          Ok(string.join(
+            list.map(sources, fn(s) {
+              source.alias(s) <> "  " <> source.type_code(s.source_type) <> "  " <> s.title
+            }),
+            "\n",
+          ))
+      }
+  }
+}
+
+fn show_source(s: Source, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(source.snapshot(s))
+    False -> {
+      let line = fn(label: String, value: Option(String)) {
+        case value {
+          Some(v) -> [label <> ": " <> v]
+          None -> []
+        }
+      }
+      let notes = case s.notes {
+        "" -> None
+        n -> Some(n)
+      }
+      string.join(
+        list.flatten([
+          [source.alias(s) <> "  " <> source.type_code(s.source_type) <> "  " <> s.title],
+          line("author", s.author),
+          line("date", option.map(s.date, dates.describe)),
+          line("url", s.url),
+          line("notes", notes),
+          ["id: " <> s.id],
+        ]),
+        "\n",
+      )
+    }
   }
 }

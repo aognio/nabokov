@@ -1,0 +1,5 @@
+long/long
+1|SRC-1
+plain|plain
+none or none
+a or none

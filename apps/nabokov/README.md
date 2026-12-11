@@ -8,8 +8,8 @@ Rust code of its own: every crate is reached through a glue package.
 |---|---|
 | `nabokov` | Commands, output, exit codes (0 done, 1 refused, 2 usage, 3 storage) |
 | `nabokov/args` | `--flag value` parsing |
-| `nabokov/store` | SQLite: projects, artifacts, revisions, links, search with snippets, append-only events |
-| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links) |
+| `nabokov/store` | SQLite: projects, artifacts, revisions, links, sources, search with snippets, append-only events |
+| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources) |
 | `nabokov/search_query` | Makes the author's words safe for SQLite full-text search |
 
 Try it (synthetic text only):
@@ -28,6 +28,8 @@ nabokov history 1 && nabokov show 1 1
 nabokov add --kind scene_draft --title "Harbour" --content "The ferry came in late."
 nabokov link 1 expands 2 --note "same evening"
 nabokov related 2 --depth 2
+nabokov source add --type book --title "A Synthetic Atlas" --date 1955
+nabokov source get SRC-000001
 nabokov list --historical 2017
 nabokov events --artifact 1
 ```

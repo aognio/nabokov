@@ -10,6 +10,7 @@ pub fn migrations() -> List(Migration) {
     Migration(1, "artifacts and events", migration_0001),
     Migration(2, "who made each revision", migration_0002),
     Migration(3, "links between artifacts", migration_0003),
+    Migration(4, "sources", migration_0004),
   ]
 }
 
@@ -115,4 +116,24 @@ CREATE TABLE links (
 );
 CREATE INDEX links_from ON links(from_id);
 CREATE INDEX links_to ON links(to_id);
+"
+
+/// FR-SRC-001: sources the author works from. Sources have their own
+/// number series (SRC-000001), kept in `counters` next to the artifact one.
+const migration_0004 = "
+ALTER TABLE counters ADD COLUMN last_source_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE sources (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  source_type TEXT NOT NULL,
+  author TEXT,
+  date_code TEXT,
+  url TEXT,
+  notes TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
 "

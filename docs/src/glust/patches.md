@@ -24,6 +24,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0016 | `==` on a type parameter: generic bounds include `PartialEq` |
 | 0017 | `glust build` retries deleting old build output after a passing I/O error (seen on FUSE mounts) |
 | 0018 | `GLUST_BUILD_DIR` puts the generated Cargo package outside the source tree, like `CARGO_TARGET_DIR`; all repo scripts use it |
+| 0019 | A variable from outside a `case` that a branch returns is cloned, so code after the `case` can still use it (was rustc E0382) |
+| 0020 | `list.flatten` added to the stdlib |
 
 Apply them with:
 

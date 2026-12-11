@@ -15,6 +15,7 @@ import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link, Link}
+import nabokov_core/source.{type Source, Source}
 
 pub type Project {
   Project(id: String, name: String, created_at: String)
@@ -611,8 +612,8 @@ fn all_revisions(rows: List(List(Value)), done: List(Revision)) -> Result(List(R
 // Events ---------------------------------------------------------------------
 
 /// One entry of the append-only log, as `events` shows it (FR-EVT-004).
-/// `subject` is the artifact's current alias, or "" when the event is not
-/// about an artifact.
+/// `subject` is the current alias of the artifact or source the event is
+/// about, or "" when it is about neither.
 pub type LoggedEvent {
   LoggedEvent(
     seq: Int,
@@ -634,7 +635,7 @@ pub fn events(db: Connection, project_id: String, artifact_id: String) -> Result
   case
     glust_sqlite.query(
       db,
-      "SELECT e.seq, e.event_type, a.kind, a.number, e.actor, e.occurred_at, e.payload FROM domain_events e LEFT JOIN artifacts a ON a.id = e.aggregate_id WHERE e.project_id = ?"
+      "SELECT e.seq, e.event_type, COALESCE(a.kind, CASE WHEN s.id IS NULL THEN NULL ELSE 'source' END), COALESCE(a.number, s.number), e.actor, e.occurred_at, e.payload FROM domain_events e LEFT JOIN artifacts a ON a.id = e.aggregate_id LEFT JOIN sources s ON s.id = e.aggregate_id WHERE e.project_id = ?"
         <> only
         <> " ORDER BY e.seq",
       params,
@@ -659,6 +660,7 @@ fn all_events(rows: List(List(Value)), done: List(LoggedEvent)) -> Result(List(L
 
 fn subject(kind: Value, number: Value) -> String {
   case kind, number {
+    Text("source"), Int(n) -> source.prefix <> "-" <> ids.format_number(n)
     Text(code), Int(n) ->
       case kinds.parse_kind(code) {
         Ok(k) -> ids.alias(k, n)
@@ -798,5 +800,171 @@ pub fn alias_of(db: Connection, artifact_id: String) -> String {
   {
     Ok([[kind, number]]) -> subject(kind, number)
     _ -> artifact_id
+  }
+}
+
+// Sources --------------------------------------------------------------------
+
+/// Reserve the project's next source number and store what `build` makes
+/// from it, with its event, in one transaction. If `build` fails, nothing is
+/// stored and the number is not used.
+pub fn register_source(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Source, DomainEvent), String),
+) -> Result(#(Source, DomainEvent), String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_source_number FROM counters WHERE project_id = ?", [
+          Text(project_id),
+        ])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(s, evt)) ->
+              case
+                glust_sqlite.execute(
+                  tx,
+                  "UPDATE counters SET last_source_number = ? WHERE project_id = ?",
+                  [Int(s.number), Text(project_id)],
+                )
+              {
+                Error(e) -> Error(e)
+                Ok(_) ->
+                  case insert_source(tx, s) {
+                    Error(e) -> Error(e)
+                    Ok(_) ->
+                      case append(tx, evt) {
+                        Error(e) -> Error(e)
+                        Ok(_) -> Ok(#(s, evt))
+                      }
+                  }
+              }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(value) -> Ok(value)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn insert_source(tx: Connection, s: Source) {
+  glust_sqlite.execute(
+    tx,
+    "INSERT INTO sources (id, project_id, number, title, source_type, author, date_code, url, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      Text(s.id),
+      Text(s.project_id),
+      Int(s.number),
+      Text(s.title),
+      Text(source.type_code(s.source_type)),
+      maybe_text(s.author),
+      case s.date {
+        option.Some(d) -> Text(dates.to_code(d))
+        option.None -> Null
+      },
+      maybe_text(s.url),
+      Text(s.notes),
+      Text(s.created_by),
+      Text(s.created_at),
+    ],
+  )
+}
+
+fn maybe_text(value: option.Option(String)) -> Value {
+  case value {
+    option.Some(v) -> Text(v)
+    option.None -> Null
+  }
+}
+
+const source_columns = "id, project_id, number, title, source_type, author, date_code, url, notes, created_by, created_at"
+
+pub fn get_source(db: Connection, project_id: String, reference: source.Reference) -> Result(Source, String) {
+  let #(where, key, shown) = case reference {
+    source.ByNumber(n) -> #("number = ?", Int(n), source.prefix <> "-" <> ids.format_number(n))
+    source.ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> source_columns <> " FROM sources WHERE project_id = ? AND " <> where,
+      [Text(project_id), key],
+    )
+  {
+    Ok([row]) -> to_source(row)
+    Ok(_) -> Error("no source " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Sources of a project by number.
+pub fn list_sources(db: Connection, project_id: String) -> Result(List(Source), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> source_columns <> " FROM sources WHERE project_id = ? ORDER BY number",
+      [Text(project_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_sources(rows, [])
+  }
+}
+
+fn all_sources(rows: List(List(Value)), done: List(Source)) -> Result(List(Source), String) {
+  case rows {
+    [] -> Ok(list.reverse(done))
+    [row, ..rest] ->
+      case to_source(row) {
+        Ok(s) -> all_sources(rest, [s, ..done])
+        Error(message) -> Error(message)
+      }
+  }
+}
+
+fn to_source(row: List(Value)) -> Result(Source, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(title),
+      Text(type_code),
+      author,
+      date_code,
+      url,
+      Text(notes),
+      Text(by),
+      Text(at),
+    ] -> {
+      let date = case date_code {
+        Text(code) ->
+          case dates.parse(code) {
+            Ok(d) -> Ok(option.Some(d))
+            Error(message) -> Error(message)
+          }
+        _ -> Ok(option.None)
+      }
+      case source.parse_type(type_code), date {
+        Ok(t), Ok(d) ->
+          Ok(Source(id, project_id, number, title, t, optional_text(author), d, optional_text(url), notes, by, at))
+        Error(message), _ -> Error(message)
+        _, Error(message) -> Error("source " <> id <> " has a damaged date: " <> message)
+      }
+    }
+    _ -> Error("unexpected row in sources")
+  }
+}
+
+fn optional_text(value: Value) -> option.Option(String) {
+  case value {
+    Text(v) -> option.Some(v)
+    _ -> option.None
   }
 }

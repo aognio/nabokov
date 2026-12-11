@@ -19,7 +19,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 3"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 4"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -118,6 +118,20 @@ check "related says how far" "$("$n" related 1 --depth 2 | tail -1 | grep -o '(2
 check "related by type" "$("$n" related 1 --type contradicts | awk '{print $1}')" "NOT-000005"
 check "bad depth refused" "$(code "$n" related 1 --depth 9)" 2
 
+# Sources (N3.1): their own number series, SRC-000001 and up.
+check "source add" "$("$n" source add --type book --title "A Synthetic Atlas" --author "Ada Example" --date 1955 --url https://example.org/atlas | head -1)" "SRC-000001  book  A Synthetic Atlas"
+check "source get" "$("$n" source get SRC-000001 | sed -n 2,4p | tr '\n' '|')" "author: Ada Example|date: 1955|url: https://example.org/atlas|"
+check "source numbers are their own" "$("$n" source add --type personal_note --title "Walk notes" | head -1)" "SRC-000002  personal_note  Walk notes"
+check "artifact numbers unchanged by sources" "$("$n" add --kind idea --title "After sources" --content "Written after the sources." | head -1 | cut -c1-3)" "IDE"
+check "missing fields stay empty" "$("$n" source get 2 --json | grep -o '"author":null,"date":null,"url":null')" '"author":null,"date":null,"url":null'
+check "source list" "$("$n" source list | awk '{print $1}' | tr '\n' ' ')" "SRC-000001 SRC-000002 "
+check "bad source type is a usage error" "$(code "$n" source add --type podcast --title X)" 2
+check "source without title refused" "$(code "$n" source add --type book --title " ")" 1
+check "source URL must be a web address" "$(code "$n" source add --type book --title X --url example.org)" 1
+check "refused source uses no number" "$("$n" source add --type video --title Clip | head -1 | cut -c1-10)" "SRC-000003"
+check "unknown source refused" "$(code "$n" source get SRC-000099)" 1
+check "source event in the log" "$("$n" events | grep SourceRegistered | head -1 | awk '{print $4, $5}')" "SourceRegistered SRC-000001"
+
 # Migration 0002 on an older database: take the column away again, as a
 # schema-1 file would be, and let `init` upgrade it (0003 is already there). The actors must come
 # back from the event log, not as "unknown". (Needs python3 for sqlite.)
@@ -130,7 +144,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 3"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 4"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
