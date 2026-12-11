@@ -400,25 +400,49 @@ pub fn list_artifacts(db: Connection, project_id: String, kind: String) -> Resul
 /// Full-text search over titles and contents, best match first.
 /// The author's words are made safe for FTS5 first (see `search_query`), so
 /// `half-burned` or `keeper's` search for those words instead of failing.
-pub fn search(db: Connection, project_id: String, words: String) -> Result(List(Artifact), String) {
+/// A search result: the artifact and a short piece of the matching text,
+/// with the matched words in [brackets] (FR-SRCH-002).
+pub type Hit {
+  Hit(artifact: Artifact, snippet: String)
+}
+
+pub fn search(db: Connection, project_id: String, words: String) -> Result(List(Hit), String) {
   case search_query.to_fts(words) {
     Error(Nil) -> Ok([])
     Ok(query) -> run_search(db, project_id, query)
   }
 }
 
-fn run_search(db: Connection, project_id: String, query: String) -> Result(List(Artifact), String) {
+fn run_search(db: Connection, project_id: String, query: String) -> Result(List(Hit), String) {
   case
     glust_sqlite.query(
       db,
       "SELECT "
         <> qualified_columns()
+        // Column -1: FTS5 picks the column (title or text) that matched best.
+        <> ", snippet(artifact_search, -1, '[', ']', '...', 10)"
         <> " FROM artifact_search s JOIN artifacts a ON a.id = s.artifact_id WHERE artifact_search MATCH ? AND a.project_id = ? ORDER BY rank",
       [Text(query), Text(project_id)],
     )
   {
     Error(SqlError(message)) -> Error("search failed: " <> message)
-    Ok(rows) -> all_artifacts(rows, [])
+    Ok(rows) -> all_hits(rows, [])
+  }
+}
+
+fn all_hits(rows: List(List(Value)), done: List(Hit)) -> Result(List(Hit), String) {
+  case rows {
+    [] -> Ok(list.reverse(done))
+    [row, ..rest] ->
+      // The snippet is the last column; the artifact's columns come first.
+      case list.reverse(row) {
+        [Text(snippet), ..columns_reversed] ->
+          case to_artifact(list.reverse(columns_reversed)) {
+            Ok(a) -> all_hits(rest, [Hit(a, snippet), ..done])
+            Error(e) -> Error(e)
+          }
+        _ -> Error("unexpected row in search results")
+      }
   }
 }
 

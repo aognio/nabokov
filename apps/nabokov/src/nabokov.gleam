@@ -529,8 +529,33 @@ fn search(db: Connection, project: store.Project, words: String, a: Args) -> Res
       case parse_filter(a), store.search(db, project.id, words) {
         Error(f), _ -> Error(f)
         _, Error(message) -> Error(Refused(message))
-        Ok(wanted), Ok(found) -> Ok(show_list(filter.apply(wanted, found), a))
+        Ok(wanted), Ok(found) ->
+          Ok(show_hits(list.filter(found, fn(hit) { filter.matches(wanted, hit.artifact) }), a))
       }
+  }
+}
+
+/// Like `show_list`, with the matching piece of text under each result.
+fn show_hits(found: List(store.Hit), options: Args) -> String {
+  case args.has(options, "json"), found {
+    True, _ ->
+      json.to_string(json.JArray(list.map(found, fn(hit) {
+        case artifact.snapshot(hit.artifact) {
+          json.JObject(fields) ->
+            json.JObject(list.append(fields, [#("snippet", json.JString(hit.snippet))]))
+          other -> other
+        }
+      })))
+    False, [] -> "no artifacts"
+    False, _ ->
+      string.join(
+        list.map(found, fn(hit) {
+          let a = hit.artifact
+          artifact.alias(a) <> "  " <> a.title <> "  [" <> kinds.canon_code(a.canon) <> "]\n    "
+          <> text.squash_whitespace(hit.snippet)
+        }),
+        "\n",
+      )
   }
 }
 

@@ -48,7 +48,9 @@ check "revise" "$("$n" revise 2 --content "Rain on the glass." | sed -n 2p)" \
   "kind: scene_draft, epistemic: unverified, canon: not_applicable, revision 2"
 check "same text refused" "$(code "$n" revise 2 --content "Rain on the glass.")" 1
 check "tag" "$("$n" tag 2 character:Vera | sed -n 3p)" "tags: character:Vera"
-check "search finds the latest text" "$("$n" search glass)" "SCN-000002  Rain  [not_applicable]"
+check "search finds the latest text" "$("$n" search glass | head -1)" "SCN-000002  Rain  [not_applicable]"
+check "search shows the matching words" "$("$n" search glass | sed -n 2p)" "    Rain on the [glass]."
+check "search json has the snippet" "$("$n" search glass --json | grep -o '"snippet":"[^"]*"')" '"snippet":"Rain on the [glass]."'
 check "search misses the old text" "$("$n" search window)" "no artifacts"
 # Words that mean something to FTS5 must still search as plain words.
 check "hyphen searches as a phrase" "$("$n" search lost-letters | grep -o SCN-000001)" "SCN-000001"
