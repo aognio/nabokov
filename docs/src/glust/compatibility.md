@@ -19,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0037: **33 of 33 pass**.
+Result on 2026-12-11, with patches 0001 to 0039: **33 of 33 pass**.
 
 | Case | Covers |
 |---|---|
@@ -60,7 +60,7 @@ Result on 2026-12-11, with patches 0001 to 0037: **33 of 33 pass**.
 ## Known gaps
 
 These are refused with a clear error, or differ from Gleam, as of patch
-0037. Nabokov uses none of them.
+0039. Nabokov uses none of them.
 
 | Gap | What happens |
 |---|---|

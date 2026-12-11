@@ -24,6 +24,11 @@ for p in "${packages[@]}"; do
   export GLUST_BUILD_DIR="$build_root/${p//\//_}"
   if ! glust test --path "$p" 2>"$p/.test.log"; then
     failed=$((failed+1)); tail -20 "$p/.test.log"; echo "PACKAGE FAILED: $p (glust test)"
+  elif grep -q '^warning: [A-Z]' "$p/.test.log"; then
+    # Gleam's own warnings (Glust patch 0038) start with a capital letter;
+    # rustc's do not. Like rustc warnings, they should be zero.
+    failed=$((failed+1)); grep -A8 '^warning: [A-Z]' "$p/.test.log"
+    echo "PACKAGE FAILED: $p (Gleam warnings)"
   elif [ -f "$p/examples/check.sh" ] && ! bash "$p/examples/check.sh"; then
     failed=$((failed+1)); echo "PACKAGE FAILED: $p (examples/check.sh)"
   fi

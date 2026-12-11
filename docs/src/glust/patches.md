@@ -43,6 +43,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0035 | `@internal` types, constants and functions stay `pub`, so other modules of the package can use them |
 | 0036 | `as` patterns over records and string literals, record patterns that mix positional and labelled arguments, and list-bound names that another clause binds outside a list |
 | 0037 | Division and remainder by zero give zero, as in Gleam (Rust panicked or gave infinity); `<>` works in guards and in constants |
+| 0038 | Gleam's own warnings are shown (unused imports, variables, deprecated calls); they were dropped, and inference used the placeholder path `module.gleam` |
+| 0039 | Parse and type errors print as `gleam build` prints them (file, line, column, source, hint), not as Rust debug values with byte offsets |
 
 Apply them with:
 

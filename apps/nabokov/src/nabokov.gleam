@@ -15,11 +15,12 @@ import glust_uuid
 import nabokov/args.{type Args}
 import nabokov/json_bridge
 import nabokov/mcp
+import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
-import nabokov_core/event.{type Context, Context}
+import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/ids
 import nabokov_core/json
@@ -29,12 +30,6 @@ import nabokov_core/source.{type Source}
 import nabokov_core/text
 
 pub const version = "0.1.0"
-
-pub type Failure {
-  Refused(String)
-  Usage(String)
-  Storage(String)
-}
 
 pub fn main() {
   let code = case args.parse(process.arguments()) {
@@ -206,8 +201,8 @@ fn with_project(
     Error(_) -> Error(Usage("say which project with --project NAME or NABOKOV_PROJECT"))
     Ok(name) ->
       with_db(a, fn(db) {
-        case store.find_project(db, name) {
-          Error(message) -> Error(Refused(message))
+        case service.find_project(db, name) {
+          Error(failure) -> Error(failure)
           Ok(project) -> body(db, project)
         }
       })
@@ -215,29 +210,21 @@ fn with_project(
 }
 
 fn context(a: Args) -> Context {
-  Context(
-    actor: kinds.parse_actor(args.flag_or(a, "as", "author")),
-    now: glust_time.now_rfc3339(),
-    correlation_id: glust_uuid.v7(),
-  )
+  service.context(kinds.parse_actor(args.flag_or(a, "as", "author")))
 }
 
 // Commands ------------------------------------------------------------------
 
 fn create_project(db: Connection, name: String) -> Result(String, Failure) {
-  case string.trim(name) {
-    "" -> Error(Usage("a project needs a name"))
-    trimmed ->
-      case store.create_project(db, glust_uuid.v7(), trimmed, glust_time.now_rfc3339()) {
-        Ok(project) -> Ok("created project " <> project.name)
-        Error(message) -> Error(Refused(message))
-      }
+  case service.create_project(db, name) {
+    Ok(project) -> Ok("created project " <> project.name)
+    Error(failure) -> Error(failure)
   }
 }
 
 fn list_projects(db: Connection, a: Args) -> Result(String, Failure) {
-  case store.list_projects(db) {
-    Error(message) -> Error(Storage(message))
+  case service.list_projects(db) {
+    Error(failure) -> Error(failure)
     Ok(projects) ->
       case args.has(a, "json") {
         True ->
@@ -256,41 +243,24 @@ fn list_projects(db: Connection, a: Args) -> Result(String, Failure) {
 fn add(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
   case new_artifact(a) {
     Error(failure) -> Error(failure)
-    Ok(input) -> {
-      let ctx = context(a)
-      let artifact_id = glust_uuid.v7()
-      let event_id = glust_uuid.v7()
-      let hash = glust_hash.sha256_text(input.content)
-      let captured =
-        store.capture(db, project.id, fn(number) {
-          artifact.capture(ctx, project.id, number, input, artifact_id, hash, event_id)
-        })
-      case captured {
-        Ok(#(a2, _)) -> {
-          warn_duplicates(db, a2)
-          Ok(show(a2, a))
+    Ok(input) ->
+      case service.capture(db, project, input, context(a)) {
+        Ok(#(captured, same)) -> {
+          warn_duplicates(same)
+          Ok(show(captured, a))
         }
-        Error(message) -> Error(Refused(message))
+        Error(failure) -> Error(failure)
       }
-    }
   }
 }
 
 /// FR-ART-012: capturing the same text twice is allowed, but the author
 /// should know. The warning goes to standard error, so `--json` output
 /// stays clean.
-fn warn_duplicates(db: Connection, captured: Artifact) -> Nil {
-  case store.with_hash(db, captured.project_id, captured.content_hash) {
-    Ok(same) ->
-      case list.filter(same, fn(other) { other.id != captured.id }) {
-        [] -> Nil
-        others ->
-          io.println_error(
-            "nabokov: note: the same text is already in "
-            <> string.join(list.map(others, artifact.alias), ", "),
-          )
-      }
-    Error(_) -> Nil
+fn warn_duplicates(same: List(String)) -> Nil {
+  case same {
+    [] -> Nil
+    _ -> io.println_error("nabokov: note: the same text is already in " <> string.join(same, ", "))
   }
 }
 
@@ -446,14 +416,7 @@ fn split_dimension(code: String) -> Result(artifact.DatedReference, String) {
 }
 
 fn find(db: Connection, project: store.Project, reference: String) -> Result(Artifact, Failure) {
-  case ids.parse_reference(reference) {
-    Error(message) -> Error(Usage(message))
-    Ok(r) ->
-      case store.get(db, project.id, r) {
-        Ok(found) -> Ok(found)
-        Error(message) -> Error(Refused(message))
-      }
-  }
+  service.find(db, project, reference)
 }
 
 fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
@@ -794,9 +757,9 @@ fn list_artifacts(db: Connection, project: store.Project, a: Args) -> Result(Str
   case parse_filter(a) {
     Error(f) -> Error(f)
     Ok(wanted) ->
-      case store.list_artifacts(db, project.id, "") {
-        Error(message) -> Error(Storage(message))
-        Ok(found) -> Ok(show_list(filter.apply(wanted, found), a))
+      case service.list_artifacts(db, project, wanted) {
+        Error(failure) -> Error(failure)
+        Ok(found) -> Ok(show_list(found, a))
       }
   }
 }
@@ -850,11 +813,13 @@ fn search(db: Connection, project: store.Project, words: String, a: Args) -> Res
   case string.trim(words) {
     "" -> Error(Usage("say what to search for: nabokov search WORDS"))
     _ ->
-      case parse_filter(a), store.search(db, project.id, words) {
-        Error(f), _ -> Error(f)
-        _, Error(message) -> Error(Refused(message))
-        Ok(wanted), Ok(found) ->
-          Ok(show_hits(list.filter(found, fn(hit) { filter.matches(wanted, hit.artifact) }), a))
+      case parse_filter(a) {
+        Error(f) -> Error(f)
+        Ok(wanted) ->
+          case service.search(db, project, words, wanted) {
+            Error(failure) -> Error(failure)
+            Ok(found) -> Ok(show_hits(found, a))
+          }
       }
   }
 }

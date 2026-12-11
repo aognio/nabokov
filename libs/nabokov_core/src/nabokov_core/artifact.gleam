@@ -15,7 +15,7 @@ import nabokov_core/event.{type Context, type DomainEvent}
 import nabokov_core/ids
 import nabokov_core/kinds.{
   type ArtifactKind, type CanonStatus, type EpistemicStatus, Approved, Author,
-  Candidate, Exploratory, NotApplicable, Rejected, Superseded,
+  Candidate, Exploratory, NotApplicable, Superseded,
 }
 import nabokov_core/json.{JArray, JInt, JNull, JObject, JString}
 

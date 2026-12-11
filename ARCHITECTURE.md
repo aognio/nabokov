@@ -103,6 +103,6 @@ Tags and dates are stored as JSON text for now.
 
 ## Known limits
 
-- Glust is patched locally (`patches/glust/`, 0001 to 0037). Building needs
+- Glust is patched locally (`patches/glust/`, 0001 to 0039). Building needs
   a Glust with those patches.
 - No records of functions and no list constants until Glust supports them.
