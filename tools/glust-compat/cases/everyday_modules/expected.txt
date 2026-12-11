@@ -1,0 +1,8 @@
+ana: 6
+pen,mug
+["a", "b"]
+office kitchen gift
+42
+1two3.0
+0
+top pen

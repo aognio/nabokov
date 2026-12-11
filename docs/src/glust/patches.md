@@ -69,6 +69,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0061 | `gleam/float` gains `parse`, `compare`, `min`, `max`, `clamp`, `negate`, `sum`, `product`, `power`, `square_root`, `modulo`, `loosely_equals`, with Gleam's labels and error cases. Stdlib fixture `floats.gleam`, compat case `everyday_floats` |
 | 0062 | `list.fold_until` and its type `list.ContinueOrStop` (`Continue`, `Stop`). Stdlib fixture `fold_until.gleam`, compat case `fold_until` |
 | 0063 | `string.pop_grapheme`, splitting off the first code point. Stdlib fixture `pop_grapheme.gleam`, compat case `everyday_strings` |
+| 0064 | A function returned by a function type (`fn(Int) -> fn() -> Int`) is an `Rc<dyn Fn>`; closures of that type wrap their result in `Rc::new`; a curried named function used as a value boxes what it returns; a local function value passed to a named function is called through a closure (but not a parameter of the enclosing function, which would make a recursive call instantiate without end). Fixture `typed_curried.gleam`, compat cases `curried_functions` and `everyday_modules` |
 
 Apply them with:
 
