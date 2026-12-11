@@ -2,15 +2,15 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0050, see
+against the suite run of 2026-12-11 (Glust at patch 0051, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 40 of 40 suite cases pass, and all 196
+- Everything Nabokov uses works: 42 of 42 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
-- 50 local patches were needed to get here. They fix generated Rust that
+- 51 local patches were needed to get here. They fix generated Rust that
   did not compile (a value used after it was moved, Rust keywords, some
   patterns), add missing stdlib functions, and improve the tools (`glust
   test`, error messages).
@@ -26,6 +26,7 @@ From the Rust that Glust generated for Nabokov (`glust build`, debug):
 | Package and module `a/b` | One crate; module `a_b` in its own file (`nabokov_core_artifact.rs`) |
 | Custom type with one constructor | `struct`, with `#[derive(Clone, Debug, PartialEq)]` |
 | Custom type with several constructors | `enum` with the same derives |
+| A field that leads back to its own type (`Node(left: Tree, ..)`, `next: Option(Chain)`) | `Box<T>`; built with `Box::new`, opened by field reads and patterns (patch 0051). A list or dict field is not boxed |
 | `Int`, `Float`, `Bool`, `String` | `i64`, `f64`, `bool`, `String` |
 | `Nil` | `()` |
 | `List(a)` | `Vec<T>`, cloned when a value is used again |
@@ -79,7 +80,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0050: **40 of 40 pass**.
+Result on 2026-12-11, with patches 0001 to 0051: **42 of 42 pass**.
 
 | Case | Covers |
 |---|---|
@@ -115,6 +116,8 @@ Result on 2026-12-11, with patches 0001 to 0050: **40 of 40 pass**.
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
+| `recursive_types` | Types that hold themselves: directly (`Node(left: Tree, ..)`), through an `Option`, through another type (`Wrapped` and `Shape`), generically, and imported from another module; nested patterns below them, guards, `let`, field access, record update, a constructor passed as a function (patch 0051) |
+| `record_update_boxed` | Record update (`Link(..c, next: End)`) and a labelled pattern with `..` on a record whose field is boxed (patch 0051) |
 | `pipe_from_variable` | A pipeline that starts from a variable or a record field leaves it usable afterwards (patch 0044) |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
@@ -126,12 +129,11 @@ Result on 2026-12-11, with patches 0001 to 0050: **40 of 40 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0050. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0051. Nabokov uses none
 of them.
 
 | Gap | What happens |
 |---|---|
-| Recursive custom types (`Branch(left: Tree, right: Tree)`, or two types that hold each other) | Rust rejects them: "recursive type has infinite size" (E0072). Glust does not put the inner value behind a `Box` yet (G0.40). `libs/jtd` keeps a schema as JSON for this reason |
 | Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
 | `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
@@ -152,7 +154,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and definition (patch 0048), but not yet the exact
   expression inside it.
-- **Local patches.** Nabokov depends on 50 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 51 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

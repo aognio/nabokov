@@ -56,6 +56,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0048 | Glust's own refusals ("not supported yet") name the file, line and definition: `src/sized.gleam:5:1: in function `wide` of module `sized`: ...`. Tested in `glust-cli/tests/glust_test.rs` |
 | 0049 | `float.floor` and `float.ceiling` return a `Float`, as in Gleam (they returned an `Int`, so `float.floor(x) == x` did not type-check). Compat case `float_rounding` |
 | 0050 | A package that has `src/` compiles only `src/`, `test/` and `dev/`, as `gleam` does. A nested example project under `examples/` that used another package was compiled too and failed with "cannot resolve imports". Tested in `glust-cli/tests/glust_test.rs` |
+| 0051 | A recursive custom type (one that holds itself, directly or through an `Option`, a tuple or another type of the same module) keeps that field in a `Box`, so rustc no longer fails with E0072 "recursive type has infinite size". Construction, constructor values, field access, record update and patterns (also nested, in guards and in `let`) go through the box. Lists and dicts are not boxed. Compat case `recursive_types`; unit test `recursive_fields_are_boxed` |
 
 Apply them with:
 
