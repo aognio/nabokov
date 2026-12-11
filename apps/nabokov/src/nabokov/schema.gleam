@@ -15,6 +15,7 @@ pub fn migrations() -> List(Migration) {
     Migration(6, "imported conversations", migration_0006),
     Migration(7, "source spans", migration_0007),
     Migration(8, "search over sources and messages", migration_0008),
+    Migration(9, "compositions", migration_0009),
   ]
 }
 
@@ -229,4 +230,37 @@ INSERT INTO source_search (title, body, project_id, source_id, message_id)
 INSERT INTO source_search (title, body, project_id, source_id, message_id)
   SELECT COALESCE(m.speaker, ''), m.text, s.project_id, m.source_id, m.id
   FROM messages m JOIN sources s ON s.id = m.source_id;
+"
+
+/// FR-CMP-001 to 004: compositions arrange references to artifacts. They
+/// never copy text. Items are kept by position; `pinned_revision` is NULL
+/// when the item follows the artifact's latest revision. `version` counts
+/// changes, so two writers cannot overwrite each other unseen.
+const migration_0009 = "
+ALTER TABLE counters ADD COLUMN last_composition_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE compositions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  form TEXT NOT NULL CHECK (form IN ('scene', 'sequence', 'chapter', 'act', 'subplot',
+    'character_arc', 'montage', 'manuscript', 'other')),
+  notes TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE TABLE composition_items (
+  id TEXT PRIMARY KEY,
+  composition_id TEXT NOT NULL REFERENCES compositions(id),
+  position INTEGER NOT NULL CHECK (position >= 1),
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  pinned_revision INTEGER CHECK (pinned_revision IS NULL OR pinned_revision >= 1),
+  note TEXT NOT NULL,
+  UNIQUE (composition_id, position),
+  FOREIGN KEY (artifact_id, pinned_revision) REFERENCES artifact_revisions(artifact_id, revision)
+);
+CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
 "

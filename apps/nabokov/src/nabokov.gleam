@@ -25,6 +25,7 @@ import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
 import nabokov_core/source.{type Source}
@@ -129,6 +130,38 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { show_conversation(db, project, reference, a) })
     ["conversation", "list"] -> with_project(a, fn(db, project) { list_conversations(db, project, a) })
     ["span", "add", reference] -> with_project(a, fn(db, project) { add_span(db, project, reference, a) })
+    ["composition", "create"] -> with_project(a, fn(db, project) { create_composition(db, project, a) })
+    ["composition", "list"] -> with_project(a, fn(db, project) { list_compositions(db, project, a) })
+    ["composition", "show", reference] ->
+      with_project(a, fn(db, project) { show_composition(db, project, reference, a) })
+    ["composition", "add", reference, artifact_ref] ->
+      with_project(a, fn(db, project) {
+        use pin <- usage_then(pin_flags(a, service_follow()))
+        use at <- usage_then(optional_int_flag(a, "at"))
+        change(db, project, reference, service.AddItem(artifact_ref, pin, args.flag_or(a, "note", ""), at), a)
+      })
+    ["composition", "move", reference, from, to] ->
+      with_project(a, fn(db, project) {
+        use f <- usage_then(position_word(from))
+        use t <- usage_then(position_word(to))
+        change(db, project, reference, service.MoveItem(f, t), a)
+      })
+    ["composition", "remove", reference, position] ->
+      with_project(a, fn(db, project) {
+        use p <- usage_then(position_word(position))
+        change(db, project, reference, service.RemoveItem(p), a)
+      })
+    ["composition", "note", reference, position, ..words] ->
+      with_project(a, fn(db, project) {
+        use p <- usage_then(position_word(position))
+        change(db, project, reference, service.AnnotateItem(p, string.join(words, " ")), a)
+      })
+    ["composition", "pin", reference, position, which] ->
+      with_project(a, fn(db, project) {
+        use p <- usage_then(position_word(position))
+        use pin <- usage_then(pin_word(which))
+        change(db, project, reference, service.PinItem(p, pin), a)
+      })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
   }
 }
@@ -175,6 +208,16 @@ Commands:
            neither means the whole message
       SPAN in another source: [--locator WHERE] [--quote TEXT]
            (WHERE such as p. 112)
+  composition create --title TITLE --form FORM [--notes TEXT]
+      FORM: scene, sequence, chapter, act, subplot, character_arc,
+      montage, manuscript or other
+  composition list      composition show CMP-000001
+  composition add CMP REF [--at N] [--pin N | --pin-current] [--note TEXT]
+      add an artifact; it follows its latest revision unless pinned
+  composition move CMP FROM TO    composition remove CMP N
+  composition note CMP N [TEXT]   (no TEXT clears the note)
+  composition pin CMP N REVISION|current|latest
+      items are named by position, from 1; artifacts are never changed
   mcp              serve the database to an AI client over MCP (stdio)
   doctor           check the database (integrity, numbers, events, links)
   backup PATH      write a consistent copy, then check it
@@ -511,10 +554,10 @@ fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Re
   case find(db, project, reference) {
     Error(f) -> Error(f)
     Ok(found) ->
-      case store.links_of(db, found.id), service.spans_of(db, found) {
-        Error(message), _ -> Error(Storage(message))
-        _, Error(f) -> Error(f)
-        Ok(links), Ok(spans) -> {
+      case store.links_of(db, found.id), service.spans_of(db, found), service.compositions_with(db, found) {
+        Error(message), _, _ -> Error(Storage(message))
+        _, Error(f), _ | _, _, Error(f) -> Error(f)
+        Ok(links), Ok(spans), Ok(places) -> {
           let current = list.filter(links, link.is_open)
           case args.has(a, "json") {
             True ->
@@ -522,6 +565,13 @@ fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Re
                 json.JObject(fields) ->
                   Ok(json.to_string(json.JObject(list.append(fields, [
                     #("links", json.JArray(list.map(current, link.snapshot))),
+                    #("compositions", json.JArray(list.map(places, fn(p) {
+                      json.JObject([
+                        #("composition", json.JString(p.0)),
+                        #("title", json.JString(p.1)),
+                        #("position", json.JInt(p.2)),
+                      ])
+                    }))),
                   ]))))
                 other -> Ok(json.to_string(other))
               }
@@ -534,7 +584,16 @@ fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Re
                 [] -> ""
                 _ -> "\n\n" <> spans_text(spans)
               }
-              Ok(show(found, a) <> links_part <> spans_part)
+              let places_part = case places {
+                [] -> ""
+                _ ->
+                  "\n\nin compositions:\n"
+                  <> string.join(
+                    list.map(places, fn(p) { "  " <> p.0 <> " item " <> int.to_string(p.2) <> "  " <> p.1 }),
+                    "\n",
+                  )
+              }
+              Ok(show(found, a) <> links_part <> spans_part <> places_part)
             }
           }
         }
@@ -1230,6 +1289,132 @@ fn show_source(s: Source, a: Args) -> String {
         "\n",
       )
     }
+  }
+}
+
+// Compositions ---------------------------------------------------------------
+
+fn service_follow() -> composition.PinChoice {
+  composition.FollowLatest
+}
+
+fn usage_then(outcome: Result(a, String), next: fn(a) -> Result(b, Failure)) -> Result(b, Failure) {
+  case outcome {
+    Ok(value) -> next(value)
+    Error(message) -> Error(Usage(message))
+  }
+}
+
+fn position_word(word: String) -> Result(Int, String) {
+  case int.parse(word) {
+    Ok(n) if n >= 1 -> Ok(n)
+    _ -> Error("a position is a whole number from 1; got " <> word)
+  }
+}
+
+fn optional_int_flag(a: Args, name: String) -> Result(Option(Int), String) {
+  case args.flag(a, name) {
+    Error(Nil) -> Ok(None)
+    Ok(word) ->
+      case int.parse(word) {
+        Ok(n) -> Ok(Some(n))
+        Error(Nil) -> Error("--" <> name <> " needs a whole number; got " <> word)
+      }
+  }
+}
+
+fn pin_flags(a: Args, default: composition.PinChoice) -> Result(composition.PinChoice, String) {
+  case args.flag(a, "pin"), args.has(a, "pin-current") {
+    Ok(_), True -> Error("use --pin N or --pin-current, not both")
+    Ok(word), False ->
+      case int.parse(word) {
+        Ok(n) -> Ok(composition.PinRevision(n))
+        Error(Nil) -> Error("--pin needs a revision number; got " <> word)
+      }
+    Error(Nil), True -> Ok(composition.PinCurrent)
+    Error(Nil), False -> Ok(default)
+  }
+}
+
+fn pin_word(word: String) -> Result(composition.PinChoice, String) {
+  case word, int.parse(word) {
+    "current", _ -> Ok(composition.PinCurrent)
+    "latest", _ -> Ok(composition.FollowLatest)
+    _, Ok(n) -> Ok(composition.PinRevision(n))
+    _, Error(Nil) -> Error("pin to a revision number, current or latest; got " <> word)
+  }
+}
+
+fn create_composition(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case args.flag(a, "title"), args.flag(a, "form") {
+    Error(_), _ -> Error(Usage("composition create needs --title TITLE"))
+    _, Error(_) -> Error(Usage("composition create needs --form FORM"))
+    Ok(title), Ok(form) ->
+      case service.create_composition(db, project, title, form, args.flag_or(a, "notes", ""), context(a)) {
+        Error(f) -> Error(f)
+        Ok(c) -> render_composition(db, project, c, a)
+      }
+  }
+}
+
+fn change(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  what: service.CompositionChange,
+  a: Args,
+) -> Result(String, Failure) {
+  case service.change_composition(db, project, reference, what, context(a)) {
+    Error(f) -> Error(f)
+    Ok(c) -> render_composition(db, project, c, a)
+  }
+}
+
+fn list_compositions(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.list_compositions(db, project) {
+    Error(f) -> Error(f)
+    Ok(all) ->
+      case args.has(a, "json") {
+        True -> Ok(json.to_string(json.JArray(list.map(all, composition.snapshot))))
+        False -> Ok(string.join(list.map(all, service.composition_line), "\n"))
+      }
+  }
+}
+
+fn show_composition(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case service.find_composition(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(c) -> render_composition(db, project, c, a)
+  }
+}
+
+fn render_composition(db: Connection, project: store.Project, c: Composition, a: Args) -> Result(String, Failure) {
+  case service.view_composition(db, project, c) {
+    Error(f) -> Error(f)
+    Ok(views) ->
+      case args.has(a, "json") {
+        True -> Ok(json.to_string(service.composition_json(c, views)))
+        False -> {
+          let notes = case c.notes {
+            "" -> []
+            n -> ["notes: " <> n]
+          }
+          let items = list.map(views, fn(v) {
+            let state = case v.item.pin {
+              None -> "latest, revision " <> int.to_string(v.shown_revision)
+              Some(r) if r == v.latest_revision -> "pinned to revision " <> int.to_string(r)
+              Some(r) ->
+                "pinned to revision " <> int.to_string(r) <> " of " <> int.to_string(v.latest_revision)
+            }
+            let note = case v.item.note {
+              "" -> ""
+              n -> "\n     note: " <> n
+            }
+            "  " <> int.to_string(v.position) <> ". " <> v.alias <> "  " <> v.title <> "  (" <> state <> ")" <> note
+          })
+          Ok(string.join(list.flatten([[service.composition_line(c)], notes, items, ["id: " <> c.id]]), "\n"))
+        }
+      }
   }
 }
 

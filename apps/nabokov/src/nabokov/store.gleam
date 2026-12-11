@@ -10,6 +10,7 @@ import nabokov/json_bridge
 import nabokov/schema
 import nabokov/search_query
 import nabokov_core/artifact.{type Artifact, Artifact, DatedReference}
+import nabokov_core/composition.{type Composition, Composition}
 import nabokov_core/conversation.{type Imported, type Message}
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
@@ -1308,6 +1309,24 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "composition numbers unique",
+      "SELECT count(*) FROM (SELECT project_id, number FROM compositions GROUP BY project_id, number HAVING count(*) > 1)",
+      "numbers used twice",
+    ),
+    zero(
+      db,
+      "compositions match events",
+      "SELECT count(*) FROM compositions c WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = c.id AND e.event_type = 'CompositionCreated') OR c.version <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = c.id AND e.event_type LIKE 'CompositionItem%')",
+      "compositions whose version does not match their events",
+    ),
+    zero(
+      db,
+      "composition items in order",
+      "SELECT count(*) FROM (SELECT composition_id FROM composition_items GROUP BY composition_id HAVING min(position) <> 1 OR max(position) <> count(*))",
+      "compositions with gaps in their item positions",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -1636,5 +1655,242 @@ fn optional_int(value: Value) -> Option(Int) {
   case value {
     Int(n) -> Some(n)
     _ -> None
+  }
+}
+
+// Compositions -----------------------------------------------------------------
+
+const composition_columns = "id, project_id, number, title, form, notes, version, created_by, created_at, updated_at"
+
+/// Reserve the project's next composition number and store what `build`
+/// makes from it, with its event, in one transaction.
+pub fn create_composition(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Composition, DomainEvent), String),
+) -> Result(#(Composition, DomainEvent), String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_composition_number FROM counters WHERE project_id = ?", [
+          Text(project_id),
+        ])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(c, evt)) ->
+              sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "UPDATE counters SET last_composition_number = ? WHERE project_id = ?",
+                  [Int(c.number), Text(project_id)],
+                ),
+                fn(_) {
+                  sql_then(
+                    glust_sqlite.execute(
+                      tx,
+                      "INSERT INTO compositions (" <> composition_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      [
+                        Text(c.id),
+                        Text(c.project_id),
+                        Int(c.number),
+                        Text(c.title),
+                        Text(composition.form_code(c.form)),
+                        Text(c.notes),
+                        Int(c.version),
+                        Text(c.created_by),
+                        Text(c.created_at),
+                        Text(c.updated_at),
+                      ],
+                    ),
+                    fn(_) {
+                      case append(tx, evt) {
+                        Error(e) -> Error(e)
+                        Ok(_) -> Ok(#(c, evt))
+                      }
+                    },
+                  )
+                },
+              )
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(value) -> Ok(value)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Store a changed composition and its event. `before` is the version the
+/// change was made from: if the stored one differs, someone else changed
+/// the composition first and nothing is written.
+pub fn save_composition(db: Connection, before: Int, c: Composition, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.execute(
+          tx,
+          "UPDATE compositions SET title = ?, notes = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?",
+          [Text(c.title), Text(c.notes), Int(c.version), Text(c.updated_at), Text(c.id), Int(before)],
+        )
+      {
+        Error(e) -> Error(e)
+        Ok(1) ->
+          sql_then(
+            glust_sqlite.execute(tx, "DELETE FROM composition_items WHERE composition_id = ?", [Text(c.id)]),
+            fn(_) {
+              sql_then(insert_items(tx, c.id, c.items, 1), fn(_) {
+                case append(tx, evt) {
+                  Error(e) -> Error(e)
+                  Ok(_) -> Ok(Nil)
+                }
+              })
+            },
+          )
+        Ok(_) ->
+          Error(SqlError(
+            composition.alias(c) <> " was changed by someone else since it was read; read it again and retry",
+          ))
+      }
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn insert_items(tx: Connection, composition_id: String, items: List(composition.Item), position: Int) {
+  case items {
+    [] -> Ok(0)
+    [item, ..rest] ->
+      sql_then(
+        glust_sqlite.execute(
+          tx,
+          "INSERT INTO composition_items (id, composition_id, position, artifact_id, pinned_revision, note) VALUES (?, ?, ?, ?, ?, ?)",
+          [
+            Text(item.id),
+            Text(composition_id),
+            Int(position),
+            Text(item.artifact_id),
+            int_or_null(item.pin),
+            Text(item.note),
+          ],
+        ),
+        fn(_) { insert_items(tx, composition_id, rest, position + 1) },
+      )
+  }
+}
+
+pub fn get_composition(
+  db: Connection,
+  project_id: String,
+  reference: composition.Reference,
+) -> Result(Composition, String) {
+  let #(where, key, shown) = case reference {
+    composition.ByNumber(n) -> #("number = ?", Int(n), composition.prefix <> "-" <> ids.format_number(n))
+    composition.ById(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> composition_columns <> " FROM compositions WHERE project_id = ? AND " <> where,
+      [Text(project_id), key],
+    )
+  {
+    Ok([row]) -> to_composition(db, row)
+    Ok(_) -> Error("no composition " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+pub fn list_compositions(db: Connection, project_id: String) -> Result(List(Composition), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> composition_columns <> " FROM compositions WHERE project_id = ? ORDER BY number",
+      [Text(project_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_compositions(db, rows, [])
+  }
+}
+
+/// Compositions that hold an artifact, with the positions it has there.
+pub fn compositions_with(db: Connection, artifact_id: String) -> Result(List(#(String, String, Int)), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT c.number, c.title, i.position FROM composition_items i JOIN compositions c ON c.id = i.composition_id WHERE i.artifact_id = ? ORDER BY c.number, i.position",
+      [Text(artifact_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      Ok(
+        list.filter_map(rows, fn(row) {
+          case row {
+            [Int(n), Text(title), Int(position)] ->
+              Ok(#(composition.prefix <> "-" <> ids.format_number(n), title, position))
+            _ -> Error(Nil)
+          }
+        }),
+      )
+  }
+}
+
+fn all_compositions(db: Connection, rows: List(List(Value)), done: List(Composition)) -> Result(List(Composition), String) {
+  case rows {
+    [] -> Ok(list.reverse(done))
+    [row, ..rest] ->
+      case to_composition(db, row) {
+        Ok(c) -> all_compositions(db, rest, [c, ..done])
+        Error(message) -> Error(message)
+      }
+  }
+}
+
+fn to_composition(db: Connection, row: List(Value)) -> Result(Composition, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(title),
+      Text(form_code),
+      Text(notes),
+      Int(version),
+      Text(by),
+      Text(at),
+      Text(updated),
+    ] ->
+      case composition.parse_form(form_code), items_of(db, id) {
+        Ok(form), Ok(items) -> Ok(Composition(id, project_id, number, title, form, notes, items, version, by, at, updated))
+        Error(message), _ | _, Error(message) -> Error(message)
+      }
+    _ -> Error("unexpected row in compositions")
+  }
+}
+
+fn items_of(db: Connection, composition_id: String) -> Result(List(composition.Item), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT id, artifact_id, pinned_revision, note FROM composition_items WHERE composition_id = ? ORDER BY position",
+      [Text(composition_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(id), Text(artifact_id), pin, Text(note)] ->
+            Ok(composition.Item(id, artifact_id, optional_int(pin), note))
+          _ -> Error("unexpected row in composition_items")
+        }
+      })
   }
 }

@@ -29,9 +29,11 @@ import nabokov/prompts
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
+import nabokov_core/composition
 import nabokov_core/conversation
 import nabokov_core/details
 import nabokov_core/filter.{Filter}
+import nabokov_core/json as nabokov_json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/source
@@ -53,6 +55,12 @@ pub fn server(version: String) -> Server {
         json_type,
       ),
       ResourceTemplate("nabokov://artifacts/{id}", "artifact", "One artifact with its full text, as JSON.", json_type),
+      ResourceTemplate(
+        "nabokov://compositions/{id}",
+        "composition",
+        "One composition with its items in order, as JSON.",
+        json_type,
+      ),
     ],
     prompts: prompts.specs(),
   )
@@ -302,6 +310,45 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
         ["project", "reference"],
       ),
     ),
+    ToolSpec(
+      name: "composition_create",
+      description: "Create a composition: an ordered arrangement of artifacts, such as a chapter or a scene sequence. A composition only points at artifacts and never changes them, so one fragment can be in several compositions (for example two versions of a chapter). It starts empty; add items with composition_add_item.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("title", string_schema("The composition's title.")),
+          #("form", enum_schema("What kind of arrangement it is.", list.map(composition.all_forms(), composition.form_code))),
+          #("notes", string_schema("Optional notes on the composition.")),
+        ],
+        ["project", "title", "form"],
+      ),
+    ),
+    ToolSpec(
+      name: "composition_add_item",
+      description: "Add an artifact to a composition, at the end or at a position. The item follows the artifact's latest revision unless pinned to one revision. Items are named by position, from 1. Nothing about the artifact changes. The author reorders and removes items.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("composition", string_schema("The composition's alias (CMP-000001), number or id.")),
+          #("artifact", string_schema("The artifact's alias (SCN-000012), number or id.")),
+          #("position", integer_schema("Where to put it, from 1. Leave out to add at the end.")),
+          #("pinned_revision", integer_schema("Pin to this revision of the artifact. Leave out to follow the latest.")),
+          #("note", string_schema("Optional note on why this item is here.")),
+        ],
+        ["project", "composition", "artifact"],
+      ),
+    ),
+    ToolSpec(
+      name: "composition_get",
+      description: "Get a composition with its items in order. Each item gives the artifact, the revision shown (the pinned one, else the latest), the latest revision and the item's note. Leave out composition to list the project's compositions.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("composition", string_schema("The composition's alias (CMP-000001), number or id.")),
+        ],
+        ["project"],
+      ),
+    ),
   ]
 }
 
@@ -365,6 +412,7 @@ fn read_resource(db: Connection, uri: String) -> Answer {
   case string.split(uri, "/") {
     ["nabokov:", "", "projects", id] -> read_project(db, uri, id)
     ["nabokov:", "", "artifacts", id] -> read_artifact(db, uri, id)
+    ["nabokov:", "", "compositions", id] -> read_composition(db, uri, id)
     _ -> NotFound("Resource not found: " <> uri)
   }
 }
@@ -413,6 +461,17 @@ fn read_artifact(db: Connection, uri: String, id: String) -> Answer {
   }
 }
 
+fn read_composition(db: Connection, uri: String, id: String) -> Answer {
+  case service.find_composition_anywhere(db, id) {
+    Ok(#(project, c)) ->
+      case service.view_composition(db, project, c) {
+        Ok(views) -> ResourceText(uri, json_type, glust_json.to_string(json_bridge.to_glue(service.composition_json(c, views))))
+        Error(f) -> Invalid(service.failure_message(f))
+      }
+    Error(_) -> NotFound("Resource not found: " <> uri)
+  }
+}
+
 fn project_uri(p: Project) -> String {
   "nabokov://projects/" <> p.id
 }
@@ -443,6 +502,11 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
     "source_get" -> with_project(db, arguments, fn(project) { source_get(db, project, arguments) })
     "conversation_import" ->
       with_project(db, arguments, fn(project) { conversation_import(db, session, project, arguments) })
+    "composition_create" ->
+      with_project(db, arguments, fn(project) { composition_create(db, session, project, arguments) })
+    "composition_add_item" ->
+      with_project(db, arguments, fn(project) { composition_add_item(db, session, project, arguments) })
+    "composition_get" -> with_project(db, arguments, fn(project) { composition_get(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -790,6 +854,80 @@ fn source_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome 
     }
     _ -> structured(source.alias(found) <> "  " <> found.title, json_bridge.to_glue(source.snapshot(found)))
   }
+}
+
+fn composition_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use title <- argument(required_string(arguments, "title"))
+  use form <- argument(required_string(arguments, "form"))
+  use notes <- argument(optional_string(arguments, "notes"))
+  use made <- done(service.create_composition(
+    db,
+    project,
+    title,
+    form,
+    option.unwrap(notes, ""),
+    service.context(actor(session)),
+  ))
+  composition_result(db, project, "created " <> service.composition_line(made), made)
+}
+
+fn composition_add_item(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "composition"))
+  use artifact_ref <- argument(required_string(arguments, "artifact"))
+  use at <- argument(optional_int(arguments, "position"))
+  use pin <- argument(optional_int(arguments, "pinned_revision"))
+  use note <- argument(optional_string(arguments, "note"))
+  let choice = case pin {
+    Some(r) -> composition.PinRevision(r)
+    None -> composition.FollowLatest
+  }
+  use changed <- done(service.change_composition(
+    db,
+    project,
+    reference,
+    service.AddItem(artifact_ref, choice, option.unwrap(note, ""), at),
+    service.context(actor(session)),
+  ))
+  composition_result(db, project, service.composition_line(changed), changed)
+}
+
+fn composition_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(optional_string(arguments, "composition"))
+  case reference {
+    Some(r) -> {
+      use found <- done(service.find_composition(db, project, r))
+      composition_result(db, project, service.composition_line(found), found)
+    }
+    None -> {
+      use all <- done(service.list_compositions(db, project))
+      structured(
+        list_text(list.map(all, service.composition_line)),
+        glust_json.Object([
+          #("compositions", json_bridge.to_glue(nabokov_json.JArray(list.map(all, composition.snapshot)))),
+        ]),
+      )
+    }
+  }
+}
+
+fn composition_result(db: Connection, project: Project, headline: String, c: composition.Composition) -> ToolOutcome {
+  use views <- done(service.view_composition(db, project, c))
+  let lines =
+    list.map(views, fn(v) {
+      int.to_string(v.position)
+      <> ". "
+      <> v.alias
+      <> "  "
+      <> v.title
+      <> case v.item.pin {
+        Some(r) -> "  (pinned to revision " <> int.to_string(r) <> ")"
+        None -> ""
+      }
+    })
+  structured(
+    string.join([headline, ..lines], "\n"),
+    json_bridge.to_glue(service.composition_json(c, views)),
+  )
 }
 
 fn conversation_import(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {

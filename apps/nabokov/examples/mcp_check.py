@@ -51,7 +51,7 @@ async def main(program, db):
                 "artifact_create", "artifact_get", "artifact_search",
                 "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
                 "source_create", "source_get", "capture_creative_contributions", "artifact_set_canon",
-                "conversation_import"]))
+                "conversation_import", "composition_create", "composition_add_item", "composition_get"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -250,7 +250,7 @@ async def main(program, db):
             templates = await session.list_resource_templates()
             check("mcp resource templates", sorted(field(t, "uri_template", "uriTemplate")
                                                    for t in field(templates, "resource_templates", "resourceTemplates"))
-                  == ["nabokov://artifacts/{id}", "nabokov://projects/{id}"])
+                  == ["nabokov://artifacts/{id}", "nabokov://compositions/{id}", "nabokov://projects/{id}"])
             import json as _json
             read = await session.read_resource(project_res[0].uri)
             body = _json.loads(read.contents[0].text)
@@ -265,6 +265,34 @@ async def main(program, db):
                 check("mcp unknown resource is an error", False)
             except McpError as e:
                 check("mcp unknown resource is an error", "Resource not found" in str(e))
+            # Compositions (FR-CMP-001 to 004): arrangements that never change artifacts.
+            error, text, data = await call("composition_create", {
+                "project": "Lighthouse", "title": "Chapter one", "form": "chapter", "notes": "first try"})
+            check("mcp composition_create", not error and data["alias"] == "CMP-000001" and data["items"] == []
+                  and data["version"] == 1)
+            comp_id = data.get("composition_id")
+            error, text, data = await call("composition_add_item", {
+                "project": "Lighthouse", "composition": "CMP-000001", "artifact": "IDE-000001", "note": "opening"})
+            check("mcp composition_add_item follows the latest", not error and data["items"][0]["alias"] == "IDE-000001"
+                  and data["items"][0]["pinned_revision"] is None and data["items"][0]["note"] == "opening")
+            error, text, data = await call("composition_add_item", {
+                "project": "Lighthouse", "composition": "1", "artifact": scene_alias, "position": 1,
+                "pinned_revision": 1})
+            check("mcp composition_add_item pins and inserts", not error
+                  and [i["alias"] for i in data["items"]] == [scene_alias, "IDE-000001"]
+                  and data["items"][0]["shown_revision"] == 1 and data["version"] == 3)
+            error, text, data = await call("composition_add_item", {
+                "project": "Lighthouse", "composition": "1", "artifact": scene_alias, "pinned_revision": 99})
+            check("mcp a pin past the last revision is a tool error", error and "there is no revision 99" in text)
+            error, text, data = await call("composition_get", {"project": "Lighthouse", "composition": "CMP-000001"})
+            check("mcp composition_get", not error and len(data["items"]) == 2 and data["items"][1]["position"] == 2)
+            error, text, data = await call("composition_get", {"project": "Lighthouse"})
+            check("mcp composition_get lists compositions", not error and len(data["compositions"]) == 1)
+            error, text, data = await call("composition_get", {"project": "Lighthouse", "composition": "CMP-000009"})
+            check("mcp composition_get unknown is a tool error", error and "no composition CMP-000009" in text)
+            read = await session.read_resource(f"nabokov://compositions/{comp_id}")
+            check("mcp read a composition resource", _json.loads(read.contents[0].text)["alias"] == "CMP-000001")
+
             listed = await session.list_prompts()
             prompt_names = sorted(p.name for p in listed.prompts)
             check("mcp prompts/list has five prompts", prompt_names == sorted([
@@ -316,6 +344,10 @@ async def main(program, db):
                 ("artifact_get", {"project": "No such project", "reference": 7}, "reference must be a string"),
                 ("conversation_import", {"project": "Lighthouse", "text": "x", "format": "html"},
                  "format must be one of markdown, text, json"),
+                ("composition_create", {"project": "Lighthouse", "title": "X", "form": "novella"},
+                 "form must be one of scene, sequence"),
+                ("composition_add_item", {"project": "Lighthouse", "composition": "1", "artifact": "1",
+                                          "position": "first"}, "position must be a whole number"),
                 ("no_such_tool", {}, "Unknown tool"),
             ]:
                 try:

@@ -15,6 +15,7 @@ import glust_uuid
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/batch
+import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
@@ -858,5 +859,234 @@ pub fn source_view_snapshot(view: ConversationView) -> json.Json {
     json.JObject(own), json.JObject(all) ->
       json.JObject(list.append(own, list.filter(all, fn(field) { field.0 != "source" })))
     own, _ -> own
+  }
+}
+
+// Compositions -----------------------------------------------------------------
+
+pub fn create_composition(
+  db: Connection,
+  project: Project,
+  title: String,
+  form_code: String,
+  notes: String,
+  ctx: Context,
+) -> Result(Composition, Failure) {
+  case composition.parse_form(form_code) {
+    Error(message) -> Error(Usage(message))
+    Ok(form) -> {
+      let id = glust_uuid.v7()
+      let event_id = glust_uuid.v7()
+      case
+        store.create_composition(db, project.id, fn(number) {
+          composition.create(ctx, project.id, number, id, title, form, notes, event_id)
+        })
+      {
+        Ok(#(made, _)) -> Ok(made)
+        Error(message) -> Error(Refused(message))
+      }
+    }
+  }
+}
+
+/// Find a composition by `CMP-000001`, `1` or its id.
+pub fn find_composition(db: Connection, project: Project, reference: String) -> Result(Composition, Failure) {
+  case composition.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get_composition(db, project.id, r) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+pub fn list_compositions(db: Connection, project: Project) -> Result(List(Composition), Failure) {
+  case store.list_compositions(db, project.id) {
+    Ok(all) -> Ok(all)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Find a composition by its id in any project (for MCP resources).
+pub fn find_composition_anywhere(db: Connection, id: String) -> Result(#(Project, Composition), Failure) {
+  case store.list_projects(db) {
+    Error(message) -> Error(Storage(message))
+    Ok(projects) ->
+      case
+        list.find_map(projects, fn(p) {
+          case store.get_composition(db, p.id, composition.ById(id)) {
+            Ok(c) -> Ok(#(p, c))
+            Error(_) -> Error(Nil)
+          }
+        })
+      {
+        Ok(found) -> Ok(found)
+        Error(Nil) -> Error(Refused("no composition with id " <> id))
+      }
+  }
+}
+
+/// One change to a composition. Items are named by position, from 1.
+pub type CompositionChange {
+  AddItem(artifact: String, pin: PinChoice, note: String, at: Option(Int))
+  MoveItem(from: Int, to: Int)
+  RemoveItem(position: Int)
+  AnnotateItem(position: Int, note: String)
+  PinItem(position: Int, pin: PinChoice)
+}
+
+/// Apply one change and store it with its event. The change is made from
+/// the version read here; a concurrent writer makes it fail, not vanish.
+pub fn change_composition(
+  db: Connection,
+  project: Project,
+  reference: String,
+  change: CompositionChange,
+  ctx: Context,
+) -> Result(Composition, Failure) {
+  use c <- then(find_composition(db, project, reference))
+  let event_id = glust_uuid.v7()
+  let applied = case change {
+    AddItem(artifact_ref, pin, note, at) ->
+      case find(db, project, artifact_ref) {
+        Error(f) -> Error(f)
+        Ok(a) ->
+          composition.add_item(ctx, c, glust_uuid.v7(), target_of(a), pin, note, at, event_id)
+          |> refused
+      }
+    MoveItem(from, to) -> composition.move_item(ctx, c, from, to, event_id) |> refused
+    RemoveItem(position) -> composition.remove_item(ctx, c, position, event_id) |> refused
+    AnnotateItem(position, note) -> composition.annotate_item(ctx, c, position, note, event_id) |> refused
+    PinItem(position, pin) ->
+      case composition.item_at(c, position) {
+        Error(message) -> Error(Refused(message))
+        Ok(item) ->
+          case store.get(db, project.id, ids.ByMachineId(item.artifact_id)) {
+            Error(message) -> Error(Storage(message))
+            Ok(a) -> composition.pin_item(ctx, c, position, target_of(a), pin, event_id) |> refused
+          }
+      }
+  }
+  use #(changed, evt) <- then(applied)
+  case store.save_composition(db, c.version, changed, evt) {
+    Ok(_) -> Ok(changed)
+    Error(message) -> Error(Refused(message))
+  }
+}
+
+fn then(outcome: Result(a, Failure), next: fn(a) -> Result(b, Failure)) -> Result(b, Failure) {
+  case outcome {
+    Ok(value) -> next(value)
+    Error(f) -> Error(f)
+  }
+}
+
+fn refused(outcome: Result(a, String)) -> Result(a, Failure) {
+  case outcome {
+    Ok(value) -> Ok(value)
+    Error(message) -> Error(Refused(message))
+  }
+}
+
+fn target_of(a: Artifact) -> composition.Target {
+  composition.Target(artifact_id: a.id, alias: artifact.alias(a), latest_revision: a.revision)
+}
+
+/// An item as the author sees it: which artifact, which revision is shown
+/// (the pinned one, else the latest) and that revision's title and text.
+pub type ItemView {
+  ItemView(
+    position: Int,
+    item: composition.Item,
+    alias: String,
+    kind: String,
+    shown_revision: Int,
+    latest_revision: Int,
+    title: String,
+    content: String,
+  )
+}
+
+pub fn view_composition(db: Connection, project: Project, c: Composition) -> Result(List(ItemView), Failure) {
+  list.index_map(c.items, fn(item, index) { #(index + 1, item) })
+  |> list.try_map(fn(pair) {
+    let #(position, item) = pair
+    case store.get(db, project.id, ids.ByMachineId(item.artifact_id)) {
+      Error(message) -> Error(Storage(message))
+      Ok(a) ->
+        case item.pin {
+          None ->
+            Ok(ItemView(position, item, artifact.alias(a), kinds.kind_code(a.kind), a.revision, a.revision, a.title, a.content))
+          Some(r) ->
+            case store.revisions(db, a.id) {
+              Error(message) -> Error(Storage(message))
+              Ok(all) ->
+                case list.find(all, fn(rev) { rev.revision == r }) {
+                  Error(Nil) -> Error(Storage(artifact.alias(a) <> " has no revision " <> int.to_string(r)))
+                  Ok(rev) ->
+                    Ok(ItemView(position, item, artifact.alias(a), kinds.kind_code(a.kind), r, a.revision, rev.title, rev.content))
+                }
+            }
+        }
+    }
+  })
+}
+
+pub fn item_view_json(v: ItemView) -> json.Json {
+  json.JObject([
+    #("position", json.JInt(v.position)),
+    #("item_id", json.JString(v.item.id)),
+    #("artifact_id", json.JString(v.item.artifact_id)),
+    #("alias", json.JString(v.alias)),
+    #("kind", json.JString(v.kind)),
+    #("title", json.JString(v.title)),
+    #("pinned_revision", case v.item.pin {
+      Some(r) -> json.JInt(r)
+      None -> json.JNull
+    }),
+    #("shown_revision", json.JInt(v.shown_revision)),
+    #("latest_revision", json.JInt(v.latest_revision)),
+    #("note", json.JString(v.item.note)),
+  ])
+}
+
+/// The composition with its items resolved, for --json and MCP.
+pub fn composition_json(c: Composition, views: List(ItemView)) -> json.Json {
+  json.JObject([
+    #("composition_id", json.JString(c.id)),
+    #("alias", json.JString(composition.alias(c))),
+    #("number", json.JInt(c.number)),
+    #("title", json.JString(c.title)),
+    #("form", json.JString(composition.form_code(c.form))),
+    #("notes", json.JString(c.notes)),
+    #("version", json.JInt(c.version)),
+    #("created_by", json.JString(c.created_by)),
+    #("created_at", json.JString(c.created_at)),
+    #("updated_at", json.JString(c.updated_at)),
+    #("items", json.JArray(list.map(views, item_view_json))),
+  ])
+}
+
+/// `CMP-000001 (chapter): "Chapter one", 3 items`
+pub fn composition_line(c: Composition) -> String {
+  composition.alias(c)
+    <> " ("
+    <> composition.form_code(c.form)
+    <> "): \""
+    <> c.title
+    <> "\", "
+    <> int.to_string(list.length(c.items))
+    <> case list.length(c.items) {
+      1 -> " item"
+      _ -> " items"
+    }
+}
+
+/// `CMP-000001 position 2, "Chapter one"`, for an artifact's own view.
+pub fn compositions_with(db: Connection, a: Artifact) -> Result(List(#(String, String, Int)), Failure) {
+  case store.compositions_with(db, a.id) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
   }
 }

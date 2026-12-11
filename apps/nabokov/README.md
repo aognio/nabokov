@@ -110,3 +110,32 @@ The index is kept by SQLite triggers in the same transaction as each new
 source or message. `doctor` checks that every source and message is in it,
 and that every span's quote is the text at its offsets (with SQLite's own
 `substr`, not Nabokov's code).
+
+## Compositions
+
+A composition is an ordered arrangement of artifacts, such as a chapter or a
+scene sequence. It only points at artifacts, so it never changes them, and
+one fragment can be in several compositions, for example two versions of a
+chapter.
+
+```sh
+nabokov composition create --title "Chapter one" --form chapter
+nabokov composition add CMP-000001 SCN-000012            # follows the latest revision
+nabokov composition add CMP-000001 SCN-000007 --pin 2 --at 1 --note "older ending"
+nabokov composition move CMP-000001 1 3
+nabokov composition pin CMP-000001 2 current             # or a number, or latest
+nabokov composition note CMP-000001 2 keep it short      # no text clears the note
+nabokov composition remove CMP-000001 3
+nabokov composition show CMP-000001 [--json]
+```
+
+Items are named by position, from 1. A pinned item shows that revision's
+title and text even after the artifact is revised; `show` says
+`pinned to revision 1 of 2` when a newer one exists. `get` on an artifact
+lists the compositions it is in.
+
+Every change is an event (`CompositionCreated`, `CompositionItemAdded`,
+`...Moved`, `...Removed`, `...Annotated`, `...Pinned`) written in the same
+transaction. Each composition has a version that goes up by one per change;
+a change made from an older version is refused rather than lost. `doctor`
+checks that versions match the events and that item positions have no gaps.

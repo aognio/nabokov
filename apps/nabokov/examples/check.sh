@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 8"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 9"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -172,7 +172,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "14"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "17"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -214,7 +214,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 8"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 9"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -308,6 +308,51 @@ check "source search finds Spanish text" \
 check "source search finds a book by title" "$("$n" source search atlas "${conv[@]}" | head -1)" "SRC-000007  A Synthetic Atlas"
 check "a filtered search stays with artifacts" "$("$n" search ledger --kind idea "${conv[@]}" | grep -c 'in sources')" 0
 check "doctor passes with conversations and spans" "$(code "$n" doctor --db "$tmp/conv.db")" 0
+
+# Compositions (M2 N5.4): FR-CMP-001 to 004. A composition points at
+# artifacts by position; moving, removing, noting and pinning never change
+# the artifacts, and one artifact can be in two compositions.
+cmp=(--db "$tmp/cmp.db" --project Book)
+"$n" project create Book --db "$tmp/cmp.db" >/dev/null
+"$n" add --kind scene_draft --title Dusk --content "The lamp fails at dusk." "${cmp[@]}" >/dev/null
+"$n" add --kind scene_draft --title Ledger --content "The keeper reads the ledger." "${cmp[@]}" >/dev/null
+"$n" add --kind scene_draft --title Dawn --content "Gulls at dawn." "${cmp[@]}" >/dev/null
+"$n" revise 2 --content "The keeper reads the wet ledger aloud." "${cmp[@]}" >/dev/null
+before="$("$n" list --json "${cmp[@]}" | python3 -c 'import json,sys,hashlib; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+check "composition create" "$("$n" composition create --title "Chapter one" --form chapter "${cmp[@]}" | head -1)" \
+  'CMP-000001 (chapter): "Chapter one", 0 items'
+check "composition create refuses an unknown form" "$(code "$n" composition create --title X --form novella "${cmp[@]}")" 2
+"$n" composition add 1 1 "${cmp[@]}" >/dev/null
+"$n" composition add 1 SCN-000002 --pin 1 --note "older reading" "${cmp[@]}" >/dev/null
+check "composition add at a position" \
+  "$("$n" composition add 1 3 --at 1 "${cmp[@]}" | sed -n '2,5p')" \
+  "  1. SCN-000003  Dawn  (latest, revision 1)
+  2. SCN-000001  Dusk  (latest, revision 1)
+  3. SCN-000002  Ledger  (pinned to revision 1 of 2)
+     note: older reading"
+check "a pinned item keeps the old text after a revision" \
+  "$("$n" composition show 1 --json "${cmp[@]}" | python3 -c 'import json,sys; i=json.load(sys.stdin)["items"][2]; print(i["title"], i["shown_revision"], i["latest_revision"])')" "Ledger 1 2"
+check "composition move" "$("$n" composition move 1 1 3 "${cmp[@]}" | grep '^  [0-9]' | awk '{print $2}' | tr '\n' ' ')" "SCN-000001 SCN-000002 SCN-000003 "
+check "composition pin current" "$("$n" composition pin 1 2 current "${cmp[@]}" | sed -n 3p)" "  2. SCN-000002  Ledger  (pinned to revision 2)"
+check "composition note clears with no text" "$("$n" composition note 1 2 "${cmp[@]}" | grep -c 'note:')" 0
+check "composition remove" "$("$n" composition remove 1 3 "${cmp[@]}" | head -1)" 'CMP-000001 (chapter): "Chapter one", 2 items'
+check "composition refuses a missing item" "$("$n" composition remove 1 9 "${cmp[@]}" 2>&1 | head -1)" \
+  "nabokov: CMP-000001 has items 1 to 2; there is no item 9"
+check "composition refuses a revision that does not exist" "$(code "$n" composition add 1 2 --pin 7 "${cmp[@]}")" 1
+"$n" composition create --title "Chapter one, other version" --form chapter "${cmp[@]}" >/dev/null
+"$n" composition add 1 3 "${cmp[@]}" >/dev/null
+for r in 3 2 1; do "$n" composition add 2 "$r" "${cmp[@]}" >/dev/null; done
+check "an artifact can be in two compositions" "$("$n" get 2 "${cmp[@]}" | sed -n '/in compositions:/,$p' | tail -2 | awk '{print $1, $3}' | tr '\n' ' ')" "CMP-000001 2 CMP-000002 2 "
+ids() { "$n" composition show "$1" --json "${cmp[@]}" | python3 -c 'import json,sys; print(" ".join(sorted(i["artifact_id"] for i in json.load(sys.stdin)["items"])))'; }
+check "two chapter versions share three fragments, in their own orders" \
+  "$([ "$(ids 1)" == "$(ids 2)" ] && "$n" composition show 2 "${cmp[@]}" | grep '^  [0-9]' | awk '{print $2}' | tr '\n' ' ')" "SCN-000003 SCN-000002 SCN-000001 "
+check "compositions never change the artifacts" \
+  "$("$n" list --json "${cmp[@]}" | python3 -c 'import json,sys,hashlib; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')" "$before"
+check "composition list" "$("$n" composition list "${cmp[@]}")" 'CMP-000001 (chapter): "Chapter one", 3 items
+CMP-000002 (chapter): "Chapter one, other version", 3 items'
+check "every composition change is an event" \
+  "$("$n" events "${cmp[@]}" | awk '{print $4}' | grep -c '^Composition')" 13
+check "doctor passes with compositions" "$(code "$n" doctor --db "$tmp/cmp.db")" 0
 
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`

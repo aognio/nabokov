@@ -43,6 +43,10 @@ EXAMPLES = [
     ("conversation_import", {"project": "Lighthouse", "format": "markdown", "text":
         "# Talk about the storm\n\n## Ana (2026-03-01 10:15)\n\nWhat if the lamp fails?\n\n"
         "## Claude\n\nThen the keeper reads the ledger aloud.\n"}),
+    ("composition_create", {"project": "Lighthouse", "title": "Chapter one: the storm", "form": "chapter"}),
+    ("composition_add_item", {"project": "Lighthouse", "composition": "CMP-000001", "artifact": "SCN-000002",
+                              "note": "Opens the chapter."}),
+    ("composition_get", {"project": "Lighthouse", "composition": "CMP-000001"}),
 ]
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

@@ -26,7 +26,7 @@ example, in a client's JSON config:
 | `tools/list` | The tools and their JSON Schemas. |
 | `tools/call` | The tool's text, plus `structuredContent` with the same data as JSON; `isError: true` when the tool was refused. |
 | `resources/list` | One resource per project. |
-| `resources/templates/list` | `nabokov://projects/{id}` and `nabokov://artifacts/{id}`. |
+| `resources/templates/list` | `nabokov://projects/{id}`, `nabokov://artifacts/{id}` and `nabokov://compositions/{id}`. |
 | `resources/read` | The resource as JSON text (`application/json`). An unknown URI gives error -32002. |
 | `prompts/list` | The five prompts below, with their arguments. |
 | `prompts/get` | The prompt's messages. An unknown prompt, a missing required argument or an argument that is not a string gives -32602. |
@@ -55,6 +55,9 @@ argument and a real request and reply for each tool.
 | `source_create` | `project`, `title`, `type`; optional `author`, `date`, `url`, `notes` | the source, such as `SRC-000001`. Fields not given stay empty. |
 | `source_get` | `project`, `reference` (`SRC-000001`, number or id) | the source; for a conversation, also `external_id`, `format`, `content_hash` and its `messages` in order, each with `id`, `position`, `speaker`, `sent_at`, `text` and `content_hash` |
 | `conversation_import` | `project`, `text`, `format` (`markdown`, `text`, `json`); optional `title` | `already_imported`, the `source`, and for a new import the `external_id`, `format`, `content_hash` and number of `messages`. The same messages again give `already_imported: true` and the first source. Plain text has no title, so give one. |
+| `composition_create` | `project`, `title`, `form` (`scene`, `sequence`, `chapter`, `act`, `subplot`, `character_arc`, `montage`, `manuscript`, `other`); optional `notes` | the composition, such as `CMP-000001`, with no items |
+| `composition_add_item` | `project`, `composition`, `artifact`; optional `position` (from 1, default the end), `pinned_revision`, `note` | the composition with its `items` in order. Each item has `position`, `alias`, `title`, `pinned_revision` (`null` follows the latest), `shown_revision`, `latest_revision` and `note`. A pin past the last revision is refused (`isError`). The artifact never changes. |
+| `composition_get` | `project`; optional `composition` | the composition with its items; with no `composition`, `compositions`: all of the project's, without resolved items |
 | `artifact_set_canon` | `project`, `reference`, `status`, `reason` | the artifact. An agent may set `exploratory` or `candidate`. `approved`, `rejected` and `superseded` are the author's: the request is refused (`isError`), nothing changes, and a `CanonChangeRefused` event records who asked, the move and the reason. |
 | `capture_creative_contributions` | `project`, `items` (1 to 50): each has `kind`, `title`, `content`; optional `epistemic`, `tags`, `dates` (`historical:2017`, `fictional:~1999`), `links` (`type`, `to`: `#2` for another item or a saved alias, optional `note`, `epistemic`) | `aliases` in item order, `artifacts`, and the number of `links`. All items are saved in one transaction, or none: the error names the item (`item 3: ...`), and a refused batch uses no numbers. Each item may have a `source_span`. A span that does not check out refuses the whole batch. A field it does not know is refused rather than dropped. |
 
@@ -88,6 +91,7 @@ Read-only views, for clients that let the user attach context:
 |---|---|
 | `nabokov://projects/{id}` | The project (id, name, created_at) and its artifacts: alias, id, `uri`, title, kind |
 | `nabokov://artifacts/{id}` | One artifact, the same JSON as `artifact_get` |
+| `nabokov://compositions/{id}` | One composition, the same JSON as `composition_get` |
 
 The ids are the machine ids (UUIDs) that tools return as `id`.
 

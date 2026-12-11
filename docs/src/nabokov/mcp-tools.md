@@ -882,3 +882,166 @@ Structured reply:
   "messages": 2
 }
 ```
+
+## `composition_create`
+
+Create a composition: an ordered arrangement of artifacts, such as a chapter or a scene sequence. A composition only points at artifacts and never changes them, so one fragment can be in several compositions (for example two versions of a chapter). It starts empty; add items with composition_add_item.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `title` | string | yes | The composition's title. |
+| `form` | one of `scene`, `sequence`, `chapter`, `act`, `subplot`, `character_arc`, `montage`, `manuscript`, `other` | yes | What kind of arrangement it is. |
+| `notes` | string | no | Optional notes on the composition. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "title": "Chapter one: the storm",
+  "form": "chapter"
+}
+```
+
+Reply text:
+
+```text
+created CMP-000001 (chapter): "Chapter one: the storm", 0 items
+```
+
+Structured reply:
+
+```json
+{
+  "composition_id": "<id>",
+  "alias": "CMP-000001",
+  "number": 1,
+  "title": "Chapter one: the storm",
+  "form": "chapter",
+  "notes": "",
+  "version": 1,
+  "created_by": "agent:docs",
+  "created_at": "<time>",
+  "updated_at": "<time>",
+  "items": []
+}
+```
+
+## `composition_add_item`
+
+Add an artifact to a composition, at the end or at a position. The item follows the artifact's latest revision unless pinned to one revision. Items are named by position, from 1. Nothing about the artifact changes. The author reorders and removes items.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `composition` | string | yes | The composition's alias (CMP-000001), number or id. |
+| `artifact` | string | yes | The artifact's alias (SCN-000012), number or id. |
+| `position` | integer | no | Where to put it, from 1. Leave out to add at the end. |
+| `pinned_revision` | integer | no | Pin to this revision of the artifact. Leave out to follow the latest. |
+| `note` | string | no | Optional note on why this item is here. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "composition": "CMP-000001",
+  "artifact": "SCN-000002",
+  "note": "Opens the chapter."
+}
+```
+
+Reply text:
+
+```text
+CMP-000001 (chapter): "Chapter one: the storm", 1 item
+1. SCN-000002  Storm night
+```
+
+Structured reply:
+
+```json
+{
+  "composition_id": "<id>",
+  "alias": "CMP-000001",
+  "number": 1,
+  "title": "Chapter one: the storm",
+  "form": "chapter",
+  "notes": "",
+  "version": 2,
+  "created_by": "agent:docs",
+  "created_at": "<time>",
+  "updated_at": "<time>",
+  "items": [
+    {
+      "position": 1,
+      "item_id": "<id>",
+      "artifact_id": "<id>",
+      "alias": "SCN-000002",
+      "kind": "scene_draft",
+      "title": "Storm night",
+      "pinned_revision": null,
+      "shown_revision": 1,
+      "latest_revision": 1,
+      "note": "Opens the chapter."
+    }
+  ]
+}
+```
+
+## `composition_get`
+
+Get a composition with its items in order. Each item gives the artifact, the revision shown (the pinned one, else the latest), the latest revision and the item's note. Leave out composition to list the project's compositions.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `composition` | string | no | The composition's alias (CMP-000001), number or id. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "composition": "CMP-000001"
+}
+```
+
+Reply text:
+
+```text
+CMP-000001 (chapter): "Chapter one: the storm", 1 item
+1. SCN-000002  Storm night
+```
+
+Structured reply:
+
+```json
+{
+  "composition_id": "<id>",
+  "alias": "CMP-000001",
+  "number": 1,
+  "title": "Chapter one: the storm",
+  "form": "chapter",
+  "notes": "",
+  "version": 2,
+  "created_by": "agent:docs",
+  "created_at": "<time>",
+  "updated_at": "<time>",
+  "items": [
+    {
+      "position": 1,
+      "item_id": "<id>",
+      "artifact_id": "<id>",
+      "alias": "SCN-000002",
+      "kind": "scene_draft",
+      "title": "Storm night",
+      "pinned_revision": null,
+      "shown_revision": 1,
+      "latest_revision": 1,
+      "note": "Opens the chapter."
+    }
+  ]
+}
+```
