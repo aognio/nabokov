@@ -72,6 +72,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0064 | A function returned by a function type (`fn(Int) -> fn() -> Int`) is an `Rc<dyn Fn>`; closures of that type wrap their result in `Rc::new`; a curried named function used as a value boxes what it returns; a local function value passed to a named function is called through a closure (but not a parameter of the enclosing function, which would make a recursive call instantiate without end). Fixture `typed_curried.gleam`, compat cases `curried_functions` and `everyday_modules` |
 | 0065 | `list.transpose`. Stdlib fixture `transpose.gleam`, compat case `everyday_lists` |
 | 0066 | A function that calls itself in tail position runs as a loop (arguments in one tuple, a tail call refills it and continues), so deep recursion needs no stack and a list walk keeps one copy, not one per round. Fixture `typed_tail_calls.gleam`, compat case `tail_calls` |
+| 0067 | A variable that only a guard reads, in a list pattern nested in another pattern, no longer makes rustc warn. Compat case `everyday_records` |
 
 Apply them with:
 

@@ -1,0 +1,65 @@
+From 8ab5c77386eaa94efc39ee1ef10ddee9185348d5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:27:58 +0000
+Subject: [PATCH] Allow guard-only variables in re-matched list patterns
+
+A case clause whose list pattern sits inside another pattern is checked
+in its guard, then matched again in the body to bind the variables. A
+variable that only the guard reads, as in #([a, ..], [b, ..]) if a == b,
+was then unused in the body, and every build printed an unused_variables
+warning. The allow was only given below a box; it is now given always.
+
+Regression test: unit test
+a_variable_used_only_by_a_guard_on_a_list_alternative_is_allowed (fails
+without the change); lists_inside_other_patterns_are_lifted updated.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index a62004b..dc7c52f 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -3145,10 +3145,10 @@ impl<'a> PatternRender<'a> {
+             format!("{{ {unbox}{body} }}")
+         };
+         self.lifts.iter().rev().fold(body, |body, lift| {
+-            // Below a box, a variable may serve only the guard.
+-            let allow = if lift.boxed { "#[allow(unused_variables)] " } else { "" };
++            // A variable may serve only the guard, which `guard_with` has
++            // already checked (`#([a, ..], [b, ..]) if a == b`).
+             format!(
+-                "match {} {{ {allow}{} => {{ {}{body} }}, #[allow(unreachable_patterns)] _ => unreachable!() }}",
++                "match {} {{ #[allow(unused_variables)] {} => {{ {}{body} }}, #[allow(unreachable_patterns)] _ => unreachable!() }}",
+                 lift.view, lift.pattern, lift.prelude
+             )
+         })
+@@ -4396,6 +4396,14 @@ mod tests {
+         assert!(code.contains("depth(n - 1i64)"), "{code}");
+     }
+ 
++    #[test]
++    fn a_variable_used_only_by_a_guard_on_a_list_alternative_is_allowed() {
++        let code = compile(
++            "pub fn same(pair: #(List(Int), List(Int))) -> Bool {\n  case pair {\n    #([], []) -> True\n    #([a, ..], [b, ..]) if a == b -> True\n    _ -> False\n  }\n}\n",
++        );
++        assert!(code.contains("{ #[allow(unused_variables)] [a, ..] => {"), "{code}");
++    }
++
+     #[test]
+     fn string_prefix_patterns_strip_the_prefix() {
+         let code = compile(
+@@ -4818,7 +4826,7 @@ mod tests {
+         assert!(code.contains("Ok(__l0) if { #[allow(unused_variables)] let __matched = matches!(__l0.as_slice(), [__l1, ..] if matches!(__l1.as_slice(), [x] if *(x) > 0i64)); __matched } =>"), "{code}");
+         assert!(
+             code.contains(
+-                "match __l0.as_slice() { [__l1, ..] => { match __l1.as_slice() { [x] => {"
++                "match __l0.as_slice() { #[allow(unused_variables)] [__l1, ..] => { match __l1.as_slice() { #[allow(unused_variables)] [x] => {"
+             ),
+             "{code}"
+         );
+-- 
+2.43.0
+
