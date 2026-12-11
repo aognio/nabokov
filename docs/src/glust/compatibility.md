@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0064, see
+against the suite run of 2026-12-11 (Glust at patch 0065, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 54 of 54 suite cases pass, and all 196
+- Everything Nabokov uses works: 55 of 55 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0064: **54 of 54 pass**.
+Result on 2026-12-11, with patches 0001 to 0065: **55 of 55 pass**.
 
 | Case | Covers |
 |---|---|
@@ -109,6 +109,7 @@ Result on 2026-12-11, with patches 0001 to 0064: **54 of 54 pass**.
 | `everyday_shapes` | Ordinary Gleam from outside Nabokov: `use x <- result.try`, `use <- bool.guard(when:, return:)`, label shorthand, opaque types, type aliases, a tuple accumulator, `<>` patterns, `let assert` (patch 0059) |
 | `everyday_more` | More of it: multi-subject `case` with alternatives and guards, `dict.upsert`, `list.sort(by: int.compare)`, `order.Lt`, `list.index_map`, `result.unwrap_both`, byte patterns, `list.key_find` (patch 0060) |
 | `everyday_strings` | A binary tree built with `list.fold`, `use x <- list.map`, shadowed `let`, `result.all` over parsed ints, `string.pop_grapheme`, `list.filter_map`, `list.each` (patch 0063) |
+| `everyday_lists` | `list.intersperse`, `window_by_2`, `sized_chunk(into:)`, `chunk(by:)`, `repeat(times:)`, `take_while`, `find`, `count`, `transpose`, `sort` with `string.compare`, `dict.filter`, a printed dict, `string.reverse`, `int.to_base16` (patch 0065) |
 | `everyday_modules` | Two modules (`shop/model` imported with types and constructors by name), record update, label shorthand, a constructor capture `Product(0, _, [])`, nested tuple destructuring, nested record patterns in a `case`, `list.unique`, a curried counter (patch 0064) |
 | `everyday_floats` | Function captures (`add(1, _)`), a higher-order generic function, a record constant, `float.sum`, `split_once` with `let assert`, the `assert` statement, `partition`, `zip`, `unique` (patch 0061) |
 | `enum_fields` | A field of a type with several variants: shared by all variants, or narrowed by `Cat(..) as c` (patch 0028) |
@@ -142,7 +143,7 @@ Result on 2026-12-11, with patches 0001 to 0064: **54 of 54 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0064. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0065. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -151,6 +152,7 @@ of them.
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | `echo` of a `Set`, and floats in exponent form | Printed, but not yet checked against Gleam on Erlang |
 | `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
+| Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
 | Functions kept in lists, tuples or records | Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. See the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2`, and `dict.update` with a `Result` callback (Gleam has `dict.upsert` with an `Option`) | Work under Glust but not in Gleam; avoid them in portable code |
@@ -168,7 +170,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 64 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 65 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

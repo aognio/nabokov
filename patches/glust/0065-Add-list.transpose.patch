@@ -1,0 +1,78 @@
+From b226cc3a1f3cf1e4d952d1828024cd1732668243 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:16:04 +0000
+Subject: [PATCH] Add list.transpose
+
+Column i holds the i-th element of each row that has one, as in
+gleam_stdlib (from memory of its behaviour; hex.pm is blocked here).
+
+Regression test: stdlib fixture transpose.gleam ("Unknown module value"
+before) and Rust unit test transpose_turns_rows_into_columns.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tests/fixtures_stdlib/src/transpose.gleam |  5 ++++
+ crates/glust-stdlib/src/gleam/list.gleam      |  4 +++
+ crates/glust-stdlib/src/gleam_list.rs         | 25 +++++++++++++++++++
+ 3 files changed, 34 insertions(+)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/transpose.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/transpose.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/transpose.gleam
+new file mode 100644
+index 0000000..1580141
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/transpose.gleam
+@@ -0,0 +1,5 @@
++import gleam/list
++
++pub fn columns() -> List(List(Int)) {
++  list.transpose([[1, 2, 3], [101, 102]])
++}
+diff --git a/crates/glust-stdlib/src/gleam/list.gleam b/crates/glust-stdlib/src/gleam/list.gleam
+index 3ebdaf3..be2ffe6 100644
+--- a/crates/glust-stdlib/src/gleam/list.gleam
++++ b/crates/glust-stdlib/src/gleam/list.gleam
+@@ -227,3 +227,7 @@ pub fn fold_until(
+ ) -> acc {
+   todo
+ }
++
++pub fn transpose(list_of_lists: List(List(a))) -> List(List(a)) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_list.rs b/crates/glust-stdlib/src/gleam_list.rs
+index 034ad0e..3c0d619 100644
+--- a/crates/glust-stdlib/src/gleam_list.rs
++++ b/crates/glust-stdlib/src/gleam_list.rs
+@@ -441,3 +441,28 @@ mod fold_until_tests {
+         assert_eq!(fold_until(Vec::<i64>::new(), 7, |a, _| ContinueOrStop::Continue(a)), 7);
+     }
+ }
++
++/// Gleam's `list.transpose`: column `i` holds the `i`-th element of each
++/// row that has one, so a shorter row is skipped once it runs out.
++pub fn transpose<T: Clone>(list_of_lists: Vec<Vec<T>>) -> Vec<Vec<T>> {
++    let width = list_of_lists.iter().map(Vec::len).max().unwrap_or(0);
++    (0..width)
++        .map(|i| list_of_lists.iter().filter_map(|row| row.get(i).cloned()).collect())
++        .collect()
++}
++
++#[cfg(test)]
++mod transpose_tests {
++    use super::*;
++
++    #[test]
++    fn transpose_turns_rows_into_columns() {
++        assert_eq!(transpose(vec![vec![1, 2], vec![3, 4]]), vec![vec![1, 3], vec![2, 4]]);
++        assert_eq!(
++            transpose(vec![vec![1, 2, 3], vec![101, 102]]),
++            vec![vec![1, 101], vec![2, 102], vec![3]]
++        );
++        assert_eq!(transpose(vec![vec![1], vec![], vec![2]]), vec![vec![1, 2]]);
++        assert_eq!(transpose(Vec::<Vec<i64>>::new()), Vec::<Vec<i64>>::new());
++    }
++}
+-- 
+2.43.0
+
