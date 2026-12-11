@@ -1,0 +1,3 @@
+name = "generic_equality"
+version = "0.1.0"
+target = "erlang"

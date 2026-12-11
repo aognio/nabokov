@@ -4,7 +4,7 @@
 import gleam/int
 import gleam/io
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import glust_fs/process
 import glust_hash
@@ -16,6 +16,7 @@ import nabokov/store
 import nabokov_core/dates
 import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/event.{type Context, Context}
+import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/ids
 import nabokov_core/json
 import nabokov_core/kinds
@@ -104,7 +105,9 @@ Commands:
       [--date historical:DATE | --date fictional:DATE]...
       [--epistemic STATUS] [--canon STATUS]
       (without --content, the text is read from standard input)
-  get REF          list [--kind KIND]          search WORDS...
+  get REF          list [FILTERS]          search WORDS... [FILTERS]
+      FILTERS: --kind KIND --tag facet:value (repeat; all must match)
+               --canon STATUS --epistemic STATUS
   revise REF [--title TITLE] [--content TEXT]
   classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
   version          help
@@ -330,21 +333,45 @@ fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Re
 }
 
 fn list_artifacts(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
-  let kind = args.flag_or(a, "kind", "")
-  let checked = case kind {
-    "" -> Ok(Nil)
-    code ->
-      case kinds.parse_kind(code) {
-        Ok(_) -> Ok(Nil)
-        Error(message) -> Error(Usage(message))
+  case parse_filter(a) {
+    Error(f) -> Error(f)
+    Ok(wanted) ->
+      case store.list_artifacts(db, project.id, "") {
+        Error(message) -> Error(Storage(message))
+        Ok(found) -> Ok(show_list(filter.apply(wanted, found), a))
       }
   }
-  case checked {
-    Error(f) -> Error(f)
-    Ok(_) ->
-      case store.list_artifacts(db, project.id, kind) {
-        Error(message) -> Error(Storage(message))
-        Ok(found) -> Ok(show_list(found, a))
+}
+
+/// `--kind`, `--tag` (repeatable: all must match), `--canon` and
+/// `--epistemic` narrow a list or a search (FR-ART-008).
+fn parse_filter(a: Args) -> Result(Filter, Failure) {
+  case
+    optional(a, "kind", kinds.parse_kind),
+    parse_tags(args.all(a, "tag")),
+    optional(a, "canon", kinds.parse_canon),
+    optional(a, "epistemic", kinds.parse_epistemic)
+  {
+    Ok(kind), Ok(tags), Ok(canon), Ok(epistemic) ->
+      Ok(Filter(kind: kind, tags: tags, canon: canon, epistemic: epistemic))
+    Error(f), _, _, _ -> Error(f)
+    _, Error(f), _, _ -> Error(f)
+    _, _, Error(f), _ -> Error(f)
+    _, _, _, Error(f) -> Error(f)
+  }
+}
+
+fn optional(
+  a: Args,
+  name: String,
+  parse: fn(String) -> Result(value, String),
+) -> Result(Option(value), Failure) {
+  case args.flag(a, name) {
+    Error(_) -> Ok(None)
+    Ok(code) ->
+      case parse(code) {
+        Ok(value) -> Ok(Some(value))
+        Error(message) -> Error(Usage(message))
       }
   }
 }
@@ -353,9 +380,10 @@ fn search(db: Connection, project: store.Project, words: String, a: Args) -> Res
   case string.trim(words) {
     "" -> Error(Usage("say what to search for: nabokov search WORDS"))
     _ ->
-      case store.search(db, project.id, words) {
-        Error(message) -> Error(Refused(message))
-        Ok(found) -> Ok(show_list(found, a))
+      case parse_filter(a), store.search(db, project.id, words) {
+        Error(f), _ -> Error(f)
+        _, Error(message) -> Error(Refused(message))
+        Ok(wanted), Ok(found) -> Ok(show_list(filter.apply(wanted, found), a))
       }
   }
 }

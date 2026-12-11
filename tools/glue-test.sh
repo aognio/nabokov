@@ -18,9 +18,9 @@ for p in "${packages[@]}"; do
   p="${p%/}"
   echo "== $p"
   if ! glust test --path "$p" 2>"$p/.test.log"; then
-    failed=$((failed+1)); tail -20 "$p/.test.log"
+    failed=$((failed+1)); tail -20 "$p/.test.log"; echo "PACKAGE FAILED: $p (glust test)"
   elif [ -f "$p/examples/check.sh" ] && ! bash "$p/examples/check.sh"; then
-    failed=$((failed+1))
+    failed=$((failed+1)); echo "PACKAGE FAILED: $p (examples/check.sh)"
   fi
 done
 echo "packages failing: $failed"

@@ -19,13 +19,14 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-10, with patches 0001 to 0015: **18 of 18 pass**.
+Result on 2026-12-11, with patches 0001 to 0016: **19 of 19 pass**.
 
 | Case | Covers |
 |---|---|
 | `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
 | `core_shapes` | Shapes that ordinary domain code mixes: string prefix patterns, a field read then the record, case subjects reused in arms, block operands, typed constants, empty lists |
 | `custom_types` | Custom types, labelled and unlabelled fields |
+| `generic_equality` | `==` on values of a type parameter |
 | `deep_recursion` | One million nested calls |
 | `dicts` | `gleam/dict` |
 | `equality` | `==` and `!=` on custom, generic and record types |

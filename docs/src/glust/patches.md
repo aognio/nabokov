@@ -21,6 +21,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0013 | Seven gaps found by the first ordinary library: string prefix patterns, field reads and case subjects that moved values, block operands, typed constants, empty lists |
 | 0014 | A closure may return a captured value more than once |
 | 0015 | String constants used as values, closures that capture function parameters, the package's own module as the program entry |
+| 0016 | `==` on a type parameter: generic bounds include `PartialEq` |
 
 Apply them with:
 

@@ -55,6 +55,14 @@ check "apostrophe is safe" "$(code "$n" search "keeper's")" 0
 check "quote is safe" "$(code "$n" search 'say "hi')" 0
 check "operator word is safe" "$(code "$n" search OR)" 0
 check "trailing star finds by prefix" "$("$n" search lett* | grep -o SCN-000001)" "SCN-000001"
+# Filters (N2.8). SCN-000001 is a candidate tagged theme:loss; SCN-000002
+# is tagged character:Vera.
+check "filter by tag" "$("$n" list --tag character:Vera | grep -o 'SCN-[0-9]*')" "SCN-000002"
+check "filter by canon" "$("$n" list --canon candidate | grep -o 'SCN-[0-9]*')" "SCN-000001"
+check "filter with no match" "$("$n" list --canon approved)" "no artifacts"
+check "filter by kind and tag" "$("$n" list --kind scene_draft --tag theme:loss | grep -o 'SCN-[0-9]*')" "SCN-000001"
+check "search with a filter" "$("$n" search rain --tag theme:loss)" "no artifacts"
+check "bad filter value refused" "$(code "$n" list --canon maybe)" 2
 check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
 check "unknown command" "$(code "$n" frob)" 2
 

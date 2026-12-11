@@ -1,0 +1,56 @@
+From 8b169a0fcb7d6330ae9d890d50c16bdc44c5bf5e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 00:24:49 +0000
+Subject: [PATCH] Type parameters are comparable: add PartialEq to generic
+ bounds
+
+Gleam allows == on every type, so a generic function may compare two
+values of its type parameter (fn same(a: Option(x), b: x) { ... == ... }).
+Glust declared type parameters as Clone + Debug only, so rustc refused
+the comparison (E0369). Records and custom types already derive
+PartialEq, so the extra bound costs callers nothing.
+
+Found while adding list filters to Nabokov's core library.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index b11ca1d..067a73a 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -319,7 +319,10 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+             "<{}>",
+             generic_names
+                 .iter()
+-                .map(|g| format!("{g}: Clone + std::fmt::Debug"))
++                // Gleam allows `==` on every type, so a type parameter must
++                // be comparable too. Records and custom types already derive
++                // PartialEq, so this costs callers nothing.
++                .map(|g| format!("{g}: Clone + std::fmt::Debug + PartialEq"))
+                 .collect::<Vec<_>>()
+                 .join(", ")
+         )
+@@ -2707,7 +2710,16 @@ mod tests {
+         let code = compile("pub fn identity(x) {\n  x\n}\n");
+         assert_eq!(
+             code,
+-            "pub fn identity<T: Clone + std::fmt::Debug>(x: T) -> T {\n    x\n}\n\n"
++            "pub fn identity<T: Clone + std::fmt::Debug + PartialEq>(x: T) -> T {\n    x\n}\n\n"
++        );
++    }
++
++    #[test]
++    fn type_parameters_can_be_compared() {
++        let code = compile("pub fn same(a, b) -> Bool {\n  a == b\n}\n");
++        assert!(
++            code.contains("pub fn same<T: Clone + std::fmt::Debug + PartialEq>(a: T, b: T) -> bool"),
++            "{code}"
+         );
+     }
+ 
+-- 
+2.43.0
+
