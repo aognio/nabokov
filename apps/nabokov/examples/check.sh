@@ -243,6 +243,11 @@ FAIL mcp_check.py stopped: $(tail -1 "$mcp_db.err")"; }
        check "mcp a refused approval is logged" \
          "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$3 == "agent:mcp" && $4 == "CanonChangeRefused"' | wc -l | tr -d ' ')" 1 ;;
   esac
+  # NFR-010: the tool reference in the book is made from a live run, so it
+  # cannot drift from the server. Regenerate it with mcp_tool_docs.py.
+  page="$here/../../docs/src/nabokov/mcp-tools.md"
+  check "mcp tool reference matches the server" \
+    "$(python3 -I "$here/examples/mcp_tool_docs.py" "$n" 2>&1 | diff -q - "$page" >/dev/null && echo same || echo differs)" same
 fi
 
 exit $fail

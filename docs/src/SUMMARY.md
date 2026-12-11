@@ -13,6 +13,7 @@
 - [The program](nabokov/app.md)
 - [The core library](nabokov/core.md)
 - [The MCP server](nabokov/mcp.md)
+  - [MCP tool reference](nabokov/mcp-tools.md)
 
 # Glust
 

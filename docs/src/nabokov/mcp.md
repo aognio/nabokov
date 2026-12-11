@@ -37,6 +37,9 @@ Each one goes through the same operations as the command line, and every
 change is recorded as the client, an agent: the events show
 `agent:<client name>`.
 
+The table is a summary. The [MCP tool reference](mcp-tools.md) has every
+argument and a real request and reply for each tool.
+
 | Tool | Arguments | Gives back |
 |---|---|---|
 | `project_list` | none | `projects`: name, id, created_at |
