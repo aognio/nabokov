@@ -52,6 +52,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0044 | A pipeline that starts from a variable or a field (`xs \|> f`, `p.items \|> f`) clones it, so it can still be used afterwards (was rustc E0382) |
 | 0045 | A top-level module named after a Rust keyword (`src/box.gleam`) becomes `crate_box` in Rust, as `lib` and `main` already did; the CLI uses the code generator's naming rule instead of its own copy |
 | 0046 | A syntax error (such as a function call in a case guard) is shown once, with its place in the file, instead of three times; no Glust error prints a Rust backtrace, even with `RUST_BACKTRACE` set |
+| 0047 | `assert`, `let assert`, `echo` and `todo` accept a message that is any `String` expression, not only a literal (was "dynamic ... messages are not supported yet"); an `assert` message is built only when the assertion fails |
 
 Apply them with:
 
