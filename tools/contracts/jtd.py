@@ -22,6 +22,10 @@ FORM_KEYWORDS = {
     "discriminator": {"discriminator", "mapping"},
 }
 SHARED = {"metadata", "nullable", "definitions"}
+KEYWORD_TYPES = {"metadata": dict, "nullable": bool, "definitions": dict, "ref": str, "type": str,
+                 "enum": list, "properties": dict, "optionalProperties": dict,
+                 "additionalProperties": bool, "discriminator": str, "mapping": dict}
+KIND_NAMES = {dict: "object", bool: "boolean", str: "string", list: "array"}
 TYPES = {"boolean", "string", "timestamp", "float32", "float64",
          "int8", "uint8", "int16", "uint16", "int32", "uint32"}
 INT_RANGES = {"int8": (-128, 127), "uint8": (0, 255), "int16": (-32768, 32767),
@@ -52,6 +56,9 @@ def check_schema(schema, root=None, is_root=True):
     if not isinstance(schema, dict):
         raise SchemaError("a schema must be a JSON object")
     root = schema if root is None else root
+    for key, kind in KEYWORD_TYPES.items():
+        if key in schema and not isinstance(schema[key], kind):
+            raise SchemaError(f"{key} must be a JSON {KIND_NAMES[kind]}")
     if "definitions" in schema:
         if not is_root:
             raise SchemaError("definitions are only allowed at the root")
@@ -75,6 +82,10 @@ def check_schema(schema, root=None, is_root=True):
     elif kind == "values":
         check_schema(schema["values"], root, False)
     elif kind == "properties":
+        if "properties" not in schema and "optionalProperties" not in schema:
+            raise SchemaError("additionalProperties needs properties or optionalProperties")
+        if not isinstance(schema.get("additionalProperties", False), bool):
+            raise SchemaError("additionalProperties must be a boolean")
         required = schema.get("properties", {})
         optional = schema.get("optionalProperties", {})
         if set(required) & set(optional):
@@ -82,6 +93,12 @@ def check_schema(schema, root=None, is_root=True):
         for sub in list(required.values()) + list(optional.values()):
             check_schema(sub, root, False)
     elif kind == "discriminator":
+        if "discriminator" not in schema or "mapping" not in schema:
+            raise SchemaError("a discriminator form needs both discriminator and mapping")
+        if not isinstance(schema["discriminator"], str):
+            raise SchemaError("discriminator must be a string")
+        if not isinstance(schema["mapping"], dict):
+            raise SchemaError("mapping must be an object")
         for sub in schema["mapping"].values():
             if form(sub) != "properties" or sub.get("nullable"):
                 raise SchemaError("discriminator mapping values must be non-nullable properties forms")
@@ -215,15 +232,21 @@ def _self_test():
         check_schema(schema)
         got = validate(schema, instance)
         assert sorted(got) == sorted(want), (schema, instance, got, want)
-    for bad in [{"type": "int64"}, {"ref": "missing"}, {"type": "string", "enum": ["a"]},
+    bads = [{"type": "int64"}, {"ref": "missing"}, {"type": "string", "enum": ["a"]},
                 {"elements": {"definitions": {}}}, {"enum": ["a", "a"]},
-                {"properties": {"a": {}}, "optionalProperties": {"a": {}}}, {"what": 1}]:
+                {"properties": {"a": {}}, "optionalProperties": {"a": {}}}, {"what": 1},
+                # Found by the official suite (tools/contracts/jtd_spec_check.py):
+                {"properties": {}, "additionalProperties": "yes"}, {"additionalProperties": True},
+                {"discriminator": 1, "mapping": {}}, {"mapping": {}}]
+    bad_schemas = 0
+    for bad in bads:
+        bad_schemas += 1
         try:
             check_schema(bad)
         except SchemaError:
             continue
         raise AssertionError(f"accepted a bad schema: {bad}")
-    print(f"ok   jtd self-test ({len(cases)} instances, 7 bad schemas)")
+    print(f"ok   jtd self-test ({len(cases)} instances, {bad_schemas} bad schemas)")
 
 
 if __name__ == "__main__":
