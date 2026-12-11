@@ -44,7 +44,7 @@ nabokov events --artifact 1
 nabokov untag 1 theme:loss && nabokov tags --facet character
 nabokov set 1 --importance high --editorial drafted --language es-PE --metadata '{"pov":"Vera"}'
 nabokov set 1 --language ""   # an empty value clears a detail
-nabokov doctor
+nabokov doctor --replay   # also rebuild artifacts and links from the event log
 nabokov export lighthouse-export --exclude-private   # plain files, readable without Nabokov
 nabokov backup nabokov-2026-12-11.db
 nabokov restore nabokov-2026-12-11.db --force   # keeps the old file
@@ -169,6 +169,21 @@ revision. History is never rewritten: after revision 3, restoring 1 makes
 revision 4, and its `ArtifactRevised` event has `restored_from: 1`. Restoring
 the current revision, or one with the same text and title as now, is
 refused.
+
+## Checking the event log
+
+Every change is an event, and the tables are the current state those events
+lead to. `doctor --replay` checks that this is still true: it plays the
+events for captures, revisions, kinds, canon decisions, details, tags and
+links, and compares the result with the stored rows. A row changed behind
+Nabokov's back shows up like this:
+
+```text
+FAIL  replay matches stored state: 1 differences: SCN-000001: title is "Changed by hand" but the events give "Tide"
+```
+
+Plain `doctor` stays fast and does not replay. Conversations, sources,
+spans and compositions are not replayed yet.
 
 ## Exporting a project
 

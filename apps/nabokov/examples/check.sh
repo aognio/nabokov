@@ -503,6 +503,25 @@ private_id="$(sed -n 's/^id: "\(.*\)"/\1/p' "$tmp/exp-ctx/artifacts/MEM-000004.m
 check "export --exclude-private leaves no trace of it" "$(grep -rl "$private_id\|A private memory\|MEM-000004" "$tmp/exp-pub" | wc -l)" 0
 check "export manifest says private was left out" "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["include_private"], m["private_artifacts_left_out"])' "$tmp/exp-pub/manifest.json")" "False 1"
 
+# Event replay (N5.9, FR-EVT-005): doctor --replay rebuilds artifacts and
+# links from the event log and compares them with the stored rows.
+for db in "$NABOKOV_DB" "$tmp/conv.db" "$tmp/cmp.db" "$tmp/rev.db" "$tmp/ctx.db"; do
+  check "replay matches $(basename "$db")" "$("$n" doctor --replay --db "$db" | grep '^ok' | grep -c 'replay matches')" 1
+done
+check "doctor without --replay skips it" "$("$n" doctor | grep -c 'replay')" 0
+check "replay counts what it rebuilt" "$("$n" doctor --replay "${rev[@]}" | grep 'replay matches' | grep -o '[0-9]* events rebuilt [0-9]* artifacts' | sed 's/^[0-9]* //')" \
+  "events rebuilt $("$n" list --json "${rev[@]}" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))') artifacts"
+cp "$tmp/rev.db" "$tmp/tampered.db"
+python3 - "$tmp/tampered.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE artifacts SET title = 'Changed by hand' WHERE number = 1")
+db.commit()
+PY
+check "replay finds a row changed behind the log" "$("$n" doctor --replay --db "$tmp/tampered.db" --project Tide | grep '^FAIL' | grep -o 'title is "Changed by hand" but the events give')" 'title is "Changed by hand" but the events give'
+check "replay fault fails doctor" "$(code "$n" doctor --replay --db "$tmp/tampered.db")" 1
+check "plain doctor does not see it" "$(code "$n" doctor --db "$tmp/tampered.db")" 0
+
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
 # without it).

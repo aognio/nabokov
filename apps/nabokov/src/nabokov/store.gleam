@@ -2019,3 +2019,40 @@ pub fn export_lines(
       }
   }
 }
+
+// Event replay (FR-EVT-005) --------------------------------------------------
+
+/// What a replay needs: every event (seq, type, aggregate id, payload text)
+/// in order, every artifact, and every link id with whether it is open.
+pub fn replay_inputs(
+  db: Connection,
+) -> Result(#(List(#(Int, String, String, String)), List(Artifact), List(#(String, Bool))), String) {
+  case
+    glust_sqlite.query(db, "SELECT seq, event_type, aggregate_id, payload FROM domain_events ORDER BY seq", []),
+    glust_sqlite.query(db, "SELECT " <> columns <> " FROM artifacts ORDER BY project_id, number", []),
+    glust_sqlite.query(db, "SELECT id, closed_at IS NULL FROM links ORDER BY id", [])
+  {
+    Error(SqlError(message)), _, _ | _, Error(SqlError(message)), _ | _, _, Error(SqlError(message)) ->
+      Error(message)
+    Ok(event_rows), Ok(artifact_rows), Ok(link_rows) -> {
+      let events =
+        list.try_map(event_rows, fn(row) {
+          case row {
+            [Int(seq), Text(event_type), Text(aggregate), Text(payload)] -> Ok(#(seq, event_type, aggregate, payload))
+            _ -> Error("unexpected row in domain_events")
+          }
+        })
+      let links =
+        list.try_map(link_rows, fn(row) {
+          case row {
+            [Text(id), Int(open)] -> Ok(#(id, open == 1))
+            _ -> Error("unexpected row in links")
+          }
+        })
+      case events, all_artifacts(artifact_rows, []), links {
+        Ok(e), Ok(a), Ok(l) -> Ok(#(e, a, l))
+        Error(message), _, _ | _, Error(message), _ | _, _, Error(message) -> Error(message)
+      }
+    }
+  }
+}

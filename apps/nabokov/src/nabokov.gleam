@@ -130,7 +130,7 @@ fn run(a: Args) -> Result(String, Failure) {
         mcp.serve(db, version)
         Ok("")
       })
-    ["doctor"] -> with_db(a, fn(db) { doctor(db) })
+    ["doctor"] -> with_db(a, fn(db) { doctor(db, args.has(a, "replay")) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
     ["source", "add"] -> with_project(a, fn(db, project) { add_source(db, project, a) })
@@ -248,7 +248,8 @@ Commands:
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
-  doctor           check the database (integrity, numbers, events, links)
+  doctor [--replay]   check the database (integrity, numbers, events, links);
+                   --replay also rebuilds artifacts and links from the events
   backup PATH      write a consistent copy, then check it
   restore PATH [--force]   check a backup, then replace the database with it
                            (keeps the old one as FILE.before-restore-TIME)
@@ -1480,8 +1481,11 @@ fn render_composition(db: Connection, project: store.Project, c: Composition, a:
 
 // Backup, restore and doctor --------------------------------------------------
 
-fn doctor(db: Connection) -> Result(String, Failure) {
-  let findings = store.doctor(db)
+fn doctor(db: Connection, with_replay: Bool) -> Result(String, Failure) {
+  let findings = case with_replay {
+    True -> list.append(store.doctor(db), [service.replay_check(db)])
+    False -> store.doctor(db)
+  }
   let report = doctor_report(findings)
   case list.filter(findings, store.is_fault) {
     [] -> Ok(report)

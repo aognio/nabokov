@@ -13,6 +13,7 @@ import glust_json
 import glust_sqlite.{type Connection}
 import glust_time
 import glust_uuid
+import nabokov/json_bridge
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/batch
@@ -20,6 +21,7 @@ import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
 import nabokov_core/diff
 import nabokov_core/export
+import nabokov_core/replay
 import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
@@ -1377,5 +1379,55 @@ fn written(outcome: Result(Nil, glust_fs.FsError)) -> Result(Nil, Failure) {
     Error(glust_fs.AlreadyExists(path)) -> Error(Refused(path <> " already exists"))
     Error(glust_fs.Other(path, message)) -> Error(Refused("cannot write " <> path <> ": " <> message))
     Error(glust_fs.NotText(path)) -> Error(Refused("cannot write " <> path))
+  }
+}
+
+// Event replay (FR-EVT-005) --------------------------------------------------
+
+/// Rebuild artifacts and links from the event log and compare them with the
+/// stored rows. The finding lists the first differences.
+pub fn replay_check(db: Connection) -> store.Finding {
+  let check = "replay matches stored state"
+  case store.replay_inputs(db) {
+    Error(message) -> store.Fault(check, message)
+    Ok(#(rows, artifacts, links)) -> {
+      let parsed =
+        list.try_map(rows, fn(row) {
+          case json_bridge.parse(row.3) {
+            Ok(payload) -> Ok(replay.Logged(row.0, row.1, row.2, payload))
+            Error(message) -> Error("event " <> int.to_string(row.0) <> " has a payload that is not JSON: " <> message)
+          }
+        })
+      case parsed {
+        Error(message) -> store.Fault(check, message)
+        Ok(events) -> {
+          let state = replay.run(events)
+          case replay.compare(state, list.map(artifacts, fn(a) { #(a.id, artifact.snapshot(a)) }), links) {
+            [] ->
+              store.Passed(
+                check
+                <> " ("
+                <> int.to_string(state.applied)
+                <> " events rebuilt "
+                <> int.to_string(list.length(artifacts))
+                <> " artifacts and "
+                <> int.to_string(list.length(links))
+                <> " links)",
+              )
+            differences ->
+              store.Fault(
+                check,
+                int.to_string(list.length(differences))
+                <> " differences: "
+                <> string.join(list.take(differences, 3), "; ")
+                <> case list.length(differences) > 3 {
+                  True -> "; ..."
+                  False -> ""
+                },
+              )
+          }
+        }
+      }
+    }
   }
 }
