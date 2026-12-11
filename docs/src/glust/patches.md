@@ -42,6 +42,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0034 | A `None` whose type nothing fixes (`option.to_result(None, e)`) is written `None::<T>`; constructors passed as arguments are not cloned |
 | 0035 | `@internal` types, constants and functions stay `pub`, so other modules of the package can use them |
 | 0036 | `as` patterns over records and string literals, record patterns that mix positional and labelled arguments, and list-bound names that another clause binds outside a list |
+| 0037 | Division and remainder by zero give zero, as in Gleam (Rust panicked or gave infinity); `<>` works in guards and in constants |
 
 Apply them with:
 

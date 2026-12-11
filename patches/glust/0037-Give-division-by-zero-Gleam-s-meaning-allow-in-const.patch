@@ -1,0 +1,230 @@
+From 4cc47e55f9e1330ec7079eff27d56aa8df204b1f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 02:30:08 +0000
+Subject: [PATCH] Give division by zero Gleam's meaning; allow <> in constants
+
+Gleam defines x / 0, x % 0 and x /. 0.0 as zero. Glust wrote Rust's
+/ and %, which panic on an Int zero and give infinity on a Float zero.
+binop_code now checks the divisor (keeping left-to-right evaluation)
+unless it is a literal that cannot be 0 or -1, and uses wrapping_div
+and wrapping_rem so i64::MIN / -1 does not panic. Expressions, guards
+and the untyped path all use it; guards also gain <>, which hit an
+unreachable!() before.
+
+Constants built with <> (the only operator Gleam allows there) failed
+with "binary operator constants are not supported yet". They are now
+functions, like other constants that hold a String value. Constants also
+allow dead_code, since the typer copies their values into guards.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs               | 43 +++++++++++++++--
+ crates/glust-codegen/src/typed.rs             | 46 ++++++++++++++++---
+ .../tests/fixtures/typed_arithmetic.gleam     | 27 +++++++++++
+ 3 files changed, 104 insertions(+), 12 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_arithmetic.gleam
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index d56e924..38d6f2c 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -701,11 +701,44 @@ fn binop_to_rust(
+ 
+     let left = expr_to_rust_ctx(left, false, ctx)?;
+     let right = expr_to_rust_ctx(right, false, ctx)?;
+-    let symbol = binop_symbol(operator);
++    Ok(binop_code(operator, &left, &right))
++}
+ 
+-    // Division and remainder on Int must be careful with Gleam semantics,
+-    // but for the Milestone 1 subset `a / b` maps directly.
+-    Ok(format!("{left} {symbol} {right}"))
++/// Rust code for a binary operator on two rendered operands. Gleam defines
++/// division and remainder by zero: `x / 0`, `x % 0` and `x /. 0.0` are all
++/// zero, where Rust would panic or give infinity. Those three get a check,
++/// unless the divisor is a literal that cannot be zero (or -1, whose integer
++/// division can overflow). The tuple keeps Gleam's left-to-right evaluation.
++/// The check is a block; a caller that uses it as an operand wraps it in
++/// parentheses (`operand`).
++pub(crate) fn binop_code(operator: &BinOp, left: &str, right: &str) -> String {
++    let safe_int_divisor = || {
++        let digits = right.trim_end_matches("i64").replace('_', "");
++        digits.parse::<i64>().is_ok_and(|n| n != 0 && n != -1)
++    };
++    let safe_float_divisor = || {
++        let digits = right.replace('_', "");
++        digits.parse::<f64>().is_ok_and(|n| n != 0.0)
++    };
++    match operator {
++        BinOp::Concatenate => format!("format!(\"{{}}{{}}\", {left}, {right})"),
++        BinOp::DivInt | BinOp::RemainderInt if !safe_int_divisor() => {
++            let method = if matches!(operator, BinOp::DivInt) {
++                "wrapping_div"
++            } else {
++                "wrapping_rem"
++            };
++            format!(
++                "{{ let (__n, __d): (i64, i64) = ({left}, {right}); \
++                 if __d == 0 {{ 0 }} else {{ __n.{method}(__d) }} }}"
++            )
++        }
++        BinOp::DivFloat if !safe_float_divisor() => format!(
++            "{{ let (__n, __d): (f64, f64) = ({left}, {right}); \
++             if __d == 0.0 {{ 0.0 }} else {{ __n / __d }} }}"
++        ),
++        _ => format!("{left} {} {right}", binop_symbol(operator)),
++    }
+ }
+ 
+ pub(crate) fn binop_symbol(operator: &BinOp) -> &'static str {
+@@ -957,7 +990,7 @@ fn guard_to_rust(guard: &gleam_core::ast::ClauseGuard<()>, ctx: &Context) -> Res
+         } => {
+             let left = guard_to_rust(left, ctx)?;
+             let right = guard_to_rust(right, ctx)?;
+-            Ok(format!("{left} {} {right}", binop_symbol(operator)))
++            Ok(binop_code(operator, &left, &right))
+         }
+         ClauseGuard::Constant(constant) => constant_to_rust(constant, ctx),
+         ClauseGuard::TupleIndex { index, tuple, .. } => {
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 2e205da..ba912cc 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -16,7 +16,7 @@ use gleam_core::ast::{
+ };
+ use gleam_core::type_::{Type, TypeVar};
+ 
+-use crate::{binop_symbol, escape_string, rust_visibility, var_to_rust, ConstructorRef, Context, Emitter};
++use crate::{binop_code, escape_string, rust_visibility, var_to_rust, ConstructorRef, Context, Emitter};
+ 
+ /// Generate Rust source for a fully typed Gleam module.
+ ///
+@@ -263,8 +263,11 @@ fn generate_constant(
+ ) -> Result<()> {
+     let publicity = rust_visibility(constant.publicity);
+ 
+-    // Gleam constants are lower case by the language's own rules.
+-    out.push_line("#[allow(non_upper_case_globals)]");
++    // Gleam constants are lower case by the language's own rules. The typer
++    // copies a constant's value into each guard that uses it, so a private
++    // constant may have no Rust use left; Gleam already warns about truly
++    // unused ones.
++    out.push_line("#[allow(non_upper_case_globals, dead_code)]");
+     match constant_form(&constant.value) {
+         // Gleam strings are immutable and `const` cannot own a `String` in
+         // Rust, so a String constant becomes a `&'static str`.
+@@ -330,6 +333,11 @@ fn constant_form(literal: &Constant<Arc<Type>>) -> ConstantForm {
+     if matches!(literal, Constant::String { .. }) {
+         return ConstantForm::Str;
+     }
++    // An operator may call `format!` or other constants' functions, which a
++    // Rust `const` cannot.
++    if matches!(literal, Constant::BinaryOperator { .. }) {
++        return ConstantForm::Function;
++    }
+     let type_ = literal.type_();
+     if type_is_copy(&type_) || is_fn_type(&type_) {
+         ConstantForm::Plain
+@@ -1555,7 +1563,7 @@ fn binop_to_rust(
+ 
+     let left = operand(expr_to_rust(left, generics, ctx)?);
+     let right = operand(expr_to_rust(right, generics, ctx)?);
+-    Ok(format!("{left} {} {right}", binop_symbol(operator)))
++    Ok(binop_code(operator, &left, &right))
+ }
+ 
+ /// A Gleam block (`{ a && b } || c`) or `case` used as an operand is a Rust
+@@ -2427,7 +2435,7 @@ fn guard_to_rust(guard: &ClauseGuard<Arc<Type>>, ctx: &Context) -> Result<String
+         } => {
+             let left = guard_to_rust(left, ctx)?;
+             let right = guard_to_rust(right, ctx)?;
+-            Ok(format!("{left} {} {right}", binop_symbol(operator)))
++            Ok(binop_code(operator, &left, &right))
+         }
+         // The typer puts a constant's value into the guard. A bare string
+         // compares as `&str`; anything else is built like a Gleam value, so
+@@ -2598,7 +2606,19 @@ fn constant_to_rust_as(
+             Ok(render_bit_array(&parts))
+         }
+         Constant::RecordUpdate { .. } => bail!("record update constants are not supported yet"),
+-        Constant::BinaryOperator { .. } => bail!("binary operator constants are not supported yet"),
++        // `const greeting = "hello" <> name`: Gleam allows only `<>` in
++        // constants. Such a constant is a function (see `constant_form`), so
++        // its operands may call other constants.
++        Constant::BinaryOperator {
++            operator,
++            left,
++            right,
++            ..
++        } => {
++            let left = constant_to_rust_as(left, true, ctx)?;
++            let right = constant_to_rust_as(right, true, ctx)?;
++            Ok(binop_code(operator, &left, &right))
++        }
+         Constant::Todo { message, .. } => match message {
+             Some(boxed) => {
+                 if let Constant::String { value, .. } = boxed.as_ref() {
+@@ -3197,7 +3217,7 @@ mod tests {
+         let code = compile(
+             "pub const limit = 3\n\npub type Who {\n  Agent(name: String)\n}\n\npub fn name(w: Who) -> String {\n  let Agent(name: name) = w\n  name\n}\n",
+         );
+-        assert!(code.contains("#[allow(non_upper_case_globals)]\npub const limit"), "{code}");
++        assert!(code.contains("#[allow(non_upper_case_globals, dead_code)]\npub const limit"), "{code}");
+         assert!(!code.contains("name: name"), "{code}");
+     }
+ 
+@@ -3266,6 +3286,18 @@ mod tests {
+         assert!(code.contains("\nfn hidden("), "{code}");
+     }
+ 
++    #[test]
++    fn division_by_zero_follows_gleam() {
++        let code = compile(
++            "pub fn f(a: Int, b: Int, x: Float, y: Float) -> #(Int, Int, Float, Int) {\n  #(a / b, a % b, x /. y, a / 2)\n}\n",
++        );
++        assert!(code.contains("if __d == 0 { 0 } else { __n.wrapping_div(__d) }"), "{code}");
++        assert!(code.contains("if __d == 0 { 0 } else { __n.wrapping_rem(__d) }"), "{code}");
++        assert!(code.contains("if __d == 0.0 { 0.0 } else { __n / __d }"), "{code}");
++        // A literal divisor that is not 0 or -1 needs no check.
++        assert!(code.contains("a / 2i64"), "{code}");
++    }
++
+     #[test]
+     fn generic_type_renders_type_parameter() {
+         let code = compile(
+diff --git a/crates/glust-codegen/tests/fixtures/typed_arithmetic.gleam b/crates/glust-codegen/tests/fixtures/typed_arithmetic.gleam
+new file mode 100644
+index 0000000..49cc849
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_arithmetic.gleam
+@@ -0,0 +1,27 @@
++// Division by zero, `<>` in constants, and `<>` in guards (patch 0037).
++
++const limit = 9
++
++const half = 4
++
++const ratio = 0.25
++
++const name = "world"
++
++const greeting = "hello" <> ", " <> name
++
++pub fn divide(a: Int, b: Int) -> #(Int, Int, Int) {
++  #(a / b, a % b, a / half)
++}
++
++pub fn scale(x: Float, y: Float) -> Float {
++  x /. y +. ratio
++}
++
++pub fn label(who: String, n: Int) -> String {
++  case who {
++    _ if who <> "!" == "hi!" -> greeting
++    _ if n / 0 == 0 && n > limit -> "big"
++    _ -> who
++  }
++}
+-- 
+2.43.0
+
