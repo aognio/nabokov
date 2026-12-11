@@ -5,7 +5,13 @@
 
 # Architecture
 
+- [Overview](architecture/overview.md)
 - [Layers of the monorepo](architecture/layers.md)
+
+# Nabokov
+
+- [The program](nabokov/app.md)
+- [The core library](nabokov/core.md)
 
 # Glust
 

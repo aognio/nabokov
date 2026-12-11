@@ -19,7 +19,10 @@ layer may only depend on the layers below it in this list.
 - A glue package does one job and names the crate it wraps in its README.
 - Apps and glue packages depend on each other by path in `gleam.toml`.
   (Glust compiles path dependencies since patch 0006.)
-- `libs/` never imports a glue package. The core asks for what it needs
-  (storage, the clock, new ids) through records of functions that the app
-  fills in. This keeps the core testable without a disk or a database.
+- `libs/` never imports a glue package. The app reads the clock, makes ids
+  and hashes, and passes them to the core as plain values. Storage stays in
+  the app; the store gives the core a build function only for the next human
+  number, which must be read inside a transaction. This keeps the core
+  testable without a disk or a database. (Records of functions were the
+  first plan; Glust cannot compile them yet. See `ARCHITECTURE.md`.)
 - The split into `libs/` and `apps/` is a reversible decision (2026-12-10).
