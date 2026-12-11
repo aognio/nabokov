@@ -522,6 +522,25 @@ check "replay finds a row changed behind the log" "$("$n" doctor --replay --db "
 check "replay fault fails doctor" "$(code "$n" doctor --replay --db "$tmp/tampered.db")" 1
 check "plain doctor does not see it" "$(code "$n" doctor --db "$tmp/tampered.db")" 0
 
+# The demo project (N6.1, FR-DEMO-001..003): loads with one command, holds
+# every kind of material the spec asks for, and keeps evidence apart from
+# invention. check_demo.py does the content checks.
+demo=(--db "$tmp/saffron.db" --project "The Saffron Table")
+check "demo loads with one command" "$(bash "$here/examples/demo/load.sh" "$tmp/saffron.db" "$n" | sed -n 1p)" "loaded The Saffron Table into $tmp/saffron.db:"
+check "demo refuses to load twice" "$(bash "$here/examples/demo/load.sh" "$tmp/saffron.db" "$n" >/dev/null 2>&1; echo $?)" 1
+check "demo content" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron.db")" "demo ok: 19 artifacts, 4 sources"
+check "demo passes doctor --replay" "$(code "$n" doctor --replay "${demo[@]}")" 0
+cp "$tmp/saffron.db" "$tmp/saffron-bad.db"
+"$n" --db "$tmp/saffron-bad.db" --project "The Saffron Table" add --kind scene_draft --title "Made up" --content "An invented scene." --epistemic supported >/dev/null
+check "demo check catches invention marked supported" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron-bad.db" | sort)" \
+  "FAIL demo SCN-000020: invention marked supported
+FAIL demo SCN-000020: supported but cites no source"
+check "demo search finds the lamb" "$("$n" search lamb "${demo[@]}" | grep '^[A-Z]' | cut -d' ' -f1)" "SCN-000018"
+check "demo history keeps the drafts" "$("$n" history 16 "${demo[@]}" | grep -c '^rev ')" 3
+check "demo context leaves out the rejected draft" "$("$n" context build --objective "Write the dinner scene" --from 16 "${demo[@]}" | grep 'SCN-000017')" \
+  '- SCN-000017 "Alternative: the dinner never happens": rejected'
+check "demo exports" "$("$n" export "$tmp/saffron-export" "${demo[@]}" | grep -o '19 artifacts')" "19 artifacts"
+
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
 # without it).

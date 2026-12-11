@@ -53,6 +53,10 @@ nabokov restore nabokov-2026-12-11.db --force   # keeps the old file
 `bash apps/nabokov/examples/demo.sh` builds a small made-up project and
 prints each command with its output.
 
+`bash apps/nabokov/examples/demo/load.sh saffron.db` loads a larger demo,
+"The Saffron Table": a made-up research question with sources, hypotheses,
+scene drafts and one approved decision. See `examples/demo/README.md`.
+
 `bash apps/nabokov/examples/check.sh` runs all commands against a fresh
 database and checks the results.
 
