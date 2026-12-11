@@ -1,6 +1,7 @@
 # Contracts (JTD)
 
-Every domain event, and every file of an export, has a contract written in JSON Type Definition (JTD,
+Every domain event, every file of an export, and every command's `--json`
+output has a contract written in JSON Type Definition (JTD,
 [RFC 8927](https://www.rfc-editor.org/rfc/rfc8927)), as the engineering
 doctrine asks for event payloads. A contract says which fields an event
 has, which may be null, and which values an enum field allows. Agents and
@@ -69,6 +70,52 @@ import must do. `check.sh` runs it on all eight exports it makes, and checks
 the refusal on a copy marked version 2. Nabokov has no import command yet,
 so the refusal is only shown by the checker for now.
 
+## Command output (FR-CON-002)
+
+Every read command that takes `--json` has a contract under `cli/`, named
+after the command. Programs and agents that call the CLI can rely on these
+shapes. The text output without `--json` is for people and may change.
+
+| Contract | Command and what it prints |
+|---|---|
+| [`composition_list`](cli/composition_list.v1.jtd.json) | `composition list --json` |
+| [`composition_show`](cli/composition_show.v1.jtd.json) | `composition show CMP --json`: the composition with its items resolved |
+| [`context_build`](cli/context_build.v1.jtd.json) | `context build --json`: a context package for one writing task (FR-CTX-004) |
+| [`conversation_list`](cli/conversation_list.v1.jtd.json) | `conversation list --json`: imported conversations, as sources |
+| [`conversation_show`](cli/conversation_show.v1.jtd.json) | `conversation show SRC --json` |
+| [`diff`](cli/diff.v1.jtd.json) | `diff REF [FROM [TO]] --json`: a line diff of two revisions |
+| [`doctor`](cli/doctor.v1.jtd.json) | `doctor [--replay] --json`: one entry per check, in order; the command still exits non-zero when any check fails |
+| [`events`](cli/events.v1.jtd.json) | `events [--artifact REF] --json`: the event log, oldest first |
+| [`get`](cli/get.v1.jtd.json) | `get REF --json`: the artifact with its source spans, current links and the compositions that use it |
+| [`history`](cli/history.v1.jtd.json) | `history REF --json`: every revision, oldest first |
+| [`list`](cli/list.v1.jtd.json) | `list [FILTERS] --json`: matching artifacts |
+| [`project_list`](cli/project_list.v1.jtd.json) | `project list --json` |
+| [`related`](cli/related.v1.jtd.json) | `related REF [--type T] [--depth N] --json`: artifacts reached by open links, each once, with how many steps away; [] when nothing is linked |
+| [`search`](cli/search.v1.jtd.json) | `search WORDS --json`: matching artifacts, best first, each with a snippet ([word] marks a hit) |
+| [`show`](cli/show.v1.jtd.json) | `show REF REVISION --json`: one revision |
+| [`source_get`](cli/source_get.v1.jtd.json) | `source get SRC --json` |
+| [`source_list`](cli/source_list.v1.jtd.json) | `source list --json` |
+| [`source_search`](cli/source_search.v1.jtd.json) | `source search WORDS --json`: hits in sources and imported messages |
+| [`tags`](cli/tags.v1.jtd.json) | `tags [--facet FACET] --json`: each tag with how many artifacts carry it |
+
+Artifacts appear in the same shape everywhere: the fields of an export's
+`artifacts.jsonl` record. `related --json` adds `distance`, as the MCP tool
+`artifact_get_related` does. `doctor --json` prints its findings and still
+exits with 1 when a check fails, so a script can read the list and the exit
+code.
+
+`tools/contracts/cli_samples.sh` builds a small synthetic project and runs
+every one of these commands with `--json`, once more for `context build`
+with a small budget so that its list of omissions is filled.
+`tools/contracts/check_cli.py` then checks each output against its
+contract. It fails when a command's output has no contract, or a contract
+has no output, so a new command cannot be added without one. It also checks
+each event payload in `events --json` against the event contracts. Both run
+in `apps/nabokov/examples/check.sh`.
+
+Writing these contracts found that `related` and `doctor` ignored `--json`
+and printed text. Both now print JSON.
+
 ## What JTD cannot say
 
 JTD has no patterns, so some rules are only written in the field
@@ -101,8 +148,7 @@ as `agent:agent:researcher`; the core library now reads the `agent:` prefix
 
 ## Not covered yet
 
-- The `--json` output of read commands (FR-CON-002) and the MCP tools'
-  inputs and outputs (FR-CON-003).
+- The MCP tools' inputs and outputs (FR-CON-003).
 - An import command that refuses a newer export version itself.
 - Checking events inside the Gleam code itself, through a `glust_jtd` glue
   package (GL0.7). Today the check runs outside the program.

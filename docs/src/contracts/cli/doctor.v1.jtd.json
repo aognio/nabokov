@@ -1,0 +1,27 @@
+{
+  "metadata": {
+    "description": "`doctor [--replay] --json`: one entry per check, in order; the command still exits non-zero when any check fails"
+  },
+  "elements": {
+    "properties": {
+      "check": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "ok",
+          "fail",
+          "skip"
+        ]
+      }
+    },
+    "optionalProperties": {
+      "detail": {
+        "type": "string",
+        "metadata": {
+          "description": "why it failed or was skipped"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "description": "`diff REF [FROM [TO]] --json`: a line diff of two revisions"
+  },
+  "properties": {
+    "alias": {
+      "type": "string"
+    },
+    "from": {
+      "type": "int32"
+    },
+    "to": {
+      "type": "int32"
+    },
+    "title_from": {
+      "type": "string"
+    },
+    "title_to": {
+      "type": "string"
+    },
+    "content_hash_from": {
+      "type": "string"
+    },
+    "content_hash_to": {
+      "type": "string"
+    },
+    "added": {
+      "type": "int32"
+    },
+    "removed": {
+      "type": "int32"
+    },
+    "lines": {
+      "elements": {
+        "properties": {
+          "op": {
+            "enum": [
+              "same",
+              "removed",
+              "added"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

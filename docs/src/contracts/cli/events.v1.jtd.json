@@ -1,0 +1,52 @@
+{
+  "metadata": {
+    "description": "`events [--artifact REF] --json`: the event log, oldest first"
+  },
+  "elements": {
+    "properties": {
+      "seq": {
+        "type": "int32"
+      },
+      "type": {
+        "enum": [
+          "ArtifactCaptured",
+          "ArtifactClassified",
+          "ArtifactDetailsChanged",
+          "ArtifactLinked",
+          "ArtifactRevised",
+          "ArtifactTagged",
+          "ArtifactUnlinked",
+          "ArtifactUntagged",
+          "CanonChangeRefused",
+          "CanonDecisionRecorded",
+          "CompositionCreated",
+          "CompositionItemAdded",
+          "CompositionItemAnnotated",
+          "CompositionItemMoved",
+          "CompositionItemPinned",
+          "CompositionItemRemoved",
+          "ConversationImported",
+          "SourceRegistered",
+          "SourceSpanAttached"
+        ]
+      },
+      "subject": {
+        "type": "string",
+        "metadata": {
+          "description": "the current alias of the artifact or source, or empty"
+        }
+      },
+      "actor": {
+        "type": "string"
+      },
+      "occurred_at": {
+        "type": "timestamp"
+      },
+      "payload": {
+        "metadata": {
+          "description": "checked against ../events/<type>.v1.jtd.json"
+        }
+      }
+    }
+  }
+}

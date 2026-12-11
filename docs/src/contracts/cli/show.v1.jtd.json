@@ -1,0 +1,25 @@
+{
+  "metadata": {
+    "description": "`show REF REVISION --json`: one revision"
+  },
+  "properties": {
+    "revision": {
+      "type": "int32"
+    },
+    "title": {
+      "type": "string"
+    },
+    "content": {
+      "type": "string"
+    },
+    "content_hash": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    }
+  }
+}

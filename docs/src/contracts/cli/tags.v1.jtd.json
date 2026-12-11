@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "description": "`tags [--facet FACET] --json`: each tag with how many artifacts carry it"
+  },
+  "elements": {
+    "properties": {
+      "facet": {
+        "type": "string",
+        "metadata": {
+          "description": "empty for a bare tag"
+        }
+      },
+      "value": {
+        "type": "string"
+      },
+      "count": {
+        "type": "int32"
+      }
+    }
+  }
+}

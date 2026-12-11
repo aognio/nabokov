@@ -1,0 +1,104 @@
+{
+  "metadata": {
+    "description": "`composition show CMP --json`: the composition with its items resolved"
+  },
+  "definitions": {
+    "item_view": {
+      "properties": {
+        "position": {
+          "type": "int32"
+        },
+        "item_id": {
+          "type": "string"
+        },
+        "artifact_id": {
+          "type": "string"
+        },
+        "alias": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "idea",
+            "observation",
+            "research_note",
+            "autobiographical_memory",
+            "historical_hypothesis",
+            "narrative_hypothesis",
+            "dialogue_fragment",
+            "scene_draft",
+            "character_insight",
+            "philosophical_concept",
+            "creative_constraint",
+            "authorial_decision",
+            "unresolved_question",
+            "methodological_principle"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "pinned_revision": {
+          "type": "int32",
+          "nullable": true
+        },
+        "shown_revision": {
+          "type": "int32"
+        },
+        "latest_revision": {
+          "type": "int32"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {
+    "composition_id": {
+      "type": "string"
+    },
+    "alias": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "title": {
+      "type": "string"
+    },
+    "form": {
+      "enum": [
+        "scene",
+        "sequence",
+        "chapter",
+        "act",
+        "subplot",
+        "character_arc",
+        "montage",
+        "manuscript",
+        "other"
+      ]
+    },
+    "notes": {
+      "type": "string"
+    },
+    "version": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "updated_at": {
+      "type": "timestamp"
+    },
+    "items": {
+      "elements": {
+        "ref": "item_view"
+      }
+    }
+  }
+}

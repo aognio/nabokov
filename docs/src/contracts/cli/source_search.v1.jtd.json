@@ -1,0 +1,47 @@
+{
+  "metadata": {
+    "description": "`source search WORDS --json`: hits in sources and imported messages"
+  },
+  "elements": {
+    "properties": {
+      "source": {
+        "type": "string"
+      },
+      "source_id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "type": {
+        "enum": [
+          "book",
+          "article",
+          "interview",
+          "video",
+          "document",
+          "personal_note",
+          "conversation"
+        ]
+      },
+      "message": {
+        "type": "int32",
+        "nullable": true,
+        "metadata": {
+          "description": "the message position; null for a hit in the source itself"
+        }
+      },
+      "message_id": {
+        "type": "string",
+        "nullable": true
+      },
+      "speaker": {
+        "type": "string",
+        "nullable": true
+      },
+      "snippet": {
+        "type": "string"
+      }
+    }
+  }
+}

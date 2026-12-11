@@ -1,0 +1,171 @@
+{
+  "metadata": {
+    "description": "`context build --json`: a context package for one writing task (FR-CTX-004)"
+  },
+  "definitions": {
+    "item": {
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "artifact_id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "idea",
+            "observation",
+            "research_note",
+            "autobiographical_memory",
+            "historical_hypothesis",
+            "narrative_hypothesis",
+            "dialogue_fragment",
+            "scene_draft",
+            "character_insight",
+            "philosophical_concept",
+            "creative_constraint",
+            "authorial_decision",
+            "unresolved_question",
+            "methodological_principle"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "int32"
+        },
+        "canon_status": {
+          "enum": [
+            "not_applicable",
+            "exploratory",
+            "candidate",
+            "approved",
+            "superseded",
+            "rejected"
+          ]
+        },
+        "standing": {
+          "type": "string",
+          "metadata": {
+            "description": "how far the text can be relied on, in words"
+          }
+        },
+        "canon": {
+          "type": "boolean",
+          "metadata": {
+            "description": "true when canon_status is approved"
+          }
+        },
+        "why": {
+          "type": "string",
+          "metadata": {
+            "description": "why it was included"
+          }
+        },
+        "content": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {
+    "objective": {
+      "type": "string"
+    },
+    "project": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "artifacts": {
+          "type": "int32"
+        },
+        "considered": {
+          "type": "int32"
+        },
+        "included": {
+          "type": "int32"
+        }
+      }
+    },
+    "max_tokens": {
+      "type": "int32"
+    },
+    "estimated_tokens": {
+      "type": "int32"
+    },
+    "token_estimate": {
+      "type": "string",
+      "metadata": {
+        "description": "how estimated_tokens was counted"
+      }
+    },
+    "canon": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "characters": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "fragments": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "evidence": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "constraints": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "decisions": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "questions": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "relationships": {
+      "elements": {
+        "type": "string"
+      }
+    },
+    "contradictions": {
+      "elements": {
+        "type": "string"
+      }
+    },
+    "references": {
+      "elements": {
+        "type": "string"
+      }
+    },
+    "omissions": {
+      "elements": {
+        "properties": {
+          "alias": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

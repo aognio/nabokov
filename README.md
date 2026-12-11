@@ -43,7 +43,7 @@ The spec (§38) lists the documents Nabokov must have. Where each one is:
 | Security model | book: Security model | done |
 | Agent autonomy model | book: Agent autonomy | done |
 | Data export specification | book: The export format | done |
-| Contracts (JTD) | book: Contracts (JTD); `docs/src/contracts/` (all 19 events and every export file, checked on every test run) | done for events and exports; CLI and MCP contracts to come |
+| Contracts (JTD) | book: Contracts (JTD); `docs/src/contracts/` (all 19 events, every export file and every `--json` command output, checked on every test run) | done for events, exports and the CLI; MCP contracts to come |
 | Development roadmap | book: Guide > Roadmap | done |
 | Contribution guidelines | book: Guide > Contributing; `AGENTS.md` | done |
 | Architectural decision records | book: Architecture decisions (13 records, 3 open questions) | done |

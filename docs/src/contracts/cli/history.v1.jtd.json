@@ -1,0 +1,32 @@
+{
+  "metadata": {
+    "description": "`history REF --json`: every revision, oldest first"
+  },
+  "definitions": {
+    "revision": {
+      "properties": {
+        "revision": {
+          "type": "int32"
+        },
+        "title": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "content_hash": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "timestamp"
+        }
+      }
+    }
+  },
+  "elements": {
+    "ref": "revision"
+  }
+}

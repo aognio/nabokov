@@ -131,7 +131,7 @@ fn run(a: Args) -> Result(String, Failure) {
         mcp.serve(db, version)
         Ok("")
       })
-    ["doctor"] -> with_db(a, fn(db) { doctor(db, args.has(a, "replay")) })
+    ["doctor"] -> with_db(a, fn(db) { doctor(db, args.has(a, "replay"), args.has(a, "json")) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
     ["source", "add"] -> with_project(a, fn(db, project) { add_source(db, project, a) })
@@ -696,10 +696,18 @@ fn related(db: Connection, project: store.Project, reference: String, a: Args) -
     _, Error(f), _ -> Error(f)
     _, _, Error(f) -> Error(f)
     Ok(start), Ok(only), Ok(n) ->
-      case service.related(db, project, start, only, n) {
-        Error(f) -> Error(f)
-        Ok([]) -> Ok("nothing linked to " <> artifact.alias(start))
-        Ok(found) ->
+      case service.related(db, project, start, only, n), args.has(a, "json") {
+        Error(f), _ -> Error(f)
+        // FR-CON-002: the same entries as the MCP tool's `related` list.
+        Ok(found), True ->
+          Ok(json.to_string(json.JArray(list.map(found, fn(pair) {
+            case artifact.snapshot(pair.0) {
+              json.JObject(fields) -> json.JObject(list.append(fields, [#("distance", json.JInt(pair.1))]))
+              other -> other
+            }
+          }))))
+        Ok([]), False -> Ok("nothing linked to " <> artifact.alias(start))
+        Ok(found), False ->
           Ok(string.join(
             list.map(found, fn(pair) {
               let #(other, steps) = pair
@@ -1486,18 +1494,33 @@ fn render_composition(db: Connection, project: store.Project, c: Composition, a:
 
 // Backup, restore and doctor --------------------------------------------------
 
-fn doctor(db: Connection, with_replay: Bool) -> Result(String, Failure) {
+fn doctor(db: Connection, with_replay: Bool, as_json: Bool) -> Result(String, Failure) {
   let findings = case with_replay {
     True -> list.append(store.doctor(db), [service.replay_check(db)])
     False -> store.doctor(db)
   }
-  let report = doctor_report(findings)
+  let report = case as_json {
+    True -> json.to_string(json.JArray(list.map(findings, finding_json)))
+    False -> doctor_report(findings)
+  }
   case list.filter(findings, store.is_fault) {
     [] -> Ok(report)
     faults -> {
       io.println(report)
       Error(Refused(int.to_string(list.length(faults)) <> " checks failed"))
     }
+  }
+}
+
+/// FR-CON-002: one object per check; `detail` is there for a failure
+/// or a skip.
+fn finding_json(f: store.Finding) -> json.Json {
+  case f {
+    store.Passed(check) -> json.JObject([#("check", json.JString(check)), #("status", json.JString("ok"))])
+    store.Fault(check, detail) ->
+      json.JObject([#("check", json.JString(check)), #("status", json.JString("fail")), #("detail", json.JString(detail))])
+    store.Skipped(check, reason) ->
+      json.JObject([#("check", json.JString(check)), #("status", json.JString("skip")), #("detail", json.JString(reason))])
   }
 }
 

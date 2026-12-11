@@ -132,6 +132,9 @@ check "related two steps once each" "$("$n" related 1 --depth 2 | awk '{print $1
 check "related says how far" "$("$n" related 1 --depth 2 | tail -1 | grep -o '(2 steps)')" "(2 steps)"
 check "related by type" "$("$n" related 1 --type contradicts | awk '{print $1}')" "NOT-000005"
 check "bad depth refused" "$(code "$n" related 1 --depth 9)" 2
+check "related --json lists aliases and distance" \
+  "$("$n" related 1 --depth 2 --json | python3 -c 'import json,sys; print(" ".join(a["alias"] + ":" + str(a["distance"]) for a in json.load(sys.stdin)))')" \
+  "SCN-000002:1 NOT-000005:1 IDE-000003:2"
 
 # Sources (N3.1): their own number series, SRC-000001 and up.
 check "source add" "$("$n" source add --type book --title "A Synthetic Atlas" --author "Ada Example" --date 1955 --url https://example.org/atlas | head -1)" "SRC-000001  book  A Synthetic Atlas"
@@ -218,6 +221,9 @@ db.commit()
 PY
   check "doctor finds a broken link" "$("$n" doctor --db "$tmp/broken.db" | grep '^FAIL' | cut -d: -f1 | tr -s ' ' | tr '\n' '|')" "FAIL foreign keys|FAIL links point at artifacts|"
   check "doctor fails on faults" "$(code "$n" doctor --db "$tmp/broken.db")" 1
+  check "doctor --json names the failed checks" \
+    "$("$n" doctor --json --db "$tmp/broken.db" 2>/dev/null | python3 -c 'import json,sys; print("|".join(f["check"] for f in json.load(sys.stdin) if f["status"] == "fail"))')" \
+    "foreign keys|links point at artifacts"
   check "broken backup refused" "$(code "$n" restore "$tmp/broken.db" --db "$tmp/other.db")" 1
 fi
 
@@ -615,5 +621,9 @@ cp -r "$tmp/exp" "$tmp/exp-v2"
 sed -i.orig 's/"format_version": 1/"format_version": 2/' "$tmp/exp-v2/manifest.json"
 check "export contract refuses a newer format version" \
   "$(python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "$tmp/exp-v2" | grep -c 'newer than 1')" 1
+# FR-CON-002: every read command's --json output matches its contract,
+# on a small synthetic project built for the purpose.
+bash "$here/../../tools/contracts/cli_samples.sh" "$n" "$tmp/cli-samples" || fail=1
+python3 -I "$here/../../tools/contracts/check_cli.py" "$here/../../docs/src/contracts" "$tmp/cli-samples" || fail=1
 
 exit $fail

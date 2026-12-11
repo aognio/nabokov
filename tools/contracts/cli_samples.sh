@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# FR-CON-002: run every read command with --json on a small synthetic
+# project and save each output as OUT/<command>.json, for check_cli.py.
+# Usage: bash tools/contracts/cli_samples.sh path/to/nabokov OUT
+set -eu
+n="$1"; out="$2"; mkdir -p "$out"
+here="$(cd "$(dirname "$0")/../.." && pwd)"
+fx="$here/apps/nabokov/examples/fixtures/conversations"
+db="$out/samples.db"; rm -f "$db"
+export NABOKOV_DB="$db" NABOKOV_PROJECT=Samples
+q() { "$n" "$@" >/dev/null; }
+q init; q project create Samples
+q add --kind idea --title "The keeper" --content "A keeper who answers letters." --tag theme:loss \
+  --date fictional:~1999 --importance high --language en --metadata '{"pov":"Vera"}'
+q add --kind scene_draft --title "Ferry" --content "The ferry came in late." --tag place:harbour
+q revise 2 --content "The ferry came in late, lights counted twice."
+q link 2 expands 1 --note "same harbour"
+q canon 1 candidate --reason "a strong start"
+q source add --type book --title "A Synthetic Atlas" --author "Ada Example" --date 1955
+q conversation import "$fx/storm.md"
+q span add 1 --from SRC-000002 --message 1
+q composition create --title "Chapter one" --form chapter
+# Context sections: each kind lands in its own part of the package.
+q canon 1 approved --reason "the book's start"
+q add --kind character_insight --title "Vera" --content "Vera counts things when she is afraid."
+q add --kind creative_constraint --title "No dates" --content "Never name the year."
+q add --kind authorial_decision --title "One night" --content "The ferry chapter covers one night."
+q add --kind unresolved_question --title "Who wrote?" --content "Who wrote the first letter?"
+q add --kind research_note --title "Ferry times" --content "Night ferries ran every two hours."
+q add --kind observation --title "Calm sea" --content "The sea was calm that night."
+for k in 3 4 5 6 7; do q link "$k" supports 2; done
+q link 8 contradicts 2 --note "the storm conversation says rough"
+q composition add 1 2; q composition add 1 1 --pin-current --note opening
+j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
+j project_list project list
+j get get 1
+j list list
+j search search keeper
+j history history 2
+j show show 2 1
+j events events
+j diff diff 2
+j related related 1
+j tags tags
+j source_get source get SRC-000001
+j source_list source list
+j source_search source search lamp
+j conversation_show conversation show SRC-000002
+j conversation_list conversation list
+j composition_list composition list
+j composition_show composition show CMP-000001
+j context_build context build --objective "Write the ferry scene" --from 2
+# A tight budget, so that omissions are filled too.
+j context_build@tight context build --objective "Write the ferry scene" --from 2 --max-tokens 420
+j doctor doctor
