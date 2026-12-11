@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0065, see
+against the suite run of 2026-12-11 (Glust at patch 0066, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 55 of 55 suite cases pass, and all 196
+- Everything Nabokov uses works: 56 of 56 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0065: **55 of 55 pass**.
+Result on 2026-12-11, with patches 0001 to 0066: **56 of 56 pass**.
 
 | Case | Covers |
 |---|---|
@@ -137,13 +137,14 @@ Result on 2026-12-11, with patches 0001 to 0065: **55 of 55 pass**.
 | `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
 | `strings` | Escapes and string functions |
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
+| `tail_calls` | Self tail calls run as loops: a 50,000,000-round count, a 20,000-item list walk, tail calls through `case`, blocks and `let assert`, with a shadowed, a discarded and a function argument (patch 0066) |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
 | `unqualified_imports` | Functions and constants imported by name (`import gleam/list.{map}`, `uppercase as up`, `import unq_helper.{limit}`), called, piped, passed as values and used in a guard (patch 0058) |
 | `update_from_field` | A record update based on a field of another record or tuple (patch 0024) |
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0065. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0066. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -152,6 +153,7 @@ of them.
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | `echo` of a `Set`, and floats in exponent form | Printed, but not yet checked against Gleam on Erlang |
 | `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
+| Mutual recursion and piped tail calls | Only a function calling itself directly in tail position runs as a loop. `even` calling `odd` calling `even`, or a tail call written as a pipeline step, still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
 | Functions kept in lists, tuples or records | Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. See the open design question on function values |
@@ -170,7 +172,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 65 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 66 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

@@ -1,0 +1,326 @@
+From e6b3e893a508db33824106ae2715631eb4ebfa0b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:24:53 +0000
+Subject: [PATCH] Turn self tail calls into a loop
+
+Gleam has no loops, so iteration is recursion, and the BEAM runs a tail
+call in constant stack. Glust emitted a plain Rust call, so a deep loop
+used the stack (patch 0001's 1 GiB stack only moved the limit), and a
+list walk ([x, ..rest] -> f(rest, ..)) kept one copy of the list alive
+per round: 100,000 items ran out of memory.
+
+A function that calls itself in tail position (the last expression,
+through case arms and blocks, never inside a closure or a use callback)
+now keeps its arguments in one tuple, unpacks it at the top of a loop,
+and a tail call computes the new arguments, refills the tuple and
+continues. Arguments are computed before any is replaced, so they may
+read the current ones, and a shadowing let does not matter. Discarded
+parameters get a name. Mutual recursion is not changed.
+
+Regression tests: unit tests a_self_tail_call_becomes_a_loop (fails
+without the change) and a_call_that_is_not_in_tail_position_stays_a_call;
+compile-gate fixture typed_tail_calls.gleam (borrow-checked list
+patterns, let assert, shadowing, a discarded and a function argument).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs               |   6 +
+ crates/glust-codegen/src/typed.rs             | 146 +++++++++++++++++-
+ .../tests/fixtures/typed_tail_calls.gleam     |  54 +++++++
+ 3 files changed, 203 insertions(+), 3 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_tail_calls.gleam
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index 8f0cd93..b0b4353 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -74,6 +74,10 @@ pub(crate) struct Context {
+     /// (see `typed::function_argument`); a recursive call that wrapped one
+     /// would never stop instantiating.
+     pub(crate) function_params: std::cell::RefCell<HashSet<String>>,
++    /// Where the function being generated calls itself in tail position
++    /// (call offsets). Such a call becomes a jump to the top of a loop
++    /// (see `typed::tail_jump`), so deep Gleam recursion needs no stack.
++    pub(crate) tail_calls: std::cell::RefCell<HashSet<u32>>,
+     /// Where `echo` says it is: the module's source file as Gleam names it
+     /// (`src/app.gleam`) and the byte offset where each of its lines starts.
+     pub(crate) echo_file: String,
+@@ -111,6 +115,7 @@ impl Context {
+             uses_dyn_fn: std::cell::Cell::new(false),
+             callee: std::cell::Cell::new(false),
+             function_params: std::cell::RefCell::new(HashSet::new()),
++            tail_calls: std::cell::RefCell::new(HashSet::new()),
+             echo_file: String::new(),
+             line_starts: Vec::new(),
+         };
+@@ -155,6 +160,7 @@ impl Context {
+             uses_dyn_fn: std::cell::Cell::new(false),
+             callee: std::cell::Cell::new(false),
+             function_params: std::cell::RefCell::new(HashSet::new()),
++            tail_calls: std::cell::RefCell::new(HashSet::new()),
+             echo_file: String::new(),
+             line_starts: Vec::new(),
+         };
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 8944577..a62004b 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -6,7 +6,7 @@
+ //! never needs a heuristic hint. `use` also arrives here pre-desugared into a
+ //! `Call` whose final argument is an `Fn` closure.
+ 
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ use std::sync::Arc;
+ 
+ use anyhow::{bail, Context as _, Result};
+@@ -569,13 +569,40 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+         .filter_map(|arg| arg.get_variable_name().map(|n| n.to_string()))
+         .collect();
+     let outer_params = ctx.function_params.replace(params);
++    let mut tail_calls = HashSet::new();
++    if let Some((_, gleam_name)) = &function.name {
++        collect_tail_calls(
++            &function.body,
++            gleam_name,
++            &ctx.current_module,
++            function.arguments.len(),
++            &mut tail_calls,
++        );
++    }
++    let loops = !tail_calls.is_empty();
++    let outer_tail_calls = ctx.tail_calls.replace(tail_calls);
+     let mut body = Emitter::new();
+     ctx.block_start.set(None);
+     let emitted = emit_statements(&mut body, &function.body, &mut generics, ctx);
++    ctx.tail_calls.replace(outer_tail_calls);
+     let with_static = ctx.uses_dyn_fn.replace(outer_dyn_fn);
+     ctx.function_params.replace(outer_params);
+     let generic_decl = declare(with_static);
+     emitted?;
++    // A function that calls itself in tail position runs as a loop: its
++    // arguments are kept in one tuple, unpacked at the top of each round,
++    // and a tail call refills the tuple and continues (see `tail_jump`).
++    let args = if loops {
++        args.into_iter()
++            .enumerate()
++            .map(|(i, (n, t))| if n == "_" { (format!("__d{i}"), t) } else { (n, t) })
++            .collect::<Vec<_>>()
++    } else {
++        args
++    };
++    if loops {
++        out.push_line("#[allow(unused_mut, unused_variables)]");
++    }
+     out.push_line(format!(
+         "{publicity}fn {name}{generic_decl}({}) -> {return_ty} {{",
+         args.iter()
+@@ -590,7 +617,17 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     {
+         let _indent = out.indent();
+         let body = body.finish();
+-        if !body.is_empty() {
++        if loops {
++            let names = args.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>();
++            let tuple = format!("({},)", names.join(", "));
++            out.push_line(format!("let mut __args = {tuple};"));
++            out.push_line("loop {");
++            out.push_line(format!("let {tuple} = __args;"));
++            out.push_line("return {");
++            out.push_line(body);
++            out.push_line("};");
++            out.push_line("}");
++        } else if !body.is_empty() {
+             out.push_line(body);
+         }
+     }
+@@ -598,6 +635,84 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     Ok(())
+ }
+ 
++/// Record in `calls` the offset of each call to `function` (of module
++/// `module`, with `arity` arguments) that is in tail position in `body`:
++/// the last expression, through `case` arms and blocks, never inside a
++/// closure or a `use` callback.
++fn collect_tail_calls(
++    body: &[TypedStatement],
++    function: &str,
++    module: &str,
++    arity: usize,
++    calls: &mut HashSet<u32>,
++) {
++    if let Some(Statement::Expression(last)) = body.last() {
++        collect_tail_call(last, function, module, arity, calls);
++    }
++}
++
++fn collect_tail_call(
++    expr: &TypedExpr,
++    function: &str,
++    module: &str,
++    arity: usize,
++    calls: &mut HashSet<u32>,
++) {
++    match expr {
++        TypedExpr::Call {
++            fun,
++            arguments,
++            location,
++            ..
++        } => {
++            if let TypedExpr::Var { constructor, .. } = fun.as_ref() {
++                if let gleam_core::type_::ValueConstructorVariant::ModuleFn {
++                    module: m,
++                    name: n,
++                    ..
++                } = &constructor.variant
++                {
++                    if m.as_str() == module && n.as_str() == function && arguments.len() == arity {
++                        calls.insert(location.start);
++                    }
++                }
++            }
++        }
++        TypedExpr::Case { clauses, .. } => {
++            for clause in clauses {
++                collect_tail_call(&clause.then, function, module, arity, calls);
++            }
++        }
++        TypedExpr::Block { statements, .. } => {
++            collect_tail_calls(statements, function, module, arity, calls)
++        }
++        _ => {}
++    }
++}
++
++/// A tail call of the function to itself: compute every argument first
++/// (they may read the current ones), then refill `__args` and go round the
++/// loop again. Arguments are passed as they are, so their types stay those
++/// of the parameters.
++fn tail_jump(
++    arguments: &[CallArg<TypedExpr>],
++    generics: &mut HashMap<u64, String>,
++    ctx: &Context,
++) -> Result<String> {
++    let mut out = Emitter::new();
++    out.push_line("{");
++    let mut names = Vec::new();
++    for (i, argument) in arguments.iter().enumerate() {
++        let value = render_arg(argument, generics, ctx)?;
++        out.push_line(format!("let __next{i} = {value};"));
++        names.push(format!("__next{i}"));
++    }
++    out.push_line(format!("__args = ({},);", names.join(", ")));
++    out.push_line("continue;");
++    out.push_line("}");
++    Ok(out.finish_inline())
++}
++
+ /// Collect the generic type-variable ids mentioned in a function's signature,
+ /// in deterministic (traversal) order.
+ fn collect_signature_ids(function: &TypedFunction) -> Vec<u64> {
+@@ -1141,8 +1256,14 @@ fn expr_code(
+             fun,
+             arguments,
+             type_,
++            location,
+             ..
+-        } => render_call(fun, arguments, type_, generics, ctx),
++        } => {
++            if ctx.tail_calls.borrow().contains(&location.start) {
++                return tail_jump(arguments, generics, ctx);
++            }
++            render_call(fun, arguments, type_, generics, ctx)
++        }
+         TypedExpr::BinOp {
+             operator,
+             left,
+@@ -4256,6 +4377,25 @@ mod tests {
+         assert!(!code.contains("let __f = check"), "{code}");
+     }
+ 
++    #[test]
++    fn a_self_tail_call_becomes_a_loop() {
++        let code = compile(
++            "pub fn count(n: Int, acc: Int) -> Int {\n  case n {\n    0 -> acc\n    _ -> count(n - 1, acc + 1)\n  }\n}\n",
++        );
++        assert!(code.contains("let mut __args = (n, acc,);"), "{code}");
++        assert!(code.contains("__args = (__next0, __next1,);"), "{code}");
++        assert!(code.contains("continue;"), "{code}");
++    }
++
++    #[test]
++    fn a_call_that_is_not_in_tail_position_stays_a_call() {
++        let code = compile(
++            "pub fn depth(n: Int) -> Int {\n  case n {\n    0 -> 0\n    _ -> 1 + depth(n - 1)\n  }\n}\n",
++        );
++        assert!(!code.contains("loop {"), "{code}");
++        assert!(code.contains("depth(n - 1i64)"), "{code}");
++    }
++
+     #[test]
+     fn string_prefix_patterns_strip_the_prefix() {
+         let code = compile(
+diff --git a/crates/glust-codegen/tests/fixtures/typed_tail_calls.gleam b/crates/glust-codegen/tests/fixtures/typed_tail_calls.gleam
+new file mode 100644
+index 0000000..da39e0c
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_tail_calls.gleam
+@@ -0,0 +1,54 @@
++// Self tail calls become loops (G0.11): through `case` arms, blocks, a
++// `let assert`, list patterns that borrow the list, a shadowed argument, a
++// discarded argument and a function argument.
++
++pub fn count(n: Int, acc: Int) -> Int {
++  case n {
++    0 -> acc
++    _ -> count(n - 1, acc + 1)
++  }
++}
++
++pub fn sum_list(xs: List(Int), acc: Int) -> Int {
++  case xs {
++    [] -> acc
++    [x, ..rest] -> sum_list(rest, acc + x)
++  }
++}
++
++pub fn build(n: Int, acc: List(Int)) -> List(Int) {
++  case n {
++    0 -> acc
++    _ -> {
++      let n = n - 1
++      build(n, [n + 1, ..acc])
++    }
++  }
++}
++
++pub fn last(xs: List(a), _unused: Int) -> Result(a, Nil) {
++  case xs {
++    [] -> Error(Nil)
++    [x] -> Ok(x)
++    [_, ..rest] -> last(rest, 0)
++  }
++}
++
++pub fn find_first(xs: List(a), keep: fn(a) -> Bool) -> Result(a, Nil) {
++  case xs {
++    [] -> Error(Nil)
++    [x, ..rest] ->
++      case keep(x) {
++        True -> Ok(x)
++        False -> find_first(rest, keep)
++      }
++  }
++}
++
++pub fn halve(n: Int, steps: Int) -> Int {
++  let assert True = n >= 0
++  case n <= 1 {
++    True -> steps
++    False -> halve(n / 2, steps + 1)
++  }
++}
+-- 
+2.43.0
+
