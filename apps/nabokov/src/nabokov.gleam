@@ -89,6 +89,10 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { classify(db, project, reference, kind, a) })
     ["canon", reference, status] ->
       with_project(a, fn(db, project) { canon(db, project, reference, status, a) })
+    ["history", reference] ->
+      with_project(a, fn(db, project) { history(db, project, reference, a) })
+    ["show", reference, revision] ->
+      with_project(a, fn(db, project) { show_revision(db, project, reference, revision, a) })
     ["tag", reference, ..tags] ->
       with_project(a, fn(db, project) { tag(db, project, reference, tags, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
@@ -109,6 +113,7 @@ Commands:
       FILTERS: --kind KIND --tag facet:value (repeat; all must match)
                --canon STATUS --epistemic STATUS
   revise REF [--title TITLE] [--content TEXT]
+  history REF      show REF REVISION
   classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
   version          help
 
@@ -329,6 +334,92 @@ fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Re
   case find(db, project, reference) {
     Ok(found) -> Ok(show(found, a))
     Error(f) -> Error(f)
+  }
+}
+
+/// FR-REV-004: one line per revision, with time, actor and content hash.
+fn history(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case find(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case store.revisions(db, found.id) {
+        Error(message) -> Error(Storage(message))
+        Ok(revisions) ->
+          case args.has(a, "json") {
+            True -> Ok(json.to_string(json.JArray(list.map(revisions, revision_json))))
+            False ->
+              Ok(
+                artifact.alias(found)
+                <> "  "
+                <> found.title
+                <> "\n"
+                <> string.join(list.map(revisions, revision_line), "\n"),
+              )
+          }
+      }
+  }
+}
+
+fn revision_line(r: store.Revision) -> String {
+  "rev "
+  <> int.to_string(r.revision)
+  <> "  "
+  <> r.created_at
+  <> "  "
+  <> r.created_by
+  <> "  "
+  <> string.substring(r.content_hash, 0, 12)
+  <> "  "
+  <> r.title
+}
+
+fn revision_json(r: store.Revision) -> json.Json {
+  json.JObject([
+    #("revision", json.JInt(r.revision)),
+    #("title", json.JString(r.title)),
+    #("content", json.JString(r.content)),
+    #("content_hash", json.JString(r.content_hash)),
+    #("created_by", json.JString(r.created_by)),
+    #("created_at", json.JString(r.created_at)),
+  ])
+}
+
+/// FR-REV-002: any earlier text can be read back exactly as it was.
+fn show_revision(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  wanted: String,
+  a: Args,
+) -> Result(String, Failure) {
+  case int.parse(wanted), find(db, project, reference) {
+    Error(_), _ -> Error(Usage("a revision is a number, e.g. nabokov show 184 2"))
+    _, Error(f) -> Error(f)
+    Ok(number), Ok(found) ->
+      case store.revisions(db, found.id) {
+        Error(message) -> Error(Storage(message))
+        Ok(revisions) ->
+          case list.find(revisions, fn(r) { r.revision == number }) {
+            Error(_) ->
+              Error(Refused(
+                artifact.alias(found) <> " has no revision " <> wanted,
+              ))
+            Ok(r) ->
+              case args.has(a, "json") {
+                True -> Ok(json.to_string(revision_json(r)))
+                False ->
+                  Ok(
+                    artifact.alias(found)
+                    <> "  "
+                    <> r.title
+                    <> "\n"
+                    <> revision_line(r)
+                    <> "\n\n"
+                    <> r.content,
+                  )
+              }
+          }
+      }
   }
 }
 

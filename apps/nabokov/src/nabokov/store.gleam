@@ -222,7 +222,7 @@ pub fn update(db: Connection, a: Artifact, evt: DomainEvent) -> Result(Nil, Stri
       {
         Error(e) -> Error(e)
         Ok(_) ->
-          case write_revision_and_search(tx, a) {
+          case write_revision_and_search(tx, a, kinds.actor_code(evt.actor)) {
             Error(e) -> Error(e)
             Ok(_) -> append(tx, evt)
           }
@@ -259,17 +259,29 @@ fn insert_artifact(tx: Connection, a: Artifact) -> Result(Int, glust_sqlite.SqlE
     )
   {
     Error(e) -> Error(e)
-    Ok(_) -> write_revision_and_search(tx, a)
+    Ok(_) -> write_revision_and_search(tx, a, a.created_by)
   }
 }
 
 /// Keep every revision's text, and keep the search index on the latest.
-fn write_revision_and_search(tx: Connection, a: Artifact) -> Result(Int, glust_sqlite.SqlError) {
+fn write_revision_and_search(
+  tx: Connection,
+  a: Artifact,
+  actor: String,
+) -> Result(Int, glust_sqlite.SqlError) {
   case
     glust_sqlite.execute(
       tx,
-      "INSERT OR IGNORE INTO artifact_revisions (artifact_id, revision, title, content, content_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      [Text(a.id), Int(a.revision), Text(a.title), Text(a.content), Text(a.content_hash), Text(a.updated_at)],
+      "INSERT OR IGNORE INTO artifact_revisions (artifact_id, revision, title, content, content_hash, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [
+        Text(a.id),
+        Int(a.revision),
+        Text(a.title),
+        Text(a.content),
+        Text(a.content_hash),
+        Text(a.updated_at),
+        Text(actor),
+      ],
     )
   {
     Error(e) -> Error(e)
@@ -531,5 +543,42 @@ pub fn count_events(db: Connection, project_id: String) -> Int {
   {
     Ok([[Int(n)]]) -> n
     _ -> 0
+  }
+}
+
+// Revisions ------------------------------------------------------------------
+
+/// One stored version of an artifact's title and text (FR-REV-002).
+pub type Revision {
+  Revision(
+    revision: Int,
+    title: String,
+    content: String,
+    content_hash: String,
+    created_by: String,
+    created_at: String,
+  )
+}
+
+/// Every revision of an artifact, oldest first.
+pub fn revisions(db: Connection, artifact_id: String) -> Result(List(Revision), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT revision, title, content, content_hash, created_by, created_at FROM artifact_revisions WHERE artifact_id = ? ORDER BY revision",
+      [Text(artifact_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_revisions(rows, [])
+  }
+}
+
+fn all_revisions(rows: List(List(Value)), done: List(Revision)) -> Result(List(Revision), String) {
+  case rows {
+    [] -> Ok(list.reverse(done))
+    [[Int(n), Text(title), Text(content), Text(hash), Text(by), Text(at)], ..rest] ->
+      all_revisions(rest, [Revision(n, title, content, hash, by, at), ..done])
+    _ -> Error("unexpected row in artifact_revisions")
   }
 }

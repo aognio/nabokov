@@ -9,7 +9,8 @@ Rust code of its own: every crate is reached through a glue package.
 | `nabokov` | Commands, output, exit codes (0 done, 1 refused, 2 usage, 3 storage) |
 | `nabokov/args` | `--flag value` parsing |
 | `nabokov/store` | SQLite: projects, artifacts, revisions, search, append-only events |
-| `nabokov/schema` | Migrations |
+| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision) |
+| `nabokov/search_query` | Makes the author's words safe for SQLite full-text search |
 
 Try it (synthetic text only):
 
@@ -21,6 +22,9 @@ nabokov add --kind idea --title "The lighthouse keeper" --content "A keeper who 
 nabokov classify 1 scene_draft
 nabokov canon SCN-000001 approved --reason "keep it"
 nabokov search letters
+nabokov list --tag theme:loss --canon approved
+nabokov revise 1 --content "A keeper who answers lost letters."
+nabokov history 1 && nabokov show 1 1
 ```
 
 `bash apps/nabokov/examples/check.sh` runs all commands against a fresh

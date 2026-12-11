@@ -18,7 +18,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 1"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 2"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -63,6 +63,13 @@ check "filter with no match" "$("$n" list --canon approved)" "no artifacts"
 check "filter by kind and tag" "$("$n" list --kind scene_draft --tag theme:loss | grep -o 'SCN-[0-9]*')" "SCN-000001"
 check "search with a filter" "$("$n" search rain --tag theme:loss)" "no artifacts"
 check "bad filter value refused" "$(code "$n" list --canon maybe)" 2
+# Revisions (N2.4). SCN-000002 was captured from stdin, then revised.
+check "history lists every revision" "$("$n" history 2 | grep -c '^rev ')" "2"
+check "history names the actor" "$("$n" history 2 | sed -n 2p | awk '{print $4}')" "author"
+check "old text reads back intact" "$("$n" show 2 1 --json | grep -o '"content":"[^"]*"')" '"content":"Rain on the window.\n"'
+check "hash matches the stored text" "$("$n" history 2 --json | grep -o '"content_hash":"[0-9a-f]*"' | tail -1 | cut -d'"' -f4)" \
+  "$(printf '%s' 'Rain on the glass.' | sha256sum | cut -d' ' -f1)"
+check "missing revision refused" "$(code "$n" show 2 9)" 1
 check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
 check "unknown command" "$(code "$n" frob)" 2
 
@@ -72,5 +79,21 @@ check "duplicate text named" "$warn" "nabokov: note: the same text is already in
 # Numbers are never reused: a failed add must not use up a number either.
 "$n" add --kind idea --title " " --content x >/dev/null 2>&1
 check "next number after a failed add" "$("$n" add --kind idea --title Next --content x | head -1)" "IDE-000004  Next"
+
+# Migration 0002 on an older database: take the column away again, as a
+# schema-1 file would be, and let `init` upgrade it. The actors must come
+# back from the event log, not as "unknown". (Needs python3 for sqlite.)
+if command -v python3 >/dev/null; then
+  old="$NABOKOV_DB.old"; cp "$NABOKOV_DB" "$old"
+  python3 -I - "$old" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
+db.execute("DELETE FROM schema_migrations WHERE version = 2")
+db.commit()
+PY
+  check "upgrade to schema 2" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 2"
+  check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
+fi
 
 exit $fail

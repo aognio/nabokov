@@ -6,7 +6,10 @@ pub type Migration {
 }
 
 pub fn migrations() -> List(Migration) {
-  [Migration(1, "artifacts and events", migration_0001)]
+  [
+    Migration(1, "artifacts and events", migration_0001),
+    Migration(2, "who made each revision", migration_0002),
+  ]
 }
 
 const migration_0001 = "
@@ -76,4 +79,19 @@ BEGIN SELECT RAISE(ABORT, 'domain events are append-only'); END;
 CREATE VIRTUAL TABLE artifact_search USING fts5(
   title, content, artifact_id UNINDEXED
 );
+"
+
+/// FR-REV-004: history shows who made each revision. Older revisions get
+/// the actor from the event that made them (revision 1 from
+/// ArtifactCaptured, later ones from ArtifactRevised), else "unknown".
+const migration_0002 = "
+ALTER TABLE artifact_revisions ADD COLUMN created_by TEXT NOT NULL DEFAULT 'unknown';
+UPDATE artifact_revisions SET created_by = COALESCE((
+  SELECT e.actor FROM domain_events e
+  WHERE e.aggregate_id = artifact_revisions.artifact_id
+    AND ((artifact_revisions.revision = 1 AND e.event_type = 'ArtifactCaptured')
+      OR (e.event_type = 'ArtifactRevised'
+          AND json_extract(e.payload, '$.revision') = artifact_revisions.revision))
+  ORDER BY e.seq LIMIT 1
+), 'unknown');
 "
