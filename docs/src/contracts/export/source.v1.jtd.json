@@ -1,0 +1,82 @@
+{
+  "metadata": {
+    "description": "One line of sources.jsonl."
+  },
+  "properties": {
+    "alias": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "book",
+        "article",
+        "interview",
+        "video",
+        "document",
+        "personal_note",
+        "conversation"
+      ]
+    },
+    "author": {
+      "type": "string",
+      "nullable": true
+    },
+    "date": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "a fuzzy date code"
+      }
+    },
+    "url": {
+      "type": "string",
+      "nullable": true
+    },
+    "notes": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "conversation": {
+      "nullable": true,
+      "properties": {
+        "external_id": {
+          "type": "string",
+          "nullable": true
+        },
+        "format": {
+          "enum": [
+            "markdown",
+            "text",
+            "json"
+          ]
+        },
+        "content_hash": {
+          "type": "string"
+        },
+        "imported_at": {
+          "type": "timestamp"
+        },
+        "original": {
+          "type": "string",
+          "metadata": {
+            "description": "the text as it was given"
+          }
+        },
+        "original_hash": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

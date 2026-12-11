@@ -1,0 +1,66 @@
+{
+  "metadata": {
+    "description": "One line of compositions.jsonl."
+  },
+  "properties": {
+    "alias": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "form": {
+      "enum": [
+        "scene",
+        "sequence",
+        "chapter",
+        "act",
+        "subplot",
+        "character_arc",
+        "montage",
+        "manuscript",
+        "other"
+      ]
+    },
+    "notes": {
+      "type": "string"
+    },
+    "version": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "updated_at": {
+      "type": "timestamp"
+    },
+    "items": {
+      "elements": {
+        "properties": {
+          "position": {
+            "type": "int32"
+          },
+          "artifact": {
+            "type": "string"
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "pinned_revision": {
+            "type": "int32",
+            "nullable": true
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

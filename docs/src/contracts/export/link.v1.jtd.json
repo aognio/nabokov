@@ -1,0 +1,69 @@
+{
+  "metadata": {
+    "description": "One line of links.jsonl."
+  },
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "from": {
+      "type": "string",
+      "metadata": {
+        "description": "alias of the from artifact"
+      }
+    },
+    "from_id": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "derived_from",
+        "inspired_by",
+        "expands",
+        "condenses",
+        "contradicts",
+        "supports",
+        "revises",
+        "supersedes",
+        "combines",
+        "splits",
+        "references",
+        "foreshadows",
+        "explains"
+      ]
+    },
+    "to": {
+      "type": "string",
+      "metadata": {
+        "description": "alias of the to artifact"
+      }
+    },
+    "to_id": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "epistemic_status": {
+      "enum": [
+        "unverified",
+        "hypothetical",
+        "supported",
+        "contested",
+        "contradicted",
+        "author_confirmed",
+        "fictionally_established"
+      ]
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "closed_at": {
+      "type": "timestamp",
+      "nullable": true
+    }
+  }
+}

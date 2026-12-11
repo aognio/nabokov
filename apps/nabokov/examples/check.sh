@@ -604,5 +604,16 @@ done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
   python3 -I "$here/../../tools/contracts/check_events.py" "$here/../../docs/src/contracts" "${contract_dbs[@]}")" || fail=1
 echo "$contracts_out"
+# FR-CON-004: every export made above matches the export contracts, and a
+# newer major format version is refused with a message.
+contract_exports=()
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export; do
+  [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
+done
+python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1
+cp -r "$tmp/exp" "$tmp/exp-v2"
+sed -i.orig 's/"format_version": 1/"format_version": 2/' "$tmp/exp-v2/manifest.json"
+check "export contract refuses a newer format version" \
+  "$(python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "$tmp/exp-v2" | grep -c 'newer than 1')" 1
 
 exit $fail

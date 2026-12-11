@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "description": "One line of revisions.jsonl."
+  },
+  "properties": {
+    "artifact": {
+      "type": "string",
+      "metadata": {
+        "description": "the artifact alias"
+      }
+    },
+    "artifact_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "title": {
+      "type": "string"
+    },
+    "content": {
+      "type": "string"
+    },
+    "content_hash": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    }
+  }
+}

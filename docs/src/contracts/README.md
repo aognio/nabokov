@@ -1,6 +1,6 @@
-# Event contracts
+# Contracts (JTD)
 
-Every domain event has a contract written in JSON Type Definition (JTD,
+Every domain event, and every file of an export, has a contract written in JSON Type Definition (JTD,
 [RFC 8927](https://www.rfc-editor.org/rfc/rfc8927)), as the engineering
 doctrine asks for event payloads. A contract says which fields an event
 has, which may be null, and which values an enum field allows. Agents and
@@ -44,6 +44,31 @@ contract.
 | [`SourceRegistered`](events/SourceRegistered.v1.jtd.json) | A new source, in full. |
 | [`SourceSpanAttached`](events/SourceSpanAttached.v1.jtd.json) | A span of a source attached to an artifact as evidence. |
 
+## The export format (FR-CON-004)
+
+`docs/src/contracts/export/` describes each file of an export folder (see
+[The export format](../nabokov/export-format.md)):
+
+| Contract | Describes |
+|---|---|
+| [`manifest`](export/manifest.v1.jtd.json) | `manifest.json` |
+| [`artifact`](export/artifact.v1.jtd.json) | the front matter of `artifacts/ALIAS.md` |
+| [`revision`](export/revision.v1.jtd.json) | one line of `revisions.jsonl` |
+| [`link`](export/link.v1.jtd.json) | one line of `links.jsonl` |
+| [`source`](export/source.v1.jtd.json) | one line of `sources.jsonl` |
+| [`message`](export/message.v1.jtd.json) | one line of `messages.jsonl` |
+| [`span`](export/span.v1.jtd.json) | one line of `spans.jsonl` |
+| [`composition`](export/composition.v1.jtd.json) | one line of `compositions.jsonl` |
+| [`event`](export/event.v1.jtd.json) | one line of `events.jsonl`; its payload uses the event contracts above |
+
+`tools/contracts/check_export.py` checks a whole export folder: the
+manifest, every listed file's SHA-256 and record count, each artifact's
+front matter and text hash, every `.jsonl` line and every event payload. It
+refuses a `format_version` newer than 1 with a message, which is what an
+import must do. `check.sh` runs it on all eight exports it makes, and checks
+the refusal on a copy marked version 2. Nabokov has no import command yet,
+so the refusal is only shown by the checker for now.
+
 ## What JTD cannot say
 
 JTD has no patterns, so some rules are only written in the field
@@ -76,7 +101,8 @@ as `agent:agent:researcher`; the core library now reads the `agent:` prefix
 
 ## Not covered yet
 
-- The `--json` output of read commands (FR-CON-002), the MCP tools'
-  inputs and outputs (FR-CON-003) and the export format (FR-CON-004).
+- The `--json` output of read commands (FR-CON-002) and the MCP tools'
+  inputs and outputs (FR-CON-003).
+- An import command that refuses a newer export version itself.
 - Checking events inside the Gleam code itself, through a `glust_jtd` glue
   package (GL0.7). Today the check runs outside the program.

@@ -1,0 +1,64 @@
+{
+  "metadata": {
+    "description": "manifest.json: what the export holds and the SHA-256 of every file."
+  },
+  "properties": {
+    "format": {
+      "enum": [
+        "nabokov-export"
+      ]
+    },
+    "format_version": {
+      "type": "int32",
+      "metadata": {
+        "description": "1 for this format; a reader refuses a higher major version"
+      }
+    },
+    "project": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "exported_at": {
+      "type": "timestamp"
+    },
+    "generated_by": {
+      "type": "string",
+      "metadata": {
+        "description": "nabokov and its version"
+      }
+    },
+    "include_private": {
+      "type": "boolean"
+    },
+    "private_artifacts_left_out": {
+      "type": "int32"
+    },
+    "artifacts": {
+      "type": "int32"
+    },
+    "files": {
+      "elements": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "records": {
+            "type": "int32",
+            "metadata": {
+              "description": "lines of a .jsonl file, 1 for a Markdown file"
+            }
+          },
+          "sha256": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

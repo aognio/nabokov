@@ -1,0 +1,70 @@
+{
+  "metadata": {
+    "description": "One line of events.jsonl."
+  },
+  "properties": {
+    "seq": {
+      "type": "int32"
+    },
+    "id": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "ArtifactCaptured",
+        "ArtifactClassified",
+        "ArtifactDetailsChanged",
+        "ArtifactLinked",
+        "ArtifactRevised",
+        "ArtifactTagged",
+        "ArtifactUnlinked",
+        "ArtifactUntagged",
+        "CanonChangeRefused",
+        "CanonDecisionRecorded",
+        "CompositionCreated",
+        "CompositionItemAdded",
+        "CompositionItemAnnotated",
+        "CompositionItemMoved",
+        "CompositionItemPinned",
+        "CompositionItemRemoved",
+        "ConversationImported",
+        "SourceRegistered",
+        "SourceSpanAttached"
+      ]
+    },
+    "aggregate_id": {
+      "type": "string"
+    },
+    "aggregate": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "the artifact alias, or null"
+      }
+    },
+    "actor": {
+      "type": "string",
+      "metadata": {
+        "description": "author, system or agent:<name>"
+      }
+    },
+    "occurred_at": {
+      "type": "timestamp"
+    },
+    "schema_version": {
+      "type": "int32"
+    },
+    "correlation_id": {
+      "type": "string"
+    },
+    "causation_id": {
+      "type": "string",
+      "nullable": true
+    },
+    "payload": {
+      "metadata": {
+        "description": "checked against ../events/<type>.v<schema_version>.jtd.json"
+      }
+    }
+  }
+}

@@ -6,7 +6,10 @@ author's archive: it can be read, searched and checked with ordinary tools
 not need Nabokov. This page describes every file (FR-EXP-004).
 
 Format name `nabokov-export`, version 1. A reader should check
-`format_version` in `manifest.json`; a change of meaning raises it.
+`format_version` in `manifest.json`; a change of meaning raises it. Each
+file has a JTD contract in `docs/src/contracts/export/`, and every export
+the test suite makes is checked against them (see
+[Contracts (JTD)](../contracts/README.md)).
 
 ```text
 DIR/
@@ -47,8 +50,11 @@ sees. Times are UTC in RFC 3339.
 
 The artifact as it is now. Between the two `---` lines, one field per line;
 each value is written as JSON, which YAML reads the same way. After the
-closing `---` and a blank line comes the artifact's text. The text may hold
-its own `---` lines; only the first closing line ends the front matter.
+closing `---` and a blank line comes the artifact's text, with a newline
+added at the end when the text has none (so `content_hash` matches the text
+without that last newline; `revisions.jsonl` has the exact text). The text
+may hold its own `---` lines; only the first closing line ends the front
+matter.
 
 Fields: `id`, `project_id`, `number`, `alias`, `kind`, `title`,
 `epistemic_status`, `canon_status`, `revision` (the current one),

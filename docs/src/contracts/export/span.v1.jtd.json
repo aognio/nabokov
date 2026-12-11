@@ -1,0 +1,56 @@
+{
+  "metadata": {
+    "description": "One line of spans.jsonl."
+  },
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "artifact": {
+      "type": "string"
+    },
+    "artifact_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    },
+    "source_id": {
+      "type": "string"
+    },
+    "message_id": {
+      "type": "string",
+      "nullable": true
+    },
+    "position": {
+      "type": "int32",
+      "nullable": true
+    },
+    "start": {
+      "type": "int32",
+      "nullable": true
+    },
+    "end": {
+      "type": "int32",
+      "nullable": true
+    },
+    "quote": {
+      "type": "string",
+      "nullable": true
+    },
+    "quote_hash": {
+      "type": "string",
+      "nullable": true
+    },
+    "locator": {
+      "type": "string",
+      "nullable": true
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    }
+  }
+}
