@@ -28,3 +28,18 @@ pub fn from_glue(value: glust_json.Json) -> Json {
       json.JObject(list.map(entries, fn(entry) { #(entry.0, from_glue(entry.1)) }))
   }
 }
+
+/// The other way: a core value as a glue value, to hand to `glust_json`
+/// users such as the MCP protocol library.
+pub fn to_glue(value: Json) -> glust_json.Json {
+  case value {
+    json.JNull -> glust_json.Null
+    json.JBool(b) -> glust_json.Bool(b)
+    json.JInt(i) -> glust_json.Int(i)
+    json.JFloat(f) -> glust_json.Float(f)
+    json.JString(s) -> glust_json.String(s)
+    json.JArray(items) -> glust_json.Array(list.map(items, to_glue))
+    json.JObject(entries) ->
+      glust_json.Object(list.map(entries, fn(entry) { #(entry.0, to_glue(entry.1)) }))
+  }
+}

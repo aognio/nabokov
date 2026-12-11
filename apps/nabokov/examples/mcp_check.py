@@ -1,6 +1,6 @@
 """Talk to `nabokov mcp` with the official MCP Python SDK, a real client.
 
-Usage: python3 mcp_check.py PATH/TO/nabokov
+Usage: python3 mcp_check.py PATH/TO/nabokov [DATABASE]
 Prints one `ok` or `FAIL` line per check and exits non-zero on failure.
 Needs the `mcp` Python package; prints `skip` and exits 0 without it.
 """
@@ -38,26 +38,64 @@ def check(name, condition):
         failures += 1
 
 
-async def main(program):
-    db = os.path.join(tempfile.mkdtemp(prefix="nabokov-mcp-"), "n.db")
+async def main(program, db):
     params = StdioServerParameters(command=program, args=["mcp", "--db", db])
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             init = await session.initialize()
             check("mcp initialize names the server", field(init, "server_info", "serverInfo").name == "nabokov")
             tools = await session.list_tools()
-            names = [t.name for t in tools.tools]
-            check("mcp tools/list has echo", "echo" in names)
-            result = await session.call_tool("echo", {"text": "hola"})
-            check("mcp echo returns the text", not field(result, "is_error", "isError") and result.content[0].text == "hola")
-            try:
-                await session.call_tool("no_such_tool", {})
-                check("mcp unknown tool is an error", False)
-            except McpError as e:
-                check("mcp unknown tool is an error", "Unknown tool" in str(e))
+            names = sorted(t.name for t in tools.tools)
+            check("mcp tools/list has the first tools", names == sorted([
+                "project_list", "project_get", "project_create",
+                "artifact_create", "artifact_get", "artifact_search"]))
+
+            async def call(name, arguments):
+                result = await session.call_tool(name, arguments)
+                data = field(result, "structured_content", "structuredContent")
+                return field(result, "is_error", "isError"), result.content[0].text, data
+
+            error, text, data = await call("project_create", {"name": "Lighthouse"})
+            check("mcp project_create", not error and data["name"] == "Lighthouse")
+            error, text, data = await call("project_list", {})
+            check("mcp project_list", not error and "Lighthouse" in [p["name"] for p in data["projects"]])
+
+            # Synthetic demo text only.
+            fragment = {"project": "Lighthouse", "kind": "idea", "title": "The keeper's ledger",
+                        "content": "The keeper writes the weather in a ledger nobody reads.",
+                        "tags": ["theme:solitude", "character:keeper"]}
+            error, text, data = await call("artifact_create", fragment)
+            check("mcp artifact_create", not error and data["alias"] == "IDE-000001" and data["same_text_in"] == [])
+            check("mcp artifact_create keeps tags", data["tags"] == ["theme:solitude", "character:keeper"])
+            error, text, data = await call("artifact_create", fragment)
+            check("mcp artifact_create notes the same text", data["same_text_in"] == ["IDE-000001"])
+            error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": "IDE-000001"})
+            check("mcp artifact_get", not error and data["content"].startswith("The keeper writes"))
+            error, text, data = await call("project_get", {"project": "Lighthouse"})
+            check("mcp project_get counts artifacts", not error and data["artifacts"] == 2)
+            error, text, data = await call("artifact_search", {"project": "Lighthouse", "query": "ledger"})
+            check("mcp artifact_search finds text", not error and len(data["artifacts"]) == 2
+                  and "ledger" in data["artifacts"][0]["snippet"])
+            error, text, data = await call("artifact_search", {"project": "Lighthouse", "kind": "scene_draft"})
+            check("mcp artifact_search filters by kind", not error and data["artifacts"] == [])
+
+            # A refusal is a tool result the model can read; bad arguments are a protocol error.
+            error, text, data = await call("artifact_get", {"project": "Nowhere", "reference": "1"})
+            check("mcp unknown project is a tool error", error)
+            for name, arguments, words in [
+                ("artifact_create", {"project": "Lighthouse", "kind": "idea"}, "title is required"),
+                ("artifact_create", dict(fragment, kind="poem"), "kind"),
+                ("artifact_create", dict(fragment, tags=["no-colon"]), "tag"),
+                ("no_such_tool", {}, "Unknown tool"),
+            ]:
+                try:
+                    await call(name, arguments)
+                    check(f"mcp {name} rejects {words!r}", False)
+                except McpError as e:
+                    check(f"mcp {name} rejects {words!r}", words in str(e))
             await session.send_ping()
             check("mcp ping", True)
 
 
-asyncio.run(main(sys.argv[1]))
+asyncio.run(main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else os.path.join(tempfile.mkdtemp(prefix="nabokov-mcp-"), "n.db")))
 sys.exit(1 if failures else 0)

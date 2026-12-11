@@ -19,11 +19,12 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0039: **33 of 33 pass**.
+Result on 2026-12-11, with patches 0001 to 0040: **34 of 34 pass**.
 
 | Case | Covers |
 |---|---|
 | `arithmetic` | Guards with arithmetic, field and tuple access and `<>`; `x / 0`, `x % 0` and `x /. 0.0` are zero, as in Gleam; constants built with `<>` (patch 0037) |
+| `constructor_values` | Constructors passed to functions as values: imported and local, with and without labels, kept in a variable; a module named `box`, a Rust keyword (patch 0040) |
 | `as_patterns` | `as` patterns over records and string literals, record patterns mixing positional and labelled arguments, guards, the same names inside and outside lists (patch 0036) |
 | `alternatives` | Alternative patterns (`4 \| 6 \| 9 \| 11 -> 30`), with lists and with two subjects (patch 0025) |
 | `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019); the same for the last expression of a nested block (patch 0021) |
@@ -60,10 +61,11 @@ Result on 2026-12-11, with patches 0001 to 0039: **33 of 33 pass**.
 ## Known gaps
 
 These are refused with a clear error, or differ from Gleam, as of patch
-0039. Nabokov uses none of them.
+0040. Nabokov uses none of them.
 
 | Gap | What happens |
 |---|---|
+| A top-level module whose name is a Rust keyword (`src/box.gleam`) | The generated `mod box;` does not compile. A nested one (`src/shapes/box.gleam`) works since patch 0040. |
 | Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
 | `echo` with a message that is not a string literal | Glust stops with "not supported yet" |
 | Constants built with a record update or an operator (`"a" <> "b"`) | Glust stops with "not supported yet" |

@@ -1,0 +1,9 @@
+boxes B1B2
+pairs P13P24
+empty E
+named x1y2
+local p9
+picks pick:r pick:s 
+wraps 15
+somes 1
+made z3

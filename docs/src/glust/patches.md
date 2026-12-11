@@ -45,6 +45,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0037 | Division and remainder by zero give zero, as in Gleam (Rust panicked or gave infinity); `<>` works in guards and in constants |
 | 0038 | Gleam's own warnings are shown (unused imports, variables, deprecated calls); they were dropped, and inference used the placeholder path `module.gleam` |
 | 0039 | Parse and type errors print as `gleam build` prints them (file, line, column, source, hint), not as Rust debug values with byte offsets |
+| 0040 | A constructor passed as a value (`list.map(xs, kit.Pick)`, `list.map2(a, b, Named)`) compiles: its path when Rust can call it, otherwise a closure; a module alias that is a Rust keyword (`import shapes/box`) is written `r#box` |
 
 Apply them with:
 

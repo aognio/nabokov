@@ -229,7 +229,15 @@ check "mcp parse error" "$(echo "$mcp_out" | sed -n 2p | grep -o '"code":-32700'
 check "mcp unknown method" "$(echo "$mcp_out" | sed -n 3p | grep -o '"code":-32601')" '"code":-32601'
 check "mcp never answers a notification" "$(echo "$mcp_out" | wc -l | tr -d ' ')" 3
 if command -v python3 >/dev/null; then
-  python3 -I "$here/examples/mcp_check.py" "$n" 2>/dev/null || fail=1
+  mcp_db="$NABOKOV_DB.mcp"
+  out="$(python3 -I "$here/examples/mcp_check.py" "$n" "$mcp_db" 2>/dev/null)" || fail=1
+  echo "$out"
+  # FR-MCP-008: changes made over MCP are recorded as the client, an agent.
+  case "$out" in
+    skip*) ;;
+    *) check "mcp changes are the client's, as an agent" \
+         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '{print $3}' | sort -u)" "agent:mcp" ;;
+  esac
 fi
 
 exit $fail

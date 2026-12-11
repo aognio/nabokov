@@ -94,7 +94,7 @@ fn duplicates(db: Connection, captured: Artifact) -> List(String) {
   }
 }
 
-/// Find an artifact by `ART-0001`, `1` or its machine id.
+/// Find an artifact by its alias (`IDE-000001`), number (`1`) or machine id.
 pub fn find(db: Connection, project: Project, reference: String) -> Result(Artifact, Failure) {
   case ids.parse_reference(reference) {
     Error(message) -> Error(Usage(message))

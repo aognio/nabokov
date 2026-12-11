@@ -16,18 +16,37 @@ example, in a client's JSON config:
 { "mcpServers": { "nabokov": { "command": "nabokov", "args": ["mcp", "--db", "/path/to/novel.db"] } } }
 ```
 
-## What works today (N4.1)
+## Methods
 
 | Method | Reply |
 |---|---|
-| `initialize` | Server name and version, `tools` capability, instructions. Accepts protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`; any other gets the newest. |
+| `initialize` | Server name and version, `tools` capability, instructions for the model. Accepts protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05`; any other gets the newest. Records the client's name. |
 | `notifications/*` | Never answered, as JSON-RPC requires. |
 | `ping` | `{}` |
 | `tools/list` | The tools and their JSON Schemas. |
-| `tools/call` | The tool's text result, or `isError: true` when the tool failed. |
+| `tools/call` | The tool's text, plus `structuredContent` with the same data as JSON; `isError: true` when the tool was refused. |
 
-There is one tool so far, `echo`, which returns its `text` argument. It
-proves the round trip. The project and fragment tools come in N4.2.
+## Tools
+
+Each one goes through the same operations as the command line, and every
+change is recorded as the client, an agent: the events show
+`agent:<client name>`.
+
+| Tool | Arguments | Gives back |
+|---|---|---|
+| `project_list` | none | `projects`: name, id, created_at |
+| `project_get` | `project` | the project and how many artifacts it holds |
+| `project_create` | `name` | the new project |
+| `artifact_create` | `project`, `kind`, `title`, `content`; optional `epistemic`, `tags` (`dimension:value`) | the artifact, and `same_text_in`: aliases that already hold the same text |
+| `artifact_get` | `project`, `reference` (alias like `IDE-000001`, number or id) | the artifact with its text, tags, dates and details |
+| `artifact_search` | `project`; optional `query`, `kind`, `tags` | `artifacts`; with `query`, each has a `snippet` |
+
+Agents cannot set an artifact's canon status through `artifact_create`: it
+starts as `not_applicable`. Canon changes come later, with the permission
+checks of N4.6.
+
+More tools from FR-MCP-002 (update, link, related, history, sources,
+conversation import, context building) come next.
 
 ## Errors
 
@@ -36,10 +55,10 @@ proves the round trip. The project and fragment tools come in N4.2.
 | -32700 | The line is not JSON (the reply has `id: null`). |
 | -32600 | Not a JSON-RPC request (no method, an id that is not a string or number, a batch array). |
 | -32601 | Unknown method. |
-| -32602 | Unknown tool, missing or wrong arguments. |
+| -32602 | Unknown tool, missing or wrong arguments (a missing title, an unknown kind, a tag without a colon). |
 
-A tool that runs and fails (for example, a fragment that does not exist)
-is not a protocol error: the reply is a normal result with `isError: true`,
+A tool that runs and is refused (for example, a project that does not
+exist) is not a protocol error: the reply is a normal result with `isError: true`,
 so the AI can read the message and try again.
 
 ## How it is built
