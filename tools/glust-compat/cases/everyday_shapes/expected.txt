@@ -1,0 +1,11 @@
+5
+bad
+Ana is 30
+Bo is young
+Hi, Cy
+Ana+Bo
+21
+2
+value
+Ana
+1

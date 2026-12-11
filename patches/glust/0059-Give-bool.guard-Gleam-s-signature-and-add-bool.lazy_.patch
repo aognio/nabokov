@@ -1,0 +1,97 @@
+From f69b2e3209f5e0be3a27e17471a28ce039d559fc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:46:00 +0000
+Subject: [PATCH] Give bool.guard Gleam's signature, and add bool.lazy_guard
+
+Glust's `bool.guard(requirement, consequence, alternative)` took two
+functions and no labels. Gleam's takes a value to return and a function
+for the rest, with labels `when`, `return` and `otherwise`; the two-
+function form is `bool.lazy_guard`. So the most common `use` line in
+Gleam code, `use <- bool.guard(when: x < 0, return: Error(..))`, failed
+to type-check under Glust. The signatures now follow Gleam's (as in the
+compiler's own inlining tests), and `lazy_guard` is added.
+
+Code that called Glust's old two-function `guard` must now call
+`lazy_guard`, as it would in Gleam.
+
+Stdlib compile-gate fixture `guards.gleam` failed with "Unexpected
+labelled argument" before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tests/fixtures_stdlib/src/guards.gleam      | 13 +++++++++++++
+ crates/glust-stdlib/src/gleam/bool.gleam        | 17 ++++++++++++++++-
+ crates/glust-stdlib/src/gleam_bool.rs           | 13 ++++++++++++-
+ 3 files changed, 41 insertions(+), 2 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/guards.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/guards.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/guards.gleam
+new file mode 100644
+index 0000000..b002977
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/guards.gleam
+@@ -0,0 +1,13 @@
++//// `bool.guard` and `bool.lazy_guard` with Gleam's labels, as `use`
++//// lines read them (patch 0059).
++import gleam/bool
++
++pub fn describe(age: Int) -> String {
++  use <- bool.guard(when: age < 0, return: "invalid")
++  use <- bool.lazy_guard(age < 18, fn() { "young" })
++  "adult"
++}
++
++pub fn plain(flag: Bool) -> Int {
++  bool.guard(flag, 1, fn() { 2 })
++}
+diff --git a/crates/glust-stdlib/src/gleam/bool.gleam b/crates/glust-stdlib/src/gleam/bool.gleam
+index bb099ba..b1fd745 100644
+--- a/crates/glust-stdlib/src/gleam/bool.gleam
++++ b/crates/glust-stdlib/src/gleam/bool.gleam
+@@ -1,4 +1,19 @@
+-pub fn guard(requirement: Bool, consequence: fn() -> a, alternative: fn() -> a) -> a {
++pub fn guard(
++  when requirement: Bool,
++  return consequence: a,
++  otherwise alternative: fn() -> a,
++) -> a {
++  case requirement {
++    True -> consequence
++    False -> alternative()
++  }
++}
++
++pub fn lazy_guard(
++  when requirement: Bool,
++  return consequence: fn() -> a,
++  otherwise alternative: fn() -> a,
++) -> a {
+   case requirement {
+     True -> consequence()
+     False -> alternative()
+diff --git a/crates/glust-stdlib/src/gleam_bool.rs b/crates/glust-stdlib/src/gleam_bool.rs
+index 23bde1b..f99a0e5 100644
+--- a/crates/glust-stdlib/src/gleam_bool.rs
++++ b/crates/glust-stdlib/src/gleam_bool.rs
+@@ -1,6 +1,17 @@
+ //! Rust implementation of `gleam/bool`.
+ 
+-pub fn guard<T>(requirement: bool, consequence: impl Fn() -> T, alternative: impl Fn() -> T) -> T {
++/// Gleam's `bool.guard`: `consequence` is a value, so it is already built;
++/// only `alternative` waits. (Before patch 0059 this took two functions,
++/// which is `lazy_guard`.)
++pub fn guard<T>(requirement: bool, consequence: T, alternative: impl Fn() -> T) -> T {
++    if requirement {
++        consequence
++    } else {
++        alternative()
++    }
++}
++
++pub fn lazy_guard<T>(requirement: bool, consequence: impl Fn() -> T, alternative: impl Fn() -> T) -> T {
+     if requirement {
+         consequence()
+     } else {
+-- 
+2.43.0
+

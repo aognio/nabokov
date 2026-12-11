@@ -64,6 +64,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0056 | Test fix for 0055: the compile-gate tests build bare crates, which lacked the `gleam_inspect` module that every custom type's `__inspect_` function uses. They now include it |
 | 0057 | `string.inspect` added, and `io.debug` prints as Gleam does, with the printer of 0055; also imported by name, in a pipeline and passed as a function. Stdlib compile-gate fixture `inspected.gleam`, compat case `string_inspect` |
 | 0058 | Functions and constants imported by name (`import m.{f}`, `f as g`) get their module path; before, rustc could not find them. Compile-gate fixture `fixtures_pkg/src/unqualified.gleam`, compat case `unqualified_imports` |
+| 0059 | `bool.guard` takes Gleam's labels and returns a value (`use <- bool.guard(when: x < 0, return: Error(..))`); the old two-function form is `bool.lazy_guard`, now added. Signatures as in the Gleam compiler's tests. Stdlib fixture `guards.gleam`, compat case `everyday_shapes` |
+| 0060 | Gleam's labels on `result.map`, `map_error`, `try`, `dict.insert`, `get`, `fold`; new `result.unwrap_both`, `unwrap_error`, `lazy_unwrap`, `lazy_or`, `flatten`, `replace_error`, `try_recover` and `dict.upsert`, `is_empty`, `each`. Stdlib fixture `results_and_dicts.gleam`, compat case `everyday_more` |
 
 Apply them with:
 

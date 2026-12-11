@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0058, see
+against the suite run of 2026-12-11 (Glust at patch 0060, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 47 of 47 suite cases pass, and all 196
+- Everything Nabokov uses works: 49 of 49 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0058: **47 of 47 pass**.
+Result on 2026-12-11, with patches 0001 to 0060: **49 of 49 pass**.
 
 | Case | Covers |
 |---|---|
@@ -104,6 +104,8 @@ Result on 2026-12-11, with patches 0001 to 0058: **47 of 47 pass**.
 | `float_rounding` | `float.floor` and `float.ceiling` return a `Float`; `float.round` and `float.truncate` return an `Int` (patch 0049) |
 | `echo_output` | `echo` prints Gleam's text: the grey file and line header, an optional message, then the value as Gleam on Erlang shows it, for ints, floats, strings with escapes, charlists, tuples, records without labels, nested custom types, `Option`, `Result`, dicts and functions. The case compares standard error exactly (patch 0055) |
 | `echo_pipeline` | `echo` as a pipeline step, with a message, and as an expression (patch 0029) |
+| `everyday_shapes` | Ordinary Gleam from outside Nabokov: `use x <- result.try`, `use <- bool.guard(when:, return:)`, label shorthand, opaque types, type aliases, a tuple accumulator, `<>` patterns, `let assert` (patch 0059) |
+| `everyday_more` | More of it: multi-subject `case` with alternatives and guards, `dict.upsert`, `list.sort(by: int.compare)`, `order.Lt`, `list.index_map`, `result.unwrap_both`, byte patterns, `list.key_find` (patch 0060) |
 | `enum_fields` | A field of a type with several variants: shared by all variants, or narrowed by `Cat(..) as c` (patch 0028) |
 | `equality` | `==` and `!=` on custom, generic and record types |
 | `ffi_port` | A Rust port called through `@external` |
@@ -135,7 +137,7 @@ Result on 2026-12-11, with patches 0001 to 0058: **47 of 47 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0058. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0060. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -145,7 +147,7 @@ of them.
 | `echo` of a `Set`, and floats in exponent form | Printed, but not yet checked against Gleam on Erlang |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
 | Functions kept in lists, tuples or records | Rust rejects them (a closure is not a `fn` pointer); see the open design question on function values |
-| Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2` | Work under Glust but not in Gleam; avoid them in portable code |
+| Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2`, and `dict.update` with a `Result` callback (Gleam has `dict.upsert` with an `Option`) | Work under Glust but not in Gleam; avoid them in portable code |
 
 ## Risks
 
@@ -160,7 +162,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 58 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 60 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

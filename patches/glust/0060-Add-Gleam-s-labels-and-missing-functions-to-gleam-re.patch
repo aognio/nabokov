@@ -1,0 +1,317 @@
+From 9c52d54a47842bd4122d734547a0bb5f0a451863 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:48:21 +0000
+Subject: [PATCH] Add Gleam's labels and missing functions to gleam/result and
+ gleam/dict
+
+`result.map(over: r, with: f)`, `result.try(r, apply: f)` and
+`dict.fold(over:, from:, with:)` did not type-check under Glust, which
+declared these without labels; `dict.upsert` and `result.unwrap_both`
+were missing. Found by probing everyday Gleam that Nabokov does not use.
+
+Labels added: result.map and map_error (over, with), result.try (apply),
+dict.insert (into, for, insert), dict.get (from, get), dict.fold (over,
+from, with). Functions added: result.unwrap_both, unwrap_error,
+lazy_unwrap, lazy_or, flatten, replace_error, try_recover; dict.upsert,
+is_empty, each. Positional calls work as before.
+
+Source: result.map and result.try labels are as in the Gleam compiler's
+own inlining tests; the rest follow the gleam_stdlib API as I know it,
+because the package itself cannot be downloaded here.
+
+Stdlib compile-gate fixture `results_and_dicts.gleam` failed before
+(unexpected labels, unknown values); Rust unit tests for each new
+function.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../src/results_and_dicts.gleam               | 49 +++++++++++++++++++
+ crates/glust-stdlib/src/gleam/dict.gleam      | 32 ++++++++++--
+ crates/glust-stdlib/src/gleam/result.gleam    | 37 ++++++++++++--
+ crates/glust-stdlib/src/gleam_dict.rs         | 44 +++++++++++++++++
+ crates/glust-stdlib/src/gleam_result.rs       | 49 +++++++++++++++++++
+ 5 files changed, 203 insertions(+), 8 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/results_and_dicts.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/results_and_dicts.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/results_and_dicts.gleam
+new file mode 100644
+index 0000000..163a44c
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/results_and_dicts.gleam
+@@ -0,0 +1,49 @@
++//// `gleam/result` and `gleam/dict` with Gleam's labels, and the functions
++//// added in patch 0060.
++import gleam/dict
++import gleam/option.{None, Some}
++import gleam/result
++
++pub fn counts(words: List(String)) -> dict.Dict(String, Int) {
++  let d = dict.new() |> dict.insert(for: "seed", insert: 0, into: _)
++  let d = dict.fold(over: d, from: d, with: fn(acc, k, v) { dict.insert(acc, k, v) })
++  case dict.is_empty(d) {
++    True -> d
++    False ->
++      do_counts(words, d)
++  }
++}
++
++fn do_counts(words: List(String), d: dict.Dict(String, Int)) -> dict.Dict(String, Int) {
++  case words {
++    [] -> d
++    [w, ..rest] ->
++      do_counts(
++        rest,
++        dict.upsert(in: d, update: w, with: fn(c) {
++          case c {
++            Some(n) -> n + 1
++            None -> 1
++          }
++        }),
++      )
++  }
++}
++
++pub fn results(r: Result(Int, String)) -> Int {
++  let a = result.map(over: r, with: fn(x) { x + 1 })
++  let b = result.map_error(over: a, with: fn(_) { 0 })
++  let c = result.try(Ok(1), apply: fn(x) { Ok(x) })
++  let _ = result.flatten(Ok(c))
++  let _ = result.replace_error(r, Nil)
++  let _ = result.try_recover(r, with: fn(_) { Ok(0) })
++  let _ = result.lazy_or(r, fn() { Ok(1) })
++  let _ = result.unwrap_error(r, "none")
++  result.unwrap_both(b) + result.lazy_unwrap(c, or: fn() { 0 })
++}
++
++pub fn walk(d: dict.Dict(String, Int)) -> Nil {
++  dict.each(d, fn(_, _) { Nil })
++  let _ = dict.get(from: d, get: "a")
++  Nil
++}
+diff --git a/crates/glust-stdlib/src/gleam/dict.gleam b/crates/glust-stdlib/src/gleam/dict.gleam
+index 94da4bd..1e24ec2 100644
+--- a/crates/glust-stdlib/src/gleam/dict.gleam
++++ b/crates/glust-stdlib/src/gleam/dict.gleam
+@@ -1,14 +1,20 @@
++import gleam/option.{type Option}
++
+ pub type Dict(key, value)
+ 
+ pub fn new() -> Dict(key, value) {
+   todo
+ }
+ 
+-pub fn insert(dict: Dict(key, value), key: key, value: value) -> Dict(key, value) {
++pub fn insert(
++  into dict: Dict(key, value),
++  for key: key,
++  insert value: value,
++) -> Dict(key, value) {
+   todo
+ }
+ 
+-pub fn get(dict: Dict(key, value), key: key) -> Result(value, Nil) {
++pub fn get(from dict: Dict(key, value), get key: key) -> Result(value, Nil) {
+   todo
+ }
+ 
+@@ -53,9 +59,9 @@ pub fn merge(base: Dict(key, value), over: Dict(key, value)) -> Dict(key, value)
+ }
+ 
+ pub fn fold(
+-  dict: Dict(key, value),
+-  initial: state,
+-  fun: fn(state, key, value) -> state,
++  over dict: Dict(key, value),
++  from initial: state,
++  with fun: fn(state, key, value) -> state,
+ ) -> state {
+   todo
+ }
+@@ -99,3 +105,19 @@ pub fn combine(
+ pub fn singleton(key: key, value: value) -> Dict(key, value) {
+   todo
+ }
++
++pub fn upsert(
++  in dict: Dict(key, value),
++  update key: key,
++  with fun: fn(Option(value)) -> value,
++) -> Dict(key, value) {
++  todo
++}
++
++pub fn is_empty(dict: Dict(key, value)) -> Bool {
++  todo
++}
++
++pub fn each(dict: Dict(key, value), fun: fn(key, value) -> a) -> Nil {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/result.gleam b/crates/glust-stdlib/src/gleam/result.gleam
+index c198a3e..4d365f1 100644
+--- a/crates/glust-stdlib/src/gleam/result.gleam
++++ b/crates/glust-stdlib/src/gleam/result.gleam
+@@ -1,12 +1,12 @@
+-pub fn map(result: Result(a, e), fun: fn(a) -> b) -> Result(b, e) {
++pub fn map(over result: Result(a, e), with fun: fn(a) -> b) -> Result(b, e) {
+   todo
+ }
+ 
+-pub fn map_error(result: Result(a, e), fun: fn(e) -> f) -> Result(a, f) {
++pub fn map_error(over result: Result(a, e), with fun: fn(e) -> f) -> Result(a, f) {
+   todo
+ }
+ 
+-pub fn try(result: Result(a, e), fun: fn(a) -> Result(b, e)) -> Result(b, e) {
++pub fn try(result: Result(a, e), apply fun: fn(a) -> Result(b, e)) -> Result(b, e) {
+   todo
+ }
+ 
+@@ -52,3 +52,34 @@ pub fn all(results: List(Result(a, e))) -> Result(List(a), e) {
+ pub fn values(results: List(Result(a, e))) -> List(a) {
+   todo
+ }
++
++pub fn unwrap_both(result: Result(a, a)) -> a {
++  todo
++}
++
++pub fn unwrap_error(result: Result(a, e), default: e) -> e {
++  todo
++}
++
++pub fn lazy_unwrap(result: Result(a, e), or default: fn() -> a) -> a {
++  todo
++}
++
++pub fn lazy_or(first: Result(a, e), second: fn() -> Result(a, e)) -> Result(a, e) {
++  todo
++}
++
++pub fn flatten(result: Result(Result(a, e), e)) -> Result(a, e) {
++  todo
++}
++
++pub fn replace_error(result: Result(a, e), error: f) -> Result(a, f) {
++  todo
++}
++
++pub fn try_recover(
++  result: Result(a, e),
++  with fun: fn(e) -> Result(a, f),
++) -> Result(a, f) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_dict.rs b/crates/glust-stdlib/src/gleam_dict.rs
+index 3e34d1f..f2c0fad 100644
+--- a/crates/glust-stdlib/src/gleam_dict.rs
++++ b/crates/glust-stdlib/src/gleam_dict.rs
+@@ -148,3 +148,47 @@ pub fn combine<K: PartialEq, V>(
+     }
+     dict
+ }
++
++/// Gleam's `dict.upsert`: the function gets `Some(value)` when the key is
++/// there and `None` when it is not.
++pub fn upsert<K: PartialEq, V>(
++    mut dict: Vec<(K, V)>,
++    key: K,
++    fun: impl Fn(Option<V>) -> V,
++) -> Vec<(K, V)> {
++    match dict.iter().position(|(k, _)| *k == key) {
++        Some(pos) => {
++            let (k, v) = dict.remove(pos);
++            dict.insert(pos, (k, fun(Some(v))));
++        }
++        None => {
++            let new = fun(None);
++            dict.push((key, new));
++        }
++    }
++    dict
++}
++
++pub fn is_empty<K, V>(dict: Vec<(K, V)>) -> bool {
++    dict.is_empty()
++}
++
++pub fn each<K, V, A>(dict: Vec<(K, V)>, fun: impl Fn(K, V) -> A) {
++    for (k, v) in dict {
++        fun(k, v);
++    }
++}
++
++#[cfg(test)]
++mod added_tests {
++    use super::*;
++
++    #[test]
++    fn functions_added_in_patch_0060() {
++        let d = upsert(vec![("a", 1)], "a", |c| c.map_or(1, |n| n + 1));
++        let d = upsert(d, "b", |c| c.map_or(1, |n| n + 1));
++        assert_eq!(d, vec![("a", 2), ("b", 1)]);
++        assert!(is_empty::<i64, i64>(vec![]));
++        each(d, |_, _| ());
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_result.rs b/crates/glust-stdlib/src/gleam_result.rs
+index 36c753f..1ab25eb 100644
+--- a/crates/glust-stdlib/src/gleam_result.rs
++++ b/crates/glust-stdlib/src/gleam_result.rs
+@@ -62,3 +62,52 @@ pub fn all<T, E>(results: Vec<Result<T, E>>) -> Result<Vec<T>, E> {
+ pub fn values<T, E>(results: Vec<Result<T, E>>) -> Vec<T> {
+     results.into_iter().filter_map(|r| r.ok()).collect()
+ }
++
++pub fn unwrap_both<T>(result: Result<T, T>) -> T {
++    match result {
++        Ok(value) | Err(value) => value,
++    }
++}
++
++pub fn unwrap_error<T, E>(result: Result<T, E>, default: E) -> E {
++    match result {
++        Ok(_) => default,
++        Err(error) => error,
++    }
++}
++
++pub fn lazy_unwrap<T, E>(result: Result<T, E>, default: impl Fn() -> T) -> T {
++    result.unwrap_or_else(|_| default())
++}
++
++pub fn lazy_or<T, E>(first: Result<T, E>, second: impl Fn() -> Result<T, E>) -> Result<T, E> {
++    first.or_else(|_| second())
++}
++
++pub fn flatten<T, E>(result: Result<Result<T, E>, E>) -> Result<T, E> {
++    result.and_then(|inner| inner)
++}
++
++pub fn replace_error<T, E, F>(result: Result<T, E>, error: F) -> Result<T, F> {
++    result.map_err(|_| error)
++}
++
++pub fn try_recover<T, E, F>(result: Result<T, E>, fun: impl Fn(E) -> Result<T, F>) -> Result<T, F> {
++    result.or_else(fun)
++}
++
++#[cfg(test)]
++mod added_tests {
++    use super::*;
++
++    #[test]
++    fn functions_added_in_patch_0060() {
++        assert_eq!(unwrap_both::<i64>(Err(3)), 3);
++        assert_eq!(unwrap_error::<i64, &str>(Ok(1), "d"), "d");
++        assert_eq!(lazy_unwrap::<i64, ()>(Err(()), || 7), 7);
++        assert_eq!(lazy_or::<i64, ()>(Err(()), || Ok(2)), Ok(2));
++        assert_eq!(flatten::<i64, ()>(Ok(Ok(5))), Ok(5));
++        assert_eq!(replace_error::<i64, (), &str>(Err(()), "e"), Err("e"));
++        assert_eq!(try_recover::<i64, (), ()>(Err(()), |_| Ok(9)), Ok(9));
++    }
++}
+-- 
+2.43.0
+

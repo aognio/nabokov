@@ -1,0 +1,17 @@
+2
+cat=1,dog=1,the=2
+6
+one zero
+first bigger
+123
+lt
+a0 b1
+4
+not a number
+20
+hi|OK
+5
+43
+1
+1234
+Ok(2)
