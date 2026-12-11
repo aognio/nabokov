@@ -7,6 +7,7 @@ import gleam/string
 import glust_json
 import glust_sqlite.{type Connection, type Value, Int, Null, SqlError, Text}
 import nabokov/schema
+import nabokov/search_query
 import nabokov_core/artifact.{type Artifact, Artifact, DatedReference}
 import nabokov_core/dates
 import nabokov_core/event.{type DomainEvent}
@@ -385,14 +386,23 @@ pub fn list_artifacts(db: Connection, project_id: String, kind: String) -> Resul
 }
 
 /// Full-text search over titles and contents, best match first.
+/// The author's words are made safe for FTS5 first (see `search_query`), so
+/// `half-burned` or `keeper's` search for those words instead of failing.
 pub fn search(db: Connection, project_id: String, words: String) -> Result(List(Artifact), String) {
+  case search_query.to_fts(words) {
+    Error(Nil) -> Ok([])
+    Ok(query) -> run_search(db, project_id, query)
+  }
+}
+
+fn run_search(db: Connection, project_id: String, query: String) -> Result(List(Artifact), String) {
   case
     glust_sqlite.query(
       db,
       "SELECT "
         <> qualified_columns()
         <> " FROM artifact_search s JOIN artifacts a ON a.id = s.artifact_id WHERE artifact_search MATCH ? AND a.project_id = ? ORDER BY rank",
-      [Text(words), Text(project_id)],
+      [Text(query), Text(project_id)],
     )
   {
     Error(SqlError(message)) -> Error("search failed: " <> message)

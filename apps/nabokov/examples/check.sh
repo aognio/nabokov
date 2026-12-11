@@ -49,6 +49,12 @@ check "same text refused" "$(code "$n" revise 2 --content "Rain on the glass.")"
 check "tag" "$("$n" tag 2 character:Vera | sed -n 3p)" "tags: character:Vera"
 check "search finds the latest text" "$("$n" search glass)" "SCN-000002  Rain  [not_applicable]"
 check "search misses the old text" "$("$n" search window)" "no artifacts"
+# Words that mean something to FTS5 must still search as plain words.
+check "hyphen searches as a phrase" "$("$n" search lost-letters | grep -o SCN-000001)" "SCN-000001"
+check "apostrophe is safe" "$(code "$n" search "keeper's")" 0
+check "quote is safe" "$(code "$n" search 'say "hi')" 0
+check "operator word is safe" "$(code "$n" search OR)" 0
+check "trailing star finds by prefix" "$("$n" search lett* | grep -o SCN-000001)" "SCN-000001"
 check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
 check "unknown command" "$(code "$n" frob)" 2
 
