@@ -147,7 +147,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
     ),
     ToolSpec(
       name: "artifact_link",
-      description: "Link two artifacts, such as a scene that expands an idea. The link reads `from` <type> `to`. An artifact cannot link to itself, and the same open link cannot be made twice.",
+      description: "Link two artifacts, such as a scene that expands an idea. It reads as `from`, then `type`, then `to`. An artifact cannot link to itself, and the same open link cannot be made twice.",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),

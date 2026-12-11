@@ -518,7 +518,7 @@ Structured reply:
 
 ## `artifact_link`
 
-Link two artifacts, such as a scene that expands an idea. The link reads `from` <type> `to`. An artifact cannot link to itself, and the same open link cannot be made twice.
+Link two artifacts, such as a scene that expands an idea. It reads as `from`, then `type`, then `to`. An artifact cannot link to itself, and the same open link cannot be made twice.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
