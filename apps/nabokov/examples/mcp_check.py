@@ -50,7 +50,7 @@ async def main(program, db):
                 "project_list", "project_get", "project_create",
                 "artifact_create", "artifact_get", "artifact_search",
                 "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
-                "source_create", "source_get"]))
+                "source_create", "source_get", "capture_creative_contributions"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -130,6 +130,43 @@ async def main(program, db):
             error, text, data = await call("source_get", {"project": "Lighthouse", "reference": "SRC-000009"})
             check("mcp source_get unknown source is a tool error", error)
 
+            # Batches: all items or none (FR-MCP-003).
+            def contribution(n, **extra):
+                return dict({"kind": "observation", "title": f"Gull {n}",
+                             "content": f"Gull number {n} circles the lamp."}, **extra)
+            error, text, data = await call("project_get", {"project": "Lighthouse"})
+            before = data["artifacts"]
+            items = [contribution(1, tags=["theme:watching"], dates=["fictional:~1999"]),
+                     contribution(2, links=[{"type": "expands", "to": "#1"}]),
+                     contribution(3, links=[{"type": "supports", "to": "IDE-000001", "note": "both watch"}]),
+                     contribution(4), contribution(5, links=[{"type": "references", "to": "#4"}])]
+            error, text, data = await call("capture_creative_contributions", {"project": "Lighthouse", "items": items})
+            check("mcp batch of 5 returns 5 aliases", not error and len(data["aliases"]) == 5
+                  and len(set(data["aliases"])) == 5 and data["links"] == 3)
+            first = data["artifacts"][0]
+            check("mcp batch keeps tags and dates", first["tags"] == ["theme:watching"]
+                  and len(first["dates"]) == 1)
+            error, text, data = await call("artifact_get_related", {
+                "project": "Lighthouse", "reference": first["alias"]})
+            check("mcp batch links between items", [l["other"] for l in data["links"]] == [
+                data["related"][0]["alias"]])
+            error, text, data = await call("project_get", {"project": "Lighthouse"})
+            after_good = data["artifacts"]
+            check("mcp batch saved 5", after_good == before + 5)
+
+            bad = [contribution(6), contribution(7, title="  "), contribution(8)]
+            error, text, data = await call("capture_creative_contributions", {"project": "Lighthouse", "items": bad})
+            check("mcp batch with a bad item names it", error and text.startswith("item 2: "))
+            selfish = [contribution(9), contribution(10, links=[{"type": "supports", "to": "#2"}])]
+            error, text, data = await call("capture_creative_contributions", {"project": "Lighthouse", "items": selfish})
+            check("mcp batch with a bad link names it", error and "item 2: an artifact cannot link to itself" in text)
+            error, text, data = await call("project_get", {"project": "Lighthouse"})
+            check("mcp a refused batch saves nothing", data["artifacts"] == after_good)
+            error, text, data = await call("capture_creative_contributions", {
+                "project": "Lighthouse", "items": [contribution(11)]})
+            check("mcp a refused batch uses no numbers",
+                  not error and int(data["artifacts"][0]["number"]) == after_good + 1)
+
             # A refusal is a tool result the model can read; bad arguments are a protocol error.
             error, text, data = await call("artifact_get", {"project": "Nowhere", "reference": "1"})
             check("mcp unknown project is a tool error", error)
@@ -141,6 +178,17 @@ async def main(program, db):
                 ("artifact_get_related", {"project": "Lighthouse", "reference": "1", "depth": 9}, "depth"),
                 ("artifact_link", {"project": "Lighthouse", "from": "1", "type": "likes", "to": "2"}, "link type"),
                 ("source_create", {"project": "Lighthouse", "title": "X", "type": "poem"}, "source type"),
+                ("capture_creative_contributions", {"project": "Lighthouse", "items": []}, "the batch is empty"),
+                ("capture_creative_contributions",
+                 {"project": "Lighthouse", "items": [{"kind": "idea", "title": "T", "content": "C",
+                                                      "source_span": {"from": 1}}]},
+                 "item 1: source spans are not supported yet"),
+                ("capture_creative_contributions",
+                 {"project": "Lighthouse", "items": [{"kind": "idea", "title": "T", "content": "C", "colour": "red"}]},
+                 "unknown field colour"),
+                ("capture_creative_contributions",
+                 {"project": "Lighthouse", "items": [{"kind": "idea", "title": "T", "content": "C", "dates": ["1999"]}]},
+                 "item 1: dates look like"),
                 ("no_such_tool", {}, "Unknown tool"),
             ]:
                 try:

@@ -403,15 +403,7 @@ fn parse_dates(codes: List(String)) -> Result(List(artifact.DatedReference), Fai
 }
 
 fn split_dimension(code: String) -> Result(artifact.DatedReference, String) {
-  case text.split_once(code, ":") {
-    Error(_) -> Error("dates look like historical:2017 or fictional:~1999: " <> code)
-    Ok(#(dimension, date)) ->
-      case artifact.parse_dimension(dimension), dates.parse(date) {
-        Ok(d), Ok(fuzzy) -> Ok(artifact.DatedReference(d, fuzzy))
-        Error(message), _ -> Error(message)
-        _, Error(message) -> Error(message)
-      }
-  }
+  artifact.parse_dated(code)
 }
 
 fn find(db: Connection, project: store.Project, reference: String) -> Result(Artifact, Failure) {

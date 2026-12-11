@@ -18,6 +18,7 @@ import nabokov_core/kinds.{
   Candidate, Exploratory, NotApplicable, Superseded,
 }
 import nabokov_core/json.{JArray, JInt, JNull, JObject, JString}
+import nabokov_core/text
 
 pub const max_title_length = 200
 
@@ -88,6 +89,19 @@ pub fn parse_dimension(code: String) -> Result(TimeDimension, String) {
     "historical" -> Ok(Historical)
     "fictional" -> Ok(Fictional)
     _ -> Error("unknown time dimension: " <> code)
+  }
+}
+
+/// Read a dated reference such as `historical:2017` or `fictional:~1999`.
+pub fn parse_dated(code: String) -> Result(DatedReference, String) {
+  case text.split_once(code, ":") {
+    Error(_) -> Error("dates look like historical:2017 or fictional:~1999: " <> code)
+    Ok(#(dimension, date)) ->
+      case parse_dimension(dimension), dates.parse(date) {
+        Ok(d), Ok(fuzzy) -> Ok(DatedReference(d, fuzzy))
+        Error(message), _ -> Error(message)
+        _, Error(message) -> Error(message)
+      }
   }
 }
 

@@ -46,6 +46,7 @@ change is recorded as the client, an agent: the events show
 | `artifact_get_history` | `project`, `reference` | `revisions`, oldest first: number, title, text, hash, who and when |
 | `source_create` | `project`, `title`, `type`; optional `author`, `date`, `url`, `notes` | the source, such as `SRC-000001`. Fields not given stay empty. |
 | `source_get` | `project`, `reference` (`SRC-000001`, number or id) | the source |
+| `capture_creative_contributions` | `project`, `items` (1 to 50): each has `kind`, `title`, `content`; optional `epistemic`, `tags`, `dates` (`historical:2017`, `fictional:~1999`), `links` (`type`, `to`: `#2` for another item or a saved alias, optional `note`, `epistemic`) | `aliases` in item order, `artifacts`, and the number of `links`. All items are saved in one transaction, or none: the error names the item (`item 3: ...`), and a refused batch uses no numbers. A field it does not know, such as `source_span`, is refused rather than dropped. |
 
 Agents cannot set an artifact's canon status through `artifact_create`: it
 starts as `not_applicable`. Canon changes come later, with the permission

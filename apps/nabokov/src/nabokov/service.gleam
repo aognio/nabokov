@@ -3,6 +3,7 @@
 //// and returns plain values. Formatting stays with the caller: text for the
 //// command line, JSON for MCP.
 
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -12,6 +13,7 @@ import glust_time
 import glust_uuid
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
+import nabokov_core/batch
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
 import nabokov_core/ids
@@ -328,5 +330,95 @@ pub fn find_source(db: Connection, project: Project, reference: String) -> Resul
         Ok(found) -> Ok(found)
         Error(message) -> Error(Refused(message))
       }
+  }
+}
+
+/// One item of a batch as the caller gives it. A link target is `#2` for the
+/// second item of the same batch, or a reference to a saved artifact.
+pub type BatchItem {
+  BatchItem(input: NewArtifact, links: List(BatchLink))
+}
+
+pub type BatchLink {
+  BatchLink(link_type: LinkType, target: String, note: String, epistemic: EpistemicStatus)
+}
+
+/// Save many contributions at once (FR-MCP-003): all of them, or none if
+/// any item is refused. Returns the saved artifacts in item order.
+pub fn capture_batch(
+  db: Connection,
+  project: Project,
+  items: List(BatchItem),
+  ctx: Context,
+) -> Result(List(Artifact), Failure) {
+  case contributions(db, project, items, 1, []) {
+    Error(f) -> Error(f)
+    Ok(prepared) ->
+      case
+        store.capture_batch(db, project.id, fn(first) {
+          case batch.plan(ctx, project.id, first, prepared) {
+            Ok(plan) -> Ok(#(plan.artifacts, plan.links))
+            Error(message) -> Error(message)
+          }
+        })
+      {
+        Ok(saved) -> Ok(saved)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+fn contributions(
+  db: Connection,
+  project: Project,
+  items: List(BatchItem),
+  index: Int,
+  done: List(batch.Contribution),
+) -> Result(List(batch.Contribution), Failure) {
+  case items {
+    [] -> Ok(list.reverse(done))
+    [item, ..rest] ->
+      case list.try_map(item.links, fn(l) { proposed(db, project, l) }) {
+        Error(f) -> Error(prefix(index, f))
+        Ok(links) -> {
+          let c =
+            batch.Contribution(
+              input: item.input,
+              links: links,
+              artifact_id: glust_uuid.v7(),
+              content_hash: glust_hash.sha256_text(item.input.content),
+              event_id: glust_uuid.v7(),
+            )
+          contributions(db, project, rest, index + 1, [c, ..done])
+        }
+      }
+  }
+}
+
+fn proposed(db: Connection, project: Project, l: BatchLink) -> Result(batch.ProposedLink, Failure) {
+  let target = case string.starts_with(l.target, "#") {
+    True ->
+      case int.parse(string.drop_start(l.target, 1)) {
+        Ok(k) -> Ok(batch.InBatch(k))
+        Error(Nil) -> Error(Usage("a link to another item looks like #2: " <> l.target))
+      }
+    False ->
+      case find(db, project, l.target) {
+        Ok(a) -> Ok(batch.Existing(a))
+        Error(f) -> Error(f)
+      }
+  }
+  case target {
+    Error(f) -> Error(f)
+    Ok(t) -> Ok(batch.ProposedLink(l.link_type, t, l.note, l.epistemic, glust_uuid.v7(), glust_uuid.v7()))
+  }
+}
+
+fn prefix(index: Int, f: Failure) -> Failure {
+  let label = "item " <> int.to_string(index) <> ": "
+  case f {
+    Refused(message) -> Refused(label <> message)
+    Usage(message) -> Usage(label <> message)
+    Storage(message) -> Storage(label <> message)
   }
 }

@@ -756,32 +756,96 @@ fn subject(kind: Value, number: Value) -> String {
 
 /// Store a new link and its event, in one transaction.
 pub fn add_link(db: Connection, l: Link, evt: DomainEvent) -> Result(Nil, String) {
-  let result =
-    glust_sqlite.transaction(db, fn(tx) {
-      case
-        glust_sqlite.execute(
-          tx,
-          "INSERT INTO links (id, project_id, from_id, to_id, link_type, note, epistemic, created_by, created_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
-          [
-            Text(l.id),
-            Text(l.project_id),
-            Text(l.from_id),
-            Text(l.to_id),
-            Text(link.type_code(l.link_type)),
-            Text(l.note),
-            Text(kinds.epistemic_code(l.epistemic)),
-            Text(l.created_by),
-            Text(l.created_at),
-          ],
-        )
-      {
-        Error(e) -> Error(e)
-        Ok(_) -> append(tx, evt)
-      }
-    })
+  let result = glust_sqlite.transaction(db, fn(tx) { insert_link(tx, l, evt) })
   case result {
     Ok(_) -> Ok(Nil)
     Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn insert_link(tx: Connection, l: Link, evt: DomainEvent) -> Result(Int, glust_sqlite.SqlError) {
+  case
+    glust_sqlite.execute(
+      tx,
+      "INSERT INTO links (id, project_id, from_id, to_id, link_type, note, epistemic, created_by, created_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+      [
+        Text(l.id),
+        Text(l.project_id),
+        Text(l.from_id),
+        Text(l.to_id),
+        Text(link.type_code(l.link_type)),
+        Text(l.note),
+        Text(kinds.epistemic_code(l.epistemic)),
+        Text(l.created_by),
+        Text(l.created_at),
+      ],
+    )
+  {
+    Error(e) -> Error(e)
+    Ok(_) -> append(tx, evt)
+  }
+}
+
+/// Save a batch of new artifacts and their links in one transaction
+/// (FR-MCP-003). `build` gets the first free number and returns the plan;
+/// the counter is raised past the last artifact. If `build` refuses or any
+/// write fails, nothing is saved and no number is used.
+pub fn capture_batch(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(List(#(Artifact, DomainEvent)), List(#(Link, DomainEvent))), String),
+) -> Result(List(Artifact), String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_number FROM counters WHERE project_id = ?", [
+          Text(project_id),
+        ])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(artifacts, links)) -> {
+              let saved =
+                list.try_fold(artifacts, Nil, fn(_, pair) {
+                  case insert_artifact(tx, pair.0) {
+                    Error(e) -> Error(e)
+                    Ok(_) -> result_nil(append(tx, pair.1))
+                  }
+                })
+              let linked = case saved {
+                Error(e) -> Error(e)
+                Ok(_) -> list.try_fold(links, Nil, fn(_, pair) { result_nil(insert_link(tx, pair.0, pair.1)) })
+              }
+              case linked {
+                Error(e) -> Error(e)
+                Ok(_) ->
+                  case
+                    glust_sqlite.execute(tx, "UPDATE counters SET last_number = ? WHERE project_id = ?", [
+                      Int(last + list.length(artifacts)),
+                      Text(project_id),
+                    ])
+                  {
+                    Error(e) -> Error(e)
+                    Ok(_) -> Ok(list.map(artifacts, fn(pair) { pair.0 }))
+                  }
+              }
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(value) -> Ok(value)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn result_nil(outcome: Result(a, glust_sqlite.SqlError)) -> Result(Nil, glust_sqlite.SqlError) {
+  case outcome {
+    Ok(_) -> Ok(Nil)
+    Error(e) -> Error(e)
   }
 }
 

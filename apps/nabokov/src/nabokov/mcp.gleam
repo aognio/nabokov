@@ -170,6 +170,70 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
       ),
     ),
     ToolSpec(
+      name: "capture_creative_contributions",
+      description: "Save many contributions in one call, for example the ideas, notes and scene drafts you found in a conversation. Each item is checked first: if any item is wrong, nothing is saved and the error names the item (\"item 3: ...\"). Items may link to each other with \"#2\" (the second item) or to saved artifacts by alias. Returns the aliases assigned, in item order. Search first so you do not add what is already there.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #(
+            "items",
+            glust_json.Object([
+              #("type", glust_json.String("array")),
+              #("description", glust_json.String("The contributions, 1 to 50.")),
+              #("minItems", glust_json.Int(1)),
+              #("maxItems", glust_json.Int(50)),
+              #(
+                "items",
+                object_schema(
+                  [
+                    #("kind", enum_schema("What sort of artifact this is.", list.map(kinds.all_kinds(), kinds.kind_code))),
+                    #("title", string_schema("A short title.")),
+                    #("content", string_schema("The text itself.")),
+                    #("epistemic", enum_schema("How sure it is. Default: unverified.", epistemic_codes())),
+                    #("tags", tags_schema()),
+                    #(
+                      "dates",
+                      glust_json.Object([
+                        #("type", glust_json.String("array")),
+                        #(
+                          "description",
+                          glust_json.String(
+                            "Dates it is about, as historical:DATE (real world) or fictional:DATE (story time). DATE is 2017, 2017-03, 2017-03-04, ~1999 (about) or 2016..2018. Only dates the text states.",
+                          ),
+                        ),
+                        #("items", glust_json.Object([#("type", glust_json.String("string"))])),
+                      ]),
+                    ),
+                    #(
+                      "links",
+                      glust_json.Object([
+                        #("type", glust_json.String("array")),
+                        #("description", glust_json.String("Links you propose from this item.")),
+                        #(
+                          "items",
+                          object_schema(
+                            [
+                              #("type", enum_schema("How this item relates to the target.", list.map(link.all_types(), link.type_code))),
+                              #("to", string_schema("#N for item N of this batch, or a saved artifact's alias.")),
+                              #("note", string_schema("Why, in a sentence.")),
+                              #("epistemic", enum_schema("How sure the link is. Default: unverified.", epistemic_codes())),
+                            ],
+                            ["type", "to"],
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ],
+                  ["kind", "title", "content"],
+                ),
+              ),
+            ]),
+          ),
+        ],
+        ["project", "items"],
+      ),
+    ),
+    ToolSpec(
       name: "source_get",
       description: "Get one source by its alias (SRC-000001), number or id.",
       input_schema: object_schema(
@@ -232,6 +296,8 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
     "artifact_get_history" ->
       with_project(db, arguments, fn(project) { artifact_get_history(db, project, arguments) })
     "source_create" -> with_project(db, arguments, fn(project) { source_create(db, session, project, arguments) })
+    "capture_creative_contributions" ->
+      with_project(db, arguments, fn(project) { capture_contributions(db, session, project, arguments) })
     "source_get" -> with_project(db, arguments, fn(project) { source_get(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
@@ -465,7 +531,99 @@ fn source_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome 
   structured(source.alias(found) <> "  " <> found.title, json_bridge.to_glue(source.snapshot(found)))
 }
 
+fn capture_contributions(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use items <- argument(batch_items(arguments))
+  use saved <- done(service.capture_batch(db, project, items, service.context(actor(session))))
+  let link_count = list.fold(items, 0, fn(total, item) { total + list.length(item.links) })
+  structured(
+    "saved "
+      <> int.to_string(list.length(saved))
+      <> " artifacts and "
+      <> int.to_string(link_count)
+      <> " links\n"
+      <> string.join(list.map(saved, line), "\n"),
+    glust_json.Object([
+      #("aliases", glust_json.Array(list.map(saved, fn(a) { glust_json.String(artifact.alias(a)) }))),
+      #("artifacts", glust_json.Array(list.map(saved, artifact_json))),
+      #("links", glust_json.Int(link_count)),
+    ]),
+  )
+}
+
 // Arguments ------------------------------------------------------------------
+
+fn batch_items(arguments: Json) -> Result(List(service.BatchItem), String) {
+  case glust_json.field(arguments, "items") {
+    Ok(glust_json.Array([])) -> Error("the batch is empty")
+    Ok(glust_json.Array(items)) -> batch_item_list(items, 1, [])
+    Ok(_) -> Error("items must be a list of objects")
+    Error(Nil) -> Error("items is required")
+  }
+}
+
+fn batch_item_list(items: List(Json), index: Int, done: List(service.BatchItem)) -> Result(List(service.BatchItem), String) {
+  case items {
+    [] -> Ok(list.reverse(done))
+    [item, ..rest] ->
+      case batch_item(item) {
+        Error(message) -> Error("item " <> int.to_string(index) <> ": " <> message)
+        Ok(parsed) -> batch_item_list(rest, index + 1, [parsed, ..done])
+      }
+  }
+}
+
+fn batch_item(item: Json) -> Result(service.BatchItem, String) {
+  use _ <- result.try(known_fields(item, ["kind", "title", "content", "epistemic", "tags", "dates", "links"]))
+  use input <- result.try(new_artifact(item))
+  use dated <- result.try(string_list(item, "dates", artifact.parse_dated))
+  use links <- result.try(case glust_json.field(item, "links") {
+    Error(Nil) -> Ok([])
+    Ok(glust_json.Null) -> Ok([])
+    Ok(glust_json.Array(entries)) -> list.try_map(entries, batch_link)
+    Ok(_) -> Error("links must be a list of objects")
+  })
+  Ok(service.BatchItem(NewArtifact(..input, dates: dated), links))
+}
+
+fn batch_link(entry: Json) -> Result(service.BatchLink, String) {
+  use _ <- result.try(known_fields(entry, ["type", "to", "note", "epistemic"]))
+  use link_type <- result.try(result.try(required_string(entry, "type"), link.parse_type))
+  use target <- result.try(required_string(entry, "to"))
+  use note <- result.try(optional_string(entry, "note"))
+  use epistemic_code <- result.try(optional_string(entry, "epistemic"))
+  use epistemic <- result.try(kinds.parse_epistemic(option.unwrap(epistemic_code, "unverified")))
+  Ok(service.BatchLink(link_type, target, option.unwrap(note, ""), epistemic))
+}
+
+/// Refuse fields this version does not know, so nothing is dropped
+/// silently. Source spans come with conversation import (N5).
+fn known_fields(value: Json, allowed: List(String)) -> Result(Nil, String) {
+  case value {
+    glust_json.Object(fields) ->
+      case list.find(fields, fn(field) { !list.contains(allowed, field.0) }) {
+        Error(Nil) -> Ok(Nil)
+        Ok(#("source_span", _)) | Ok(#("source_spans", _)) ->
+          Error("source spans are not supported yet; they come with conversation import")
+        Ok(#(name, _)) -> Error("unknown field " <> name <> " (known: " <> string.join(allowed, ", ") <> ")")
+      }
+    _ -> Error("each item must be an object")
+  }
+}
+
+fn string_list(value: Json, name: String, parse: fn(String) -> Result(a, String)) -> Result(List(a), String) {
+  case glust_json.field(value, name) {
+    Error(Nil) -> Ok([])
+    Ok(glust_json.Null) -> Ok([])
+    Ok(glust_json.Array(items)) ->
+      list.try_map(items, fn(item) {
+        case item {
+          glust_json.String(code) -> parse(code)
+          _ -> Error(name <> " must be a list of strings")
+        }
+      })
+    Ok(_) -> Error(name <> " must be a list of strings")
+  }
+}
 
 fn changes(arguments: Json) -> Result(service.Changes, String) {
   use title <- result.try(optional_string(arguments, "title"))
