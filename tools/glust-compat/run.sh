@@ -14,9 +14,10 @@ pass=0; total=0
 for c in "${cases[@]}"; do
   total=$((total+1)); dir="$here/cases/$c"; log="$dir/.log"
   t=fail; k=-; r=-; o=-
-  if glust build --path "$dir" >"$log" 2>&1 || [ -f "$dir/.glust/src/lib.rs" ]; then
+  build="${TMPDIR:-/tmp}/glust-build/compat_$c"
+  if GLUST_BUILD_DIR="$build" glust build --path "$dir" >"$log" 2>&1 || [ -f "$build/src/lib.rs" ]; then
     t=ok; k=fail
-    if (cd "$dir/.glust" && cargo build -q >>"$log" 2>&1); then
+    if (cd "$build" && cargo build -q >>"$log" 2>&1); then
       k=ok; r=fail
       bin="$CARGO_TARGET_DIR/debug/$c"
       if out=$(cd "$dir" && timeout 20 "$bin" 2>>"$log"); then r=ok; fi

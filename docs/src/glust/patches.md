@@ -22,6 +22,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0014 | A closure may return a captured value more than once |
 | 0015 | String constants used as values, closures that capture function parameters, the package's own module as the program entry |
 | 0016 | `==` on a type parameter: generic bounds include `PartialEq` |
+| 0017 | `glust build` retries deleting old build output after a passing I/O error (seen on FUSE mounts) |
+| 0018 | `GLUST_BUILD_DIR` puts the generated Cargo package outside the source tree, like `CARGO_TARGET_DIR`; all repo scripts use it |
 
 Apply them with:
 

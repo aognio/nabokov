@@ -89,6 +89,7 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { classify(db, project, reference, kind, a) })
     ["canon", reference, status] ->
       with_project(a, fn(db, project) { canon(db, project, reference, status, a) })
+    ["events"] -> with_project(a, fn(db, project) { events(db, project, a) })
     ["history", reference] ->
       with_project(a, fn(db, project) { history(db, project, reference, a) })
     ["show", reference, revision] ->
@@ -113,7 +114,7 @@ Commands:
       FILTERS: --kind KIND --tag facet:value (repeat; all must match)
                --canon STATUS --epistemic STATUS
   revise REF [--title TITLE] [--content TEXT]
-  history REF      show REF REVISION
+  history REF      show REF REVISION      events [--artifact REF]
   classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
   version          help
 
@@ -335,6 +336,60 @@ fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Re
     Ok(found) -> Ok(show(found, a))
     Error(f) -> Error(f)
   }
+}
+
+/// FR-EVT-004: the log for a project, or for one artifact with --artifact.
+fn events(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  let artifact_id = case args.flag(a, "artifact") {
+    Error(_) -> Ok("")
+    Ok(reference) ->
+      case find(db, project, reference) {
+        Ok(found) -> Ok(found.id)
+        Error(f) -> Error(f)
+      }
+  }
+  case artifact_id {
+    Error(f) -> Error(f)
+    Ok(id) ->
+      case store.events(db, project.id, id) {
+        Error(message) -> Error(Storage(message))
+        Ok([]) -> Ok("no events")
+        Ok(logged) ->
+          case args.has(a, "json") {
+            // The payload is already JSON text, so it is spliced in as is.
+            True ->
+              Ok("[" <> string.join(list.map(logged, event_json), ",") <> "]")
+            False -> Ok(string.join(list.map(logged, event_line), "\n"))
+          }
+      }
+  }
+}
+
+fn event_line(e: store.LoggedEvent) -> String {
+  int.to_string(e.seq)
+  <> "  "
+  <> e.occurred_at
+  <> "  "
+  <> e.actor
+  <> "  "
+  <> e.event_type
+  <> case e.subject {
+    "" -> ""
+    alias -> "  " <> alias
+  }
+}
+
+fn event_json(e: store.LoggedEvent) -> String {
+  let head =
+    json.to_string(json.JObject([
+      #("seq", json.JInt(e.seq)),
+      #("type", json.JString(e.event_type)),
+      #("subject", json.JString(e.subject)),
+      #("actor", json.JString(e.actor)),
+      #("occurred_at", json.JString(e.occurred_at)),
+    ]))
+  // Drop the closing brace and add the stored payload.
+  string.substring(head, 0, string.length(head) - 1) <> ",\"payload\":" <> e.payload <> "}"
 }
 
 /// FR-REV-004: one line per revision, with time, actor and content hash.

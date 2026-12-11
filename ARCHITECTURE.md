@@ -94,9 +94,12 @@ Tags and dates are stored as JSON text for now.
 - The core's tests need no disk and run in milliseconds.
 - `bash tools/build.sh` builds the release program and writes the repo and
   Glust commits next to it.
+- All scripts keep build output outside the repo (`GLUST_BUILD_DIR`,
+  `CARGO_TARGET_DIR` under `/tmp`), because the repo may be on a slow
+  shared drive.
 
 ## Known limits
 
-- Glust is patched locally (`patches/glust/`, 0001 to 0016). Building needs
+- Glust is patched locally (`patches/glust/`, 0001 to 0018). Building needs
   a Glust with those patches.
 - No records of functions and no list constants until Glust supports them.

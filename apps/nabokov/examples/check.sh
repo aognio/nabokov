@@ -7,7 +7,8 @@ set -u
 here="$(cd "$(dirname "$0")/.." && pwd)"
 target="${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}/glue-target}"
 log="$here/.build.log"
-{ glust build --path "$here" && (cd "$here/.glust" && CARGO_TARGET_DIR="$target" cargo build -q); } >"$log" 2>&1 || {
+build="${TMPDIR:-/tmp}/glust-build/apps_nabokov_check"
+{ GLUST_BUILD_DIR="$build" glust build --path "$here" && (cd "$build" && CARGO_TARGET_DIR="$target" cargo build -q); } >"$log" 2>&1 || {
   tail -20 "$log"; exit 1; }
 n="$target/debug/nabokov"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -70,6 +71,10 @@ check "old text reads back intact" "$("$n" show 2 1 --json | grep -o '"content":
 check "hash matches the stored text" "$("$n" history 2 --json | grep -o '"content_hash":"[0-9a-f]*"' | tail -1 | cut -d'"' -f4)" \
   "$(printf '%s' 'Rain on the glass.' | sha256sum | cut -d' ' -f1)"
 check "missing revision refused" "$(code "$n" show 2 9)" 1
+# Events (N3.4): the log in order, for the project or one artifact.
+check "events for one artifact" "$("$n" events --artifact 2 | awk '{print $4}' | tr '\n' ' ')" "ArtifactCaptured ArtifactRevised ArtifactTagged "
+check "events name the artifact" "$("$n" events | head -1 | awk '{print $5}')" "SCN-000001"
+check "events as json" "$("$n" events --artifact 2 --json | grep -o '"type":"ArtifactRevised"')" '"type":"ArtifactRevised"'
 check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
 check "unknown command" "$(code "$n" frob)" 2
 

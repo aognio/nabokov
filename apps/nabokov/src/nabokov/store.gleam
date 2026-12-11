@@ -582,3 +582,63 @@ fn all_revisions(rows: List(List(Value)), done: List(Revision)) -> Result(List(R
     _ -> Error("unexpected row in artifact_revisions")
   }
 }
+
+// Events ---------------------------------------------------------------------
+
+/// One entry of the append-only log, as `events` shows it (FR-EVT-004).
+/// `subject` is the artifact's current alias, or "" when the event is not
+/// about an artifact.
+pub type LoggedEvent {
+  LoggedEvent(
+    seq: Int,
+    event_type: String,
+    subject: String,
+    actor: String,
+    occurred_at: String,
+    payload: String,
+  )
+}
+
+/// Events of a project, oldest first; only one artifact's when
+/// `artifact_id` is not "".
+pub fn events(db: Connection, project_id: String, artifact_id: String) -> Result(List(LoggedEvent), String) {
+  let #(only, params) = case artifact_id {
+    "" -> #("", [Text(project_id)])
+    id -> #(" AND e.aggregate_id = ?", [Text(project_id), Text(id)])
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT e.seq, e.event_type, a.kind, a.number, e.actor, e.occurred_at, e.payload FROM domain_events e LEFT JOIN artifacts a ON a.id = e.aggregate_id WHERE e.project_id = ?"
+        <> only
+        <> " ORDER BY e.seq",
+      params,
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_events(rows, [])
+  }
+}
+
+fn all_events(rows: List(List(Value)), done: List(LoggedEvent)) -> Result(List(LoggedEvent), String) {
+  case rows {
+    [] -> Ok(list.reverse(done))
+    [[Int(seq), Text(event_type), kind, number, Text(actor), Text(at), Text(payload)], ..rest] ->
+      all_events(rest, [
+        LoggedEvent(seq, event_type, subject(kind, number), actor, at, payload),
+        ..done
+      ])
+    _ -> Error("unexpected row in domain_events")
+  }
+}
+
+fn subject(kind: Value, number: Value) -> String {
+  case kind, number {
+    Text(code), Int(n) ->
+      case kinds.parse_kind(code) {
+        Ok(k) -> ids.alias(k, n)
+        Error(_) -> ""
+      }
+    _, _ -> ""
+  }
+}

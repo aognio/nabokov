@@ -1,0 +1,81 @@
+From 7f8233ab93e4729dc295dd95cec07cf663aa274a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 00:36:50 +0000
+Subject: [PATCH] Let GLUST_BUILD_DIR choose where the generated Cargo package
+ goes
+
+glust build always wrote <package>/.glust and deleted it first. On a
+FUSE mount (rclone) the delete failed with EIO while earlier files were
+still being uploaded, and retries did not wait long enough. With
+GLUST_BUILD_DIR set, the build output stays off the source tree, like
+CARGO_TARGET_DIR does for Cargo. The default is unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                    |  4 ++++
+ crates/glust-cli/src/main.rs | 30 +++++++++++++++++++++++++++++-
+ 2 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/README.md b/README.md
+index 617d353..fbf4897 100644
+--- a/README.md
++++ b/README.md
+@@ -126,6 +126,10 @@ Types map across the seam automatically: `BitArray` → `Vec<u8>`, `Int` →
+ typed pipeline (parse → gleam-core inference → Rust codegen) and assembles a
+ plain Cargo package:
+ 
++(Set `GLUST_BUILD_DIR` to put that package somewhere else, for example when
++the source tree is on a slow or network file system. It works like
++`CARGO_TARGET_DIR`.)
++
+ ```
+ apps/totp/.glust/                    a normal Cargo package
+ ├── Cargo.toml                       [dependencies] written from glust.toml
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 4b10a99..fe93596 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -129,7 +129,7 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+         packages.len()
+     );
+ 
+-    let build_dir = root.join(".glust");
++    let build_dir = build_dir_for(&root, std::env::var("GLUST_BUILD_DIR").ok());
+     if build_dir.exists() {
+         retry_io(CLEAN_ATTEMPTS, || fs::remove_dir_all(&build_dir))
+             .with_context(|| format!("clean previous build output at {build_dir}"))?;
+@@ -942,3 +942,31 @@ mod retry_tests {
+         assert_eq!(calls, 3);
+     }
+ }
++
++/// Where the generated Cargo project goes: `$GLUST_BUILD_DIR` when it is
++/// set and not empty, else `<package>/.glust`. Keeping build output off the
++/// source tree helps when the tree sits on a slow or network file system,
++/// the same way `CARGO_TARGET_DIR` does for Cargo.
++fn build_dir_for(root: &camino::Utf8Path, from_env: Option<String>) -> Utf8PathBuf {
++    match from_env {
++        Some(dir) if !dir.trim().is_empty() => Utf8PathBuf::from(dir),
++        _ => root.join(".glust"),
++    }
++}
++
++#[cfg(test)]
++mod build_dir_tests {
++    use super::build_dir_for;
++    use camino::Utf8Path;
++
++    #[test]
++    fn build_dir_defaults_to_dot_glust() {
++        assert_eq!(build_dir_for(Utf8Path::new("/p/app"), None), "/p/app/.glust");
++        assert_eq!(build_dir_for(Utf8Path::new("/p/app"), Some(" ".into())), "/p/app/.glust");
++    }
++
++    #[test]
++    fn build_dir_follows_the_environment() {
++        assert_eq!(build_dir_for(Utf8Path::new("/p/app"), Some("/tmp/b".into())), "/tmp/b");
++    }
++}
+-- 
+2.43.0
+

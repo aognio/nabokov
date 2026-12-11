@@ -6,7 +6,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 target="${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}/glue-target}"
 # `glust build` transpiles and checks; cargo then builds the program.
 log="$here/fs_demo/.build.log"
-{ glust build --path "$here/fs_demo" && (cd "$here/fs_demo/.glust" && cargo build -q); } >"$log" 2>&1 || {
+build="${TMPDIR:-/tmp}/glust-build/glust_fs_fs_demo"
+{ GLUST_BUILD_DIR="$build" glust build --path "$here/fs_demo" && (cd "$build" && cargo build -q); } >"$log" 2>&1 || {
   tail -20 "$log"; exit 1; }
 bin="$target/debug/fs_demo"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

@@ -9,6 +9,10 @@
 set -u
 here="$(cd "$(dirname "$0")/.." && pwd)"
 export CARGO_TARGET_DIR="${GLUE_TEST_TARGET:-${TMPDIR:-/tmp}/glue-target}"
+# Generated Cargo packages go outside the repo too (Glust patch 0018): the
+# repo may sit on a FUSE mount that refuses to delete files still being
+# uploaded, which made builds fail at random.
+build_root="${GLUE_TEST_BUILD:-${TMPDIR:-/tmp}/glust-build}"
 cd "$here"
 packages=()
 for a in "$@"; do case "$a" in */*) packages+=("${a%/}");; *) packages+=("glue/$a");; esac; done
@@ -17,6 +21,7 @@ failed=0
 for p in "${packages[@]}"; do
   p="${p%/}"
   echo "== $p"
+  export GLUST_BUILD_DIR="$build_root/${p//\//_}"
   if ! glust test --path "$p" 2>"$p/.test.log"; then
     failed=$((failed+1)); tail -20 "$p/.test.log"; echo "PACKAGE FAILED: $p (glust test)"
   elif [ -f "$p/examples/check.sh" ] && ! bash "$p/examples/check.sh"; then
