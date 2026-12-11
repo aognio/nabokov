@@ -1,0 +1,219 @@
+From 31480c81d38d0abd53f4138d191babd151956bf0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:31:42 +0000
+Subject: [PATCH] Make gleam/pair work on tuples, as in Gleam
+
+Glust's gleam/pair declared a Pair(a, b) record type, so pair.swap(#(1, "a"))
+was a type mismatch. Gleam's gleam/pair works on 2-tuples: new, first,
+second, swap, map_first(of, with), map_second(of, with) (labels from
+memory of gleam_stdlib; hex.pm is blocked here). The Glust-only map_both,
+fold, from and inspect are kept, on tuples. Nothing in Glust or Nabokov
+used the Pair type.
+
+Regression test: stdlib fixture pairs.gleam (four type mismatches before)
+and Rust unit test pairs_are_tuples.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tests/fixtures_stdlib/src/pairs.gleam     | 13 +++
+ crates/glust-stdlib/src/gleam/pair.gleam      | 25 +++---
+ crates/glust-stdlib/src/gleam_pair.rs         | 87 +++++++++----------
+ 3 files changed, 64 insertions(+), 61 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/pairs.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/pairs.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/pairs.gleam
+new file mode 100644
+index 0000000..1a9210b
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/pairs.gleam
+@@ -0,0 +1,13 @@
++import gleam/pair
++
++pub fn swapped() -> #(String, Int) {
++  pair.swap(#(1, "a"))
++}
++
++pub fn bumped() -> #(Int, String) {
++  pair.map_first(of: #(1, "a"), with: fn(x) { x + 1 })
++}
++
++pub fn both() -> Int {
++  pair.first(#(2, 3)) + pair.second(pair.new(4, 5))
++}
+diff --git a/crates/glust-stdlib/src/gleam/pair.gleam b/crates/glust-stdlib/src/gleam/pair.gleam
+index f14a6e7..ecd41f7 100644
+--- a/crates/glust-stdlib/src/gleam/pair.gleam
++++ b/crates/glust-stdlib/src/gleam/pair.gleam
+@@ -1,43 +1,42 @@
+-pub type Pair(a, b) {
+-  Pair(first: a, second: b)
+-}
++// Gleam's `gleam/pair` works on 2-tuples, `#(a, b)`. `map_both`, `fold`,
++// `from` and `inspect` are Glust-only names kept from an earlier version.
+ 
+-pub fn new(first: a, second: b) -> Pair(a, b) {
++pub fn new(first: a, second: b) -> #(a, b) {
+   todo
+ }
+ 
+-pub fn first(pair: Pair(a, b)) -> a {
++pub fn first(pair: #(a, b)) -> a {
+   todo
+ }
+ 
+-pub fn second(pair: Pair(a, b)) -> b {
++pub fn second(pair: #(a, b)) -> b {
+   todo
+ }
+ 
+-pub fn swap(pair: Pair(a, b)) -> Pair(b, a) {
++pub fn swap(pair: #(a, b)) -> #(b, a) {
+   todo
+ }
+ 
+-pub fn map_first(pair: Pair(a, b), fun: fn(a) -> c) -> Pair(c, b) {
++pub fn map_first(of pair: #(a, b), with fun: fn(a) -> c) -> #(c, b) {
+   todo
+ }
+ 
+-pub fn map_second(pair: Pair(a, b), fun: fn(b) -> c) -> Pair(a, c) {
++pub fn map_second(of pair: #(a, b), with fun: fn(b) -> c) -> #(a, c) {
+   todo
+ }
+ 
+-pub fn map_both(pair: Pair(a, b), fun: fn(a) -> c, other: fn(b) -> d) -> Pair(c, d) {
++pub fn map_both(pair: #(a, b), fun: fn(a) -> c, other: fn(b) -> d) -> #(c, d) {
+   todo
+ }
+ 
+-pub fn fold(pair: Pair(a, b), with: fn(a, b) -> c) -> c {
++pub fn fold(pair: #(a, b), with: fn(a, b) -> c) -> c {
+   todo
+ }
+ 
+-pub fn from(a: a, b: b) -> Pair(a, b) {
++pub fn from(a: a, b: b) -> #(a, b) {
+   todo
+ }
+ 
+-pub fn inspect(pair: Pair(a, b), label: String) -> Pair(a, b) {
++pub fn inspect(pair: #(a, b), label: String) -> #(a, b) {
+   todo
+ }
+diff --git a/crates/glust-stdlib/src/gleam_pair.rs b/crates/glust-stdlib/src/gleam_pair.rs
+index e9da135..4e84aed 100644
+--- a/crates/glust-stdlib/src/gleam_pair.rs
++++ b/crates/glust-stdlib/src/gleam_pair.rs
+@@ -1,70 +1,61 @@
+-//! Rust implementation of `gleam/pair`.
++//! Rust implementation of `gleam/pair`. As in Gleam, a pair is a 2-tuple
++//! (`#(a, b)` is `(A, B)`), not a struct of its own.
+ 
+-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+-pub struct Pair<A, B> {
+-    pub first: A,
+-    pub second: B,
++pub fn new<A, B>(first: A, second: B) -> (A, B) {
++    (first, second)
+ }
+ 
+-pub fn new<A, B>(first: A, second: B) -> Pair<A, B> {
+-    Pair { first, second }
++pub fn first<A, B>(pair: (A, B)) -> A {
++    pair.0
+ }
+ 
+-pub fn first<A, B>(pair: Pair<A, B>) -> A {
+-    pair.first
++pub fn second<A, B>(pair: (A, B)) -> B {
++    pair.1
+ }
+ 
+-pub fn second<A, B>(pair: Pair<A, B>) -> B {
+-    pair.second
++pub fn swap<A, B>(pair: (A, B)) -> (B, A) {
++    (pair.1, pair.0)
+ }
+ 
+-pub fn swap<A, B>(pair: Pair<A, B>) -> Pair<B, A> {
+-    Pair {
+-        first: pair.second,
+-        second: pair.first,
+-    }
++pub fn map_first<A, B, C>(pair: (A, B), fun: impl Fn(A) -> C) -> (C, B) {
++    (fun(pair.0), pair.1)
+ }
+ 
+-pub fn map_first<A, B, C>(pair: Pair<A, B>, fun: impl Fn(A) -> C) -> Pair<C, B> {
+-    Pair {
+-        first: fun(pair.first),
+-        second: pair.second,
+-    }
++pub fn map_second<A, B, C>(pair: (A, B), fun: impl Fn(B) -> C) -> (A, C) {
++    (pair.0, fun(pair.1))
+ }
+ 
+-pub fn map_second<A, B, C>(pair: Pair<A, B>, fun: impl Fn(B) -> C) -> Pair<A, C> {
+-    Pair {
+-        first: pair.first,
+-        second: fun(pair.second),
+-    }
++/// Glust-only.
++pub fn map_both<A, B, C, D>(pair: (A, B), fun: impl Fn(A) -> C, other: impl Fn(B) -> D) -> (C, D) {
++    (fun(pair.0), other(pair.1))
+ }
+ 
+-pub fn map_both<A, B, C, D>(
+-    pair: Pair<A, B>,
+-    fun: impl Fn(A) -> C,
+-    other: impl Fn(B) -> D,
+-) -> Pair<C, D> {
+-    Pair {
+-        first: fun(pair.first),
+-        second: other(pair.second),
+-    }
++/// Glust-only.
++pub fn fold<A, B, C>(pair: (A, B), with: impl Fn(A, B) -> C) -> C {
++    with(pair.0, pair.1)
+ }
+ 
+-pub fn fold<A, B, C>(pair: Pair<A, B>, with: impl Fn(A, B) -> C) -> C {
+-    with(pair.first, pair.second)
++/// Glust-only.
++pub fn from<A, B>(a: A, b: B) -> (A, B) {
++    (a, b)
+ }
+ 
+-pub fn from<A, B>(a: A, b: B) -> Pair<A, B> {
+-    Pair {
+-        first: a,
+-        second: b,
+-    }
+-}
+-
+-pub fn inspect<A: std::fmt::Debug, B: std::fmt::Debug>(
+-    pair: Pair<A, B>,
+-    _label: String,
+-) -> Pair<A, B> {
++/// Glust-only.
++pub fn inspect<A: std::fmt::Debug, B: std::fmt::Debug>(pair: (A, B), _label: String) -> (A, B) {
+     eprintln!("{:?}", pair);
+     pair
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn pairs_are_tuples() {
++        assert_eq!(swap((1, "a")), ("a", 1));
++        assert_eq!(map_first((1, "a"), |x| x + 1), (2, "a"));
++        assert_eq!(map_second((1, 2), |x| x * 10), (1, 20));
++        assert_eq!(first(new(3, 4)), 3);
++        assert_eq!(second((3, 4)), 4);
++    }
++}
+-- 
+2.43.0
+
