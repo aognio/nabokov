@@ -152,6 +152,42 @@ async def main(program, db):
             check("mcp conversation_import without a title is a tool error",
                   error and "a conversation needs a title" in text)
 
+            # Source spans: an artifact from a selected part of a message.
+            error, text, data = await call("source_get", {"project": "Lighthouse", "reference": "SRC-000002"})
+            messages = data["messages"]
+            error, text, data = await call("artifact_create", {
+                "project": "Lighthouse", "kind": "idea", "title": "Reading aloud",
+                "source_span": {"source": "SRC-000002", "message": 2, "quote": "reads the ledger aloud"}})
+            span = data["source_spans"][0] if not error else {}
+            check("mcp artifact_create from a quote", not error and data["content"] == "reads the ledger aloud"
+                  and messages[1]["text"][span["start"]:span["end"]] == span["quote"]
+                  and span["message_id"] == messages[1]["id"] and span["source"] == "SRC-000002")
+            alias = data["alias"]
+            error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": alias})
+            check("mcp artifact_get shows the span", not error and len(data["source_spans"]) == 1
+                  and "from SRC-000002 message 2" in text)
+            error, text, data = await call("capture_creative_contributions", {"project": "Lighthouse", "items": [
+                {"kind": "unresolved_question", "title": "Lamp", "source_span": {"source": "SRC-000002", "message": 1}},
+                {"kind": "idea", "title": "Atlas note", "content": "Weather words.",
+                 "source_span": {"source": "SRC-000001", "locator": "p. 12"}}]})
+            check("mcp batch items carry spans", not error and len(data["aliases"]) == 2)
+            if not error:
+                error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": data["aliases"][0]})
+                check("mcp a batch span with no text takes the whole message",
+                      data["content"] == "What if the lamp fails?" and data["source_spans"][0]["start"] == 0)
+            before = (await call("project_get", {"project": "Lighthouse"}))[2]["artifacts"]
+            error, text, data = await call("capture_creative_contributions", {"project": "Lighthouse", "items": [
+                {"kind": "idea", "title": "Fine", "content": "Fine."},
+                {"kind": "idea", "title": "Bad", "content": "Bad.", "source_span": {"source": "SRC-000002", "message": 9}}]})
+            after = (await call("project_get", {"project": "Lighthouse"}))[2]["artifacts"]
+            check("mcp a bad span refuses the whole batch", error and "item 2: SRC-000002 has 2 messages" in text
+                  and before == after)
+            try:
+                await call("artifact_create", {"project": "Lighthouse", "kind": "idea", "title": "No text"})
+                check("mcp artifact_create needs content or a span", False)
+            except McpError as e:
+                check("mcp artifact_create needs content or a span", "content is required, unless source_span" in str(e))
+
             # Batches: all items or none (FR-MCP-003).
             def contribution(n, **extra):
                 return dict({"kind": "observation", "title": f"Gull {n}",
@@ -258,7 +294,7 @@ async def main(program, db):
                 ("capture_creative_contributions",
                  {"project": "Lighthouse", "items": [{"kind": "idea", "title": "T", "content": "C",
                                                       "source_span": {"from": 1}}]},
-                 "item 1: source spans are not supported yet"),
+                 "item 1: source_span: unknown field from"),
                 ("capture_creative_contributions",
                  {"project": "Lighthouse", "items": [{"kind": "idea", "title": "T", "content": "C", "colour": "red"}]},
                  "unknown field colour"),

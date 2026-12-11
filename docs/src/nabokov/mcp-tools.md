@@ -74,16 +74,17 @@ Structured reply:
 
 ## `artifact_create`
 
-Save a new artifact (a fragment of the novel or a note about it) in a project. Returns its alias, such as IDE-000007. Saving the same text twice is allowed; the result then names the artifacts that already hold it.
+Save a new artifact (a fragment of the novel or a note about it) in a project. Returns its alias, such as IDE-000007. Saving the same text twice is allowed; the result then names the artifacts that already hold it. With source_span, the artifact points at the exact part of a source it came from, such as part of a message in an imported conversation.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `project` | string | yes | The project's name. |
 | `kind` | one of `idea`, `observation`, `research_note`, `autobiographical_memory`, `historical_hypothesis`, `narrative_hypothesis`, `dialogue_fragment`, `scene_draft`, `character_insight`, `philosophical_concept`, `creative_constraint`, `authorial_decision`, `unresolved_question`, `methodological_principle` | yes | What sort of artifact this is. |
 | `title` | string | yes | A short title. |
-| `content` | string | yes | The text itself. |
+| `content` | string | no | The text itself. May be left out with source_span: the quoted part becomes the text. |
 | `epistemic` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure the author is of it. Default: unverified. |
 | `tags` | array | no | Tags as dimension:value, such as theme:memory or character:vera. |
+| `source_span` | object | no | Where it came from. In an imported conversation: source and message, then start and end (characters counted from 0, end not included) or an exact quote found once in the message; neither means the whole message. The quoted text is always taken from the message. In another source (a book): an optional locator such as "p. 112" and quote. |
 
 Example arguments:
 
@@ -132,6 +133,7 @@ Structured reply:
   "language": null,
   "editorial_status": null,
   "metadata": {},
+  "source_spans": [],
   "same_text_in": []
 }
 ```
@@ -171,7 +173,7 @@ Structured reply:
 
 ## `artifact_get`
 
-Get one artifact with its full text, tags, dates and details.
+Get one artifact with its full text, tags, dates, details and source spans (where it came from).
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -221,7 +223,8 @@ Structured reply:
   "importance": null,
   "language": null,
   "editorial_status": null,
-  "metadata": {}
+  "metadata": {},
+  "source_spans": []
 }
 ```
 

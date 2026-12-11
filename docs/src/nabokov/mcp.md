@@ -45,8 +45,8 @@ argument and a real request and reply for each tool.
 | `project_list` | none | `projects`: name, id, created_at |
 | `project_get` | `project` | the project and how many artifacts it holds |
 | `project_create` | `name` | the new project |
-| `artifact_create` | `project`, `kind`, `title`, `content`; optional `epistemic`, `tags` (`dimension:value`) | the artifact, and `same_text_in`: aliases that already hold the same text |
-| `artifact_get` | `project`, `reference` (alias like `IDE-000001`, number or id) | the artifact with its text, tags, dates and details |
+| `artifact_create` | `project`, `kind`, `title`, `content`; optional `epistemic`, `tags` (`dimension:value`), `source_span` (see below; with it, `content` may be left out) | the artifact with its `source_spans`, and `same_text_in`: aliases that already hold the same text |
+| `artifact_get` | `project`, `reference` (alias like `IDE-000001`, number or id) | the artifact with its text, tags, dates, details and `source_spans` |
 | `artifact_search` | `project`; optional `query`, `kind`, `tags` | `artifacts`; with `query`, each has a `snippet` |
 | `artifact_update` | `project`, `reference`; at least one of `title`, `content`, `kind`, `add_tags`, `remove_tags` | the artifact as saved. A new title or text is a new revision. All changes are saved in one transaction, or none if the core refuses one. |
 | `artifact_link` | `project`, `from`, `type`, `to`; optional `note`, `epistemic` | the link, with `from` and `to` as aliases. A link to itself, or the same open link twice, is refused. |
@@ -56,11 +56,24 @@ argument and a real request and reply for each tool.
 | `source_get` | `project`, `reference` (`SRC-000001`, number or id) | the source; for a conversation, also `external_id`, `format`, `content_hash` and its `messages` in order, each with `id`, `position`, `speaker`, `sent_at`, `text` and `content_hash` |
 | `conversation_import` | `project`, `text`, `format` (`markdown`, `text`, `json`); optional `title` | `already_imported`, the `source`, and for a new import the `external_id`, `format`, `content_hash` and number of `messages`. The same messages again give `already_imported: true` and the first source. Plain text has no title, so give one. |
 | `artifact_set_canon` | `project`, `reference`, `status`, `reason` | the artifact. An agent may set `exploratory` or `candidate`. `approved`, `rejected` and `superseded` are the author's: the request is refused (`isError`), nothing changes, and a `CanonChangeRefused` event records who asked, the move and the reason. |
-| `capture_creative_contributions` | `project`, `items` (1 to 50): each has `kind`, `title`, `content`; optional `epistemic`, `tags`, `dates` (`historical:2017`, `fictional:~1999`), `links` (`type`, `to`: `#2` for another item or a saved alias, optional `note`, `epistemic`) | `aliases` in item order, `artifacts`, and the number of `links`. All items are saved in one transaction, or none: the error names the item (`item 3: ...`), and a refused batch uses no numbers. A field it does not know, such as `source_span`, is refused rather than dropped. |
+| `capture_creative_contributions` | `project`, `items` (1 to 50): each has `kind`, `title`, `content`; optional `epistemic`, `tags`, `dates` (`historical:2017`, `fictional:~1999`), `links` (`type`, `to`: `#2` for another item or a saved alias, optional `note`, `epistemic`) | `aliases` in item order, `artifacts`, and the number of `links`. All items are saved in one transaction, or none: the error names the item (`item 3: ...`), and a refused batch uses no numbers. Each item may have a `source_span`. A span that does not check out refuses the whole batch. A field it does not know is refused rather than dropped. |
 
 An artifact made with `artifact_create` starts as `not_applicable`. Canon
 changes go through `artifact_set_canon`, which applies the same rule as the
 command line (FR-CAN-002): an agent proposes, the author decides.
+
+A `source_span` says where an artifact came from:
+
+- **In an imported conversation:** `source` (such as `SRC-000002`) and
+  `message` (from 1), then either `start` and `end` (characters counted
+  from 0, end not included) or a `quote` that appears exactly once in the
+  message. With neither, the span is the whole message. The quoted text is
+  always taken from the stored message, so it matches the offsets.
+- **In another source, such as a book:** an optional `locator` (`p. 112`)
+  and an optional `quote`, kept as given.
+
+A quote that is not in the message, or is in it more than once, is refused,
+not guessed. Characters are Unicode code points: `ñ` and `¿` count as one.
 
 Conversation import follows the same rules as `nabokov conversation
 import` (see the program's page): nothing is guessed, and the text of a

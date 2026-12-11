@@ -35,6 +35,7 @@ import nabokov_core/filter.{Filter}
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/source
+import nabokov_core/span.{type Span}
 
 const instructions = "Nabokov keeps the fragments of a novel (artifacts: ideas, scenes, notes, research) inside projects, with tags, dates and a full history. Every change you make is recorded under your client name as an agent. Find a project with project_list, then use artifact_search to find material before creating new artifacts, so you do not add the same idea twice. Refer to an artifact by its alias, such as IDE-000001 (the letters come from its kind) or by its number."
 
@@ -78,25 +79,26 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
     ),
     ToolSpec(
       name: "artifact_create",
-      description: "Save a new artifact (a fragment of the novel or a note about it) in a project. Returns its alias, such as IDE-000007. Saving the same text twice is allowed; the result then names the artifacts that already hold it.",
+      description: "Save a new artifact (a fragment of the novel or a note about it) in a project. Returns its alias, such as IDE-000007. Saving the same text twice is allowed; the result then names the artifacts that already hold it. With source_span, the artifact points at the exact part of a source it came from, such as part of a message in an imported conversation.",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),
           #("kind", enum_schema("What sort of artifact this is.", list.map(kinds.all_kinds(), kinds.kind_code))),
           #("title", string_schema("A short title.")),
-          #("content", string_schema("The text itself.")),
+          #("content", string_schema("The text itself. May be left out with source_span: the quoted part becomes the text.")),
           #(
             "epistemic",
             enum_schema("How sure the author is of it. Default: unverified.", epistemic_codes()),
           ),
           #("tags", tags_schema()),
+          #("source_span", source_span_schema()),
         ],
-        ["project", "kind", "title", "content"],
+        ["project", "kind", "title"],
       ),
     ),
     ToolSpec(
       name: "artifact_get",
-      description: "Get one artifact with its full text, tags, dates and details.",
+      description: "Get one artifact with its full text, tags, dates, details and source spans (where it came from).",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),
@@ -259,8 +261,9 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
                         ),
                       ]),
                     ),
+                    #("source_span", source_span_schema()),
                   ],
-                  ["kind", "title", "content"],
+                  ["kind", "title"],
                 ),
               ),
             ]),
@@ -475,14 +478,16 @@ fn project_create(db: Connection, arguments: Json) -> ToolOutcome {
 
 fn artifact_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
   use input <- argument(new_artifact(arguments))
-  use #(saved, same) <- done(service.capture(db, project, input, service.context(actor(session))))
+  use asks <- argument(span_asks(arguments))
+  use #(saved, same, spans) <- done(service.capture_with_spans(db, project, input, asks, service.context(actor(session))))
+  let saved_json = with_spans_json(artifact_json(saved), spans)
   let note = case same {
     [] -> ""
     _ -> "\nthe same text is already in " <> string.join(same, ", ")
   }
   structured(
-    "saved " <> artifact.alias(saved) <> "  " <> saved.title <> note,
-    case artifact_json(saved) {
+    "saved " <> artifact.alias(saved) <> "  " <> saved.title <> note <> spans_note(spans),
+    case saved_json {
       glust_json.Object(fields) ->
         glust_json.Object(
           list.append(fields, [#("same_text_in", glust_json.Array(list.map(same, glust_json.String)))]),
@@ -495,7 +500,90 @@ fn artifact_create(db: Connection, session: Session, project: Project, arguments
 fn artifact_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
   use reference <- argument(required_string(arguments, "reference"))
   use found <- done(service.find(db, project, reference))
-  structured(artifact.alias(found) <> "  " <> found.title <> "\n\n" <> found.content, artifact_json(found))
+  use spans <- done(service.spans_of(db, found))
+  structured(
+    artifact.alias(found) <> "  " <> found.title <> "\n\n" <> found.content <> spans_note(spans),
+    with_spans_json(artifact_json(found), spans),
+  )
+}
+
+fn with_spans_json(artifact: Json, spans: List(Span)) -> Json {
+  case artifact {
+    glust_json.Object(fields) ->
+      glust_json.Object(
+        list.append(fields, [
+          #("source_spans", glust_json.Array(list.map(spans, fn(s) { json_bridge.to_glue(span.snapshot(s)) }))),
+        ]),
+      )
+    other -> other
+  }
+}
+
+fn spans_note(spans: List(Span)) -> String {
+  case spans {
+    [] -> ""
+    _ -> "\nfrom " <> string.join(list.map(spans, span.describe), "\nfrom ")
+  }
+}
+
+/// The optional `source_span` of an artifact or batch item.
+fn span_asks(arguments: Json) -> Result(List(service.SpanAsk), String) {
+  case glust_json.field(arguments, "source_span") {
+    Error(Nil) | Ok(glust_json.Null) -> Ok([])
+    Ok(glust_json.Object(_) as given) -> {
+      use _ <- result.try(span_fields(given))
+      use source_ref <- result.try(required_string(given, "source"))
+      use message <- result.try(optional_int(given, "message"))
+      use start <- result.try(optional_int(given, "start"))
+      use end <- result.try(optional_int(given, "end"))
+      use quote <- result.try(optional_string(given, "quote"))
+      use locator <- result.try(optional_string(given, "locator"))
+      Ok([
+        service.SpanAsk(
+          source_ref,
+          span.Request(message: message, start: start, end: end, quote: quote, locator: locator),
+        ),
+      ])
+    }
+    Ok(_) -> Error("source_span must be an object")
+  }
+}
+
+fn span_fields(given: Json) -> Result(Nil, String) {
+  let allowed = ["source", "message", "start", "end", "quote", "locator"]
+  case given {
+    glust_json.Object(fields) ->
+      case list.find(fields, fn(field) { !list.contains(allowed, field.0) }) {
+        Error(Nil) -> Ok(Nil)
+        Ok(#(name, _)) -> Error("source_span: unknown field " <> name <> " (known: " <> string.join(allowed, ", ") <> ")")
+      }
+    _ -> Error("source_span must be an object")
+  }
+}
+
+fn source_span_schema() -> Json {
+  glust_json.Object([
+    #("type", glust_json.String("object")),
+    #(
+      "description",
+      glust_json.String(
+        "Where it came from. In an imported conversation: source and message, then start and end (characters counted from 0, end not included) or an exact quote found once in the message; neither means the whole message. The quoted text is always taken from the message. In another source (a book): an optional locator such as \"p. 112\" and quote.",
+      ),
+    ),
+    #(
+      "properties",
+      glust_json.Object([
+        #("source", string_schema("The source's alias, such as SRC-000002.")),
+        #("message", integer_schema("The message number, from 1.")),
+        #("start", integer_schema("First character, from 0.")),
+        #("end", integer_schema("Character after the last one.")),
+        #("quote", string_schema("The exact text, as it is in the message.")),
+        #("locator", string_schema("For a source with no stored text: where, such as p. 112.")),
+      ]),
+    ),
+    #("required", glust_json.Array([glust_json.String("source")])),
+    #("additionalProperties", glust_json.Bool(False)),
+  ])
 }
 
 fn artifact_search(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
@@ -778,8 +866,9 @@ fn batch_item_list(items: List(Json), index: Int, done: List(service.BatchItem))
 }
 
 fn batch_item(item: Json) -> Result(service.BatchItem, String) {
-  use _ <- result.try(known_fields(item, ["kind", "title", "content", "epistemic", "tags", "dates", "links"]))
+  use _ <- result.try(known_fields(item, ["kind", "title", "content", "epistemic", "tags", "dates", "links", "source_span"]))
   use input <- result.try(new_artifact(item))
+  use asks <- result.try(span_asks(item))
   use dated <- result.try(string_list(item, "dates", artifact.parse_dated))
   use links <- result.try(case glust_json.field(item, "links") {
     Error(Nil) -> Ok([])
@@ -787,7 +876,7 @@ fn batch_item(item: Json) -> Result(service.BatchItem, String) {
     Ok(glust_json.Array(entries)) -> list.try_map(entries, batch_link)
     Ok(_) -> Error("links must be a list of objects")
   })
-  Ok(service.BatchItem(NewArtifact(..input, dates: dated), links))
+  Ok(service.BatchItem(NewArtifact(..input, dates: dated), links, asks))
 }
 
 fn batch_link(entry: Json) -> Result(service.BatchLink, String) {
@@ -801,14 +890,12 @@ fn batch_link(entry: Json) -> Result(service.BatchLink, String) {
 }
 
 /// Refuse fields this version does not know, so nothing is dropped
-/// silently. Source spans come with conversation import (N5).
+/// silently.
 fn known_fields(value: Json, allowed: List(String)) -> Result(Nil, String) {
   case value {
     glust_json.Object(fields) ->
       case list.find(fields, fn(field) { !list.contains(allowed, field.0) }) {
         Error(Nil) -> Ok(Nil)
-        Ok(#("source_span", _)) | Ok(#("source_spans", _)) ->
-          Error("source spans are not supported yet; they come with conversation import")
         Ok(#(name, _)) -> Error("unknown field " <> name <> " (known: " <> string.join(allowed, ", ") <> ")")
       }
     _ -> Error("each item must be an object")
@@ -874,7 +961,15 @@ fn new_artifact(arguments: Json) -> Result(artifact.NewArtifact, String) {
   use kind_code <- result.try(required_string(arguments, "kind"))
   use kind <- result.try(kinds.parse_kind(kind_code))
   use title <- result.try(required_string(arguments, "title"))
-  use content <- result.try(required_string(arguments, "content"))
+  use content <- result.try(case glust_json.field(arguments, "source_span") {
+    // With a source span, a missing text becomes the quoted part.
+    Ok(glust_json.Object(_)) -> result.map(optional_string(arguments, "content"), fn(c) { option.unwrap(c, "") })
+    _ ->
+      case glust_json.field(arguments, "content") {
+        Error(Nil) -> Error("content is required, unless source_span gives the text")
+        Ok(_) -> required_string(arguments, "content")
+      }
+  })
   use epistemic_code <- result.try(optional_string(arguments, "epistemic"))
   use epistemic <- result.try(kinds.parse_epistemic(option.unwrap(epistemic_code, "unverified")))
   use tags <- result.try(tags(arguments))

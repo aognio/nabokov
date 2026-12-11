@@ -26,6 +26,7 @@ import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/conversation
+import nabokov_core/span.{type Span}
 import nabokov_core/source.{type Source}
 import nabokov_core/text
 
@@ -125,6 +126,7 @@ fn run(a: Args) -> Result(String, Failure) {
     ["conversation", "show", reference] ->
       with_project(a, fn(db, project) { show_conversation(db, project, reference, a) })
     ["conversation", "list"] -> with_project(a, fn(db, project) { list_conversations(db, project, a) })
+    ["span", "add", reference] -> with_project(a, fn(db, project) { add_span(db, project, reference, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
   }
 }
@@ -138,7 +140,9 @@ Commands:
   add --kind KIND --title TITLE [--content TEXT] [--tag facet:value]...
       [--date historical:DATE | --date fictional:DATE]...
       [--epistemic STATUS] [--canon STATUS] [DETAILS]
-      (without --content, the text is read from standard input)
+      [--from SRC SPAN]   where it came from (see span add)
+      (without --content, the text is read from standard input; with
+       --from, an empty text takes the quoted part of the source)
   get REF          list [FILTERS]          search WORDS... [FILTERS]
       FILTERS: --kind KIND --tag facet:value (repeat; all must match)
                --canon STATUS --epistemic STATUS
@@ -161,6 +165,12 @@ Commands:
   conversation import FILE [--format markdown|text|json] [--title TITLE]
       (format from the extension: .md .txt .json; - reads standard input)
   conversation show SRC-000002          conversation list
+  span add REF --from SRC SPAN   add where an artifact came from
+      SPAN in a conversation: --message N, then --start A --end B
+           (characters, from 0, end not included) or --quote TEXT;
+           neither means the whole message
+      SPAN in another source: [--locator WHERE] [--quote TEXT]
+           (WHERE such as p. 112)
   mcp              serve the database to an AI client over MCP (stdio)
   doctor           check the database (integrity, numbers, events, links)
   backup PATH      write a consistent copy, then check it
@@ -249,15 +259,86 @@ fn list_projects(db: Connection, a: Args) -> Result(String, Failure) {
 }
 
 fn add(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
-  case new_artifact(a) {
-    Error(failure) -> Error(failure)
-    Ok(input) ->
-      case service.capture(db, project, input, context(a)) {
-        Ok(#(captured, same)) -> {
+  case span_ask(a), new_artifact(a) {
+    Error(failure), _ | _, Error(failure) -> Error(failure)
+    Ok(ask), Ok(input) ->
+      case service.capture_with_spans(db, project, input, case ask {
+          Some(one) -> [one]
+          None -> []
+        }, context(a)) {
+        Ok(#(captured, same, spans)) -> {
           warn_duplicates(same)
-          Ok(show(captured, a))
+          Ok(with_spans(captured, spans, a))
         }
         Error(failure) -> Error(failure)
+      }
+  }
+}
+
+/// `--from SRC-000002 --message 3 [--start 10 --end 42 | --quote "..."]`
+/// points the artifact at the part of a source it came from. A source with
+/// no stored text takes `--locator "p. 112"` and an optional `--quote`.
+fn span_ask(a: Args) -> Result(Option(service.SpanAsk), Failure) {
+  let number = fn(name) {
+    case args.flag(a, name) {
+      Error(_) -> Ok(None)
+      Ok(raw) ->
+        case int.parse(raw) {
+          Ok(n) -> Ok(Some(n))
+          Error(_) -> Error(Usage("--" <> name <> " must be a whole number; got " <> raw))
+        }
+    }
+  }
+  let text = fn(name) { option.from_result(args.flag(a, name)) }
+  case args.flag(a, "from"), number("message"), number("start"), number("end") {
+    _, Error(f), _, _ | _, _, Error(f), _ | _, _, _, Error(f) -> Error(f)
+    Ok(source_ref), Ok(message), Ok(start), Ok(end) ->
+      Ok(Some(service.SpanAsk(
+        source_ref,
+        span.Request(message: message, start: start, end: end, quote: text("quote"), locator: text("locator")),
+      )))
+    Error(_), Ok(None), Ok(None), Ok(None) ->
+      case args.has(a, "quote") || args.has(a, "locator") {
+        True -> Error(Usage("--quote and --locator need --from with a source, such as --from SRC-000002"))
+        False -> Ok(None)
+      }
+    Error(_), _, _, _ ->
+      Error(Usage("--message, --start and --end need --from with a source, such as --from SRC-000002"))
+  }
+}
+
+fn with_spans(a: Artifact, spans: List(Span), flags: Args) -> String {
+  case args.has(flags, "json"), spans {
+    True, _ -> json.to_string(artifact_with_spans(a, spans))
+    False, [] -> show(a, flags)
+    False, _ -> show(a, flags) <> "\n\n" <> spans_text(spans)
+  }
+}
+
+fn artifact_with_spans(a: Artifact, spans: List(Span)) -> json.Json {
+  case artifact.snapshot(a) {
+    json.JObject(fields) -> json.JObject(list.append(fields, [#("source_spans", json.JArray(list.map(spans, span.snapshot)))]))
+    other -> other
+  }
+}
+
+fn spans_text(spans: List(Span)) -> String {
+  "from:\n" <> string.join(list.map(spans, fn(s) { "  " <> span.describe(s) }), "\n")
+}
+
+/// `span add REF --from SRC-... ...`: add where an artifact came from.
+fn add_span(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case span_ask(a) {
+    Error(f) -> Error(f)
+    Ok(None) -> Error(Usage("say which source with --from, such as --from SRC-000002"))
+    Ok(Some(ask)) ->
+      case service.attach_span(db, project, reference, ask, context(a)) {
+        Error(f) -> Error(f)
+        Ok(#(found, s)) ->
+          case args.has(a, "json") {
+            True -> Ok(json.to_string(span.snapshot(s)))
+            False -> Ok(artifact.alias(found) <> " from " <> span.describe(s))
+          }
       }
   }
 }
@@ -273,8 +354,11 @@ fn warn_duplicates(same: List(String)) -> Nil {
 }
 
 fn new_artifact(a: Args) -> Result(artifact.NewArtifact, Failure) {
+  // With a source, an empty text takes the quoted part of it.
+  let from_source = args.has(a, "from")
   let content = case args.flag(a, "content") {
     Ok(text) -> Ok(text)
+    Error(_) if from_source -> Ok("")
     Error(_) ->
       case process.read_all_input() {
         Ok(text) -> Ok(text)
@@ -423,29 +507,31 @@ fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Re
   case find(db, project, reference) {
     Error(f) -> Error(f)
     Ok(found) ->
-      case store.links_of(db, found.id) {
-        Error(message) -> Error(Storage(message))
-        Ok(links) -> {
+      case store.links_of(db, found.id), service.spans_of(db, found) {
+        Error(message), _ -> Error(Storage(message))
+        _, Error(f) -> Error(f)
+        Ok(links), Ok(spans) -> {
           let current = list.filter(links, link.is_open)
           case args.has(a, "json") {
             True ->
-              case artifact.snapshot(found) {
+              case artifact_with_spans(found, spans) {
                 json.JObject(fields) ->
                   Ok(json.to_string(json.JObject(list.append(fields, [
                     #("links", json.JArray(list.map(current, link.snapshot))),
                   ]))))
                 other -> Ok(json.to_string(other))
               }
-            False ->
-              case current {
-                [] -> Ok(show(found, a))
-                _ ->
-                  Ok(
-                    show(found, a)
-                    <> "\n\nlinks:\n"
-                    <> string.join(list.map(current, fn(l) { link_line(db, found, l) }), "\n"),
-                  )
+            False -> {
+              let links_part = case current {
+                [] -> ""
+                _ -> "\n\nlinks:\n" <> string.join(list.map(current, fn(l) { link_line(db, found, l) }), "\n")
               }
+              let spans_part = case spans {
+                [] -> ""
+                _ -> "\n\n" <> spans_text(spans)
+              }
+              Ok(show(found, a) <> links_part <> spans_part)
+            }
           }
         }
       }

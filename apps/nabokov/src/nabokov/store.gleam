@@ -19,6 +19,7 @@ import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/source.{type Source, Source}
+import nabokov_core/span.{type Span, Span}
 
 pub type Project {
   Project(id: String, name: String, created_at: String)
@@ -162,6 +163,17 @@ pub fn capture(
   project_id: String,
   build: fn(Int) -> Result(#(Artifact, DomainEvent), String),
 ) -> Result(#(Artifact, DomainEvent), String) {
+  capture_with_spans(db, project_id, build, [])
+}
+
+/// Like `capture`, and also save source spans of the new artifact, with
+/// their events, in the same transaction.
+pub fn capture_with_spans(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Artifact, DomainEvent), String),
+  spans: List(#(Span, DomainEvent)),
+) -> Result(#(Artifact, DomainEvent), String) {
   let result =
     glust_sqlite.transaction(db, fn(tx) {
       case
@@ -187,7 +199,11 @@ pub fn capture(
                     Ok(_) ->
                       case append(tx, evt) {
                         Error(e) -> Error(e)
-                        Ok(_) -> Ok(#(a, evt))
+                        Ok(_) ->
+                          case insert_spans(tx, spans) {
+                            Error(e) -> Error(e)
+                            Ok(_) -> Ok(#(a, evt))
+                          }
                       }
                   }
               }
@@ -803,6 +819,7 @@ pub fn capture_batch(
   db: Connection,
   project_id: String,
   build: fn(Int) -> Result(#(List(#(Artifact, DomainEvent)), List(#(Link, DomainEvent))), String),
+  spans: List(#(Span, DomainEvent)),
 ) -> Result(List(Artifact), String) {
   let result =
     glust_sqlite.transaction(db, fn(tx) {
@@ -825,6 +842,10 @@ pub fn capture_batch(
               let linked = case saved {
                 Error(e) -> Error(e)
                 Ok(_) -> list.try_fold(links, Nil, fn(_, pair) { result_nil(insert_link(tx, pair.0, pair.1)) })
+              }
+              let linked = case linked {
+                Error(e) -> Error(e)
+                Ok(_) -> insert_spans(tx, spans)
               }
               case linked {
                 Error(e) -> Error(e)
@@ -1421,5 +1442,116 @@ fn to_message(row: List(Value)) -> Result(StoredMessage, Nil) {
     [Text(id), Int(position), speaker, sent_at, Text(body), Text(hash)] ->
       Ok(StoredMessage(id, position, optional_text(speaker), optional_text(sent_at), body, hash))
     _ -> Error(Nil)
+  }
+}
+
+// Source spans ---------------------------------------------------------------
+
+fn insert_spans(tx: Connection, spans: List(#(Span, DomainEvent))) -> Result(Nil, glust_sqlite.SqlError) {
+  list.try_fold(spans, Nil, fn(_, pair) {
+    let s = pair.0
+    case
+      glust_sqlite.execute(
+        tx,
+        "INSERT INTO source_spans (id, project_id, artifact_id, source_id, source_number, message_id, position, start_offset, end_offset, quote, quote_hash, locator, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          Text(s.id),
+          Text(s.project_id),
+          Text(s.artifact_id),
+          Text(s.source_id),
+          Int(s.source_number),
+          text_or_null(s.message_id),
+          int_or_null(s.position),
+          int_or_null(s.start),
+          int_or_null(s.end),
+          text_or_null(s.quote),
+          text_or_null(s.quote_hash),
+          text_or_null(s.locator),
+          Text(s.created_by),
+          Text(s.created_at),
+        ],
+      )
+    {
+      Error(e) -> Error(e)
+      Ok(_) -> result_nil(append(tx, pair.1))
+    }
+  })
+}
+
+fn int_or_null(value: Option(Int)) -> Value {
+  case value {
+    Some(n) -> Int(n)
+    None -> Null
+  }
+}
+
+/// Add a source span to an artifact that is already saved.
+pub fn attach_span(db: Connection, s: Span, evt: DomainEvent) -> Result(Nil, String) {
+  case glust_sqlite.transaction(db, fn(tx) { insert_spans(tx, [#(s, evt)]) }) {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// The spans of one artifact, oldest first.
+pub fn spans_of(db: Connection, artifact_id: String) -> Result(List(Span), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT id, project_id, artifact_id, source_id, source_number, message_id, position, start_offset, end_offset, quote, quote_hash, locator, created_by, created_at FROM source_spans WHERE artifact_id = ? ORDER BY created_at, rowid",
+      [Text(artifact_id)],
+    )
+  {
+    Ok(rows) ->
+      case list.try_map(rows, to_span) {
+        Ok(spans) -> Ok(spans)
+        Error(Nil) -> Error("a stored source span is malformed")
+      }
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn to_span(row: List(Value)) -> Result(Span, Nil) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Text(artifact_id),
+      Text(source_id),
+      Int(number),
+      message_id,
+      position,
+      start,
+      end,
+      quote,
+      quote_hash,
+      locator,
+      Text(created_by),
+      Text(created_at),
+    ] ->
+      Ok(Span(
+        id: id,
+        project_id: project_id,
+        artifact_id: artifact_id,
+        source_id: source_id,
+        source_number: number,
+        message_id: optional_text(message_id),
+        position: optional_int(position),
+        start: optional_int(start),
+        end: optional_int(end),
+        quote: optional_text(quote),
+        quote_hash: optional_text(quote_hash),
+        locator: optional_text(locator),
+        created_by: created_by,
+        created_at: created_at,
+      ))
+    _ -> Error(Nil)
+  }
+}
+
+fn optional_int(value: Value) -> Option(Int) {
+  case value {
+    Int(n) -> Some(n)
+    _ -> None
   }
 }

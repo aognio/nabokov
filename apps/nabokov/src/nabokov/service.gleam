@@ -23,6 +23,7 @@ import nabokov_core/kinds.{type Actor, type ArtifactKind, type CanonStatus, type
 import nabokov_core/json
 import nabokov_core/link.{type Link, type LinkType}
 import nabokov_core/source.{type Source}
+import nabokov_core/span.{type Span}
 
 pub type Failure {
   /// A rule of the domain said no (a missing project, an unknown number).
@@ -79,16 +80,122 @@ pub fn capture(
   input: NewArtifact,
   ctx: Context,
 ) -> Result(#(Artifact, List(String)), Failure) {
+  case capture_with_spans(db, project, input, [], ctx) {
+    Ok(#(a, same, _)) -> Ok(#(a, same))
+    Error(f) -> Error(f)
+  }
+}
+
+/// Where an artifact came from: a source reference (`SRC-000002`, a number
+/// or an id) and what to point at in it.
+pub type SpanAsk {
+  SpanAsk(source: String, request: span.Request)
+}
+
+/// Capture a new artifact with source spans (FR-SRC-006, 007), all in one
+/// transaction. When the text is left empty, the first span's quote becomes
+/// the text: that is "an artifact from a selection". A span that does not
+/// check out refuses the whole capture, and no number is used.
+pub fn capture_with_spans(
+  db: Connection,
+  project: Project,
+  input: NewArtifact,
+  asks: List(SpanAsk),
+  ctx: Context,
+) -> Result(#(Artifact, List(String), List(Span)), Failure) {
   let artifact_id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
-  let hash = glust_hash.sha256_text(input.content)
-  let captured =
-    store.capture(db, project.id, fn(number) {
-      artifact.capture(ctx, project.id, number, input, artifact_id, hash, event_id)
-    })
-  case captured {
-    Ok(#(captured, _)) -> Ok(#(captured, duplicates(db, captured)))
-    Error(message) -> Error(Refused(message))
+  case list.try_map(asks, fn(ask) { prepare_span(db, project, artifact_id, ask, ctx) }) {
+    Error(f) -> Error(f)
+    Ok(spans) -> {
+      let input = text_from_quote(input, list.map(spans, fn(pair) { pair.0 }))
+      let event_id = glust_uuid.v7()
+      let hash = glust_hash.sha256_text(input.content)
+      let captured =
+        store.capture_with_spans(
+          db,
+          project.id,
+          fn(number) { artifact.capture(ctx, project.id, number, input, artifact_id, hash, event_id) },
+          spans,
+        )
+      case captured {
+        Ok(#(captured, _)) -> Ok(#(captured, duplicates(db, captured), list.map(spans, fn(pair) { pair.0 })))
+        Error(message) -> Error(Refused(message))
+      }
+    }
+  }
+}
+
+fn text_from_quote(input: NewArtifact, spans: List(Span)) -> NewArtifact {
+  case string.trim(input.content), spans {
+    "", [first, ..] ->
+      case first.quote {
+        Some(quote) -> artifact.NewArtifact(..input, content: quote)
+        None -> input
+      }
+    _, _ -> input
+  }
+}
+
+/// Check one span request against its source and make the span and its
+/// event. Nothing is saved here.
+fn prepare_span(
+  db: Connection,
+  project: Project,
+  artifact_id: String,
+  ask: SpanAsk,
+  ctx: Context,
+) -> Result(#(Span, DomainEvent), Failure) {
+  case find_source(db, project, ask.source) {
+    Error(f) -> Error(f)
+    Ok(found) -> {
+      let alias = source.alias(found)
+      let target = case found.source_type {
+        source.ConversationSource ->
+          case store.conversation_of(db, found.id) {
+            Ok(#(_, _, _, messages)) ->
+              Ok(span.Conversation(alias, list.map(messages, fn(m) { #(m.position, m.id, m.text) })))
+            Error(message) -> Error(Storage(message))
+          }
+        other -> Ok(span.NoText(alias, source.type_code(other)))
+      }
+      case target {
+        Error(f) -> Error(f)
+        Ok(target) ->
+          case span.resolve(target, ask.request) {
+            Error(message) -> Error(Refused(message))
+            Ok(resolved) -> {
+              let span_id = glust_uuid.v7()
+              let quote_hash = option.map(resolved.quote, glust_hash.sha256_text)
+              let s = span.make(ctx, span_id, project.id, artifact_id, found.id, found.number, resolved, quote_hash)
+              Ok(#(s, span.attached(ctx, glust_uuid.v7(), s)))
+            }
+          }
+      }
+    }
+  }
+}
+
+/// Add a source span to an artifact that is already saved.
+pub fn attach_span(db: Connection, project: Project, reference: String, ask: SpanAsk, ctx: Context) -> Result(#(Artifact, Span), Failure) {
+  case find(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case prepare_span(db, project, found.id, ask, ctx) {
+        Error(f) -> Error(f)
+        Ok(#(s, evt)) ->
+          case store.attach_span(db, s, evt) {
+            Ok(_) -> Ok(#(found, s))
+            Error(message) -> Error(Storage(message))
+          }
+      }
+  }
+}
+
+/// The source spans of an artifact, oldest first.
+pub fn spans_of(db: Connection, a: Artifact) -> Result(List(Span), Failure) {
+  case store.spans_of(db, a.id) {
+    Ok(spans) -> Ok(spans)
+    Error(message) -> Error(Storage(message))
   }
 }
 
@@ -359,7 +466,7 @@ pub fn find_source(db: Connection, project: Project, reference: String) -> Resul
 /// One item of a batch as the caller gives it. A link target is `#2` for the
 /// second item of the same batch, or a reference to a saved artifact.
 pub type BatchItem {
-  BatchItem(input: NewArtifact, links: List(BatchLink))
+  BatchItem(input: NewArtifact, links: List(BatchLink), spans: List(SpanAsk))
 }
 
 pub type BatchLink {
@@ -374,16 +481,21 @@ pub fn capture_batch(
   items: List(BatchItem),
   ctx: Context,
 ) -> Result(List(Artifact), Failure) {
-  case contributions(db, project, items, 1, []) {
+  case contributions(db, project, items, ctx, 1, [], []) {
     Error(f) -> Error(f)
-    Ok(prepared) ->
+    Ok(#(prepared, spans)) ->
       case
-        store.capture_batch(db, project.id, fn(first) {
-          case batch.plan(ctx, project.id, first, prepared) {
-            Ok(plan) -> Ok(#(plan.artifacts, plan.links))
-            Error(message) -> Error(message)
-          }
-        })
+        store.capture_batch(
+          db,
+          project.id,
+          fn(first) {
+            case batch.plan(ctx, project.id, first, prepared) {
+              Ok(plan) -> Ok(#(plan.artifacts, plan.links))
+              Error(message) -> Error(message)
+            }
+          },
+          spans,
+        )
       {
         Ok(saved) -> Ok(saved)
         Error(message) -> Error(Refused(message))
@@ -395,26 +507,39 @@ fn contributions(
   db: Connection,
   project: Project,
   items: List(BatchItem),
+  ctx: Context,
   index: Int,
   done: List(batch.Contribution),
-) -> Result(List(batch.Contribution), Failure) {
+  spans: List(#(Span, DomainEvent)),
+) -> Result(#(List(batch.Contribution), List(#(Span, DomainEvent))), Failure) {
   case items {
-    [] -> Ok(list.reverse(done))
-    [item, ..rest] ->
-      case list.try_map(item.links, fn(l) { proposed(db, project, l) }) {
+    [] -> Ok(#(list.reverse(done), spans))
+    [item, ..rest] -> {
+      let artifact_id = glust_uuid.v7()
+      let checked = case list.try_map(item.links, fn(l) { proposed(db, project, l) }) {
+        Error(f) -> Error(f)
+        Ok(links) ->
+          case list.try_map(item.spans, fn(ask) { prepare_span(db, project, artifact_id, ask, ctx) }) {
+            Error(f) -> Error(f)
+            Ok(made) -> Ok(#(links, made))
+          }
+      }
+      case checked {
         Error(f) -> Error(prefix(index, f))
-        Ok(links) -> {
+        Ok(#(links, made)) -> {
+          let input = text_from_quote(item.input, list.map(made, fn(pair) { pair.0 }))
           let c =
             batch.Contribution(
-              input: item.input,
+              input: input,
               links: links,
-              artifact_id: glust_uuid.v7(),
-              content_hash: glust_hash.sha256_text(item.input.content),
+              artifact_id: artifact_id,
+              content_hash: glust_hash.sha256_text(input.content),
               event_id: glust_uuid.v7(),
             )
-          contributions(db, project, rest, index + 1, [c, ..done])
+          contributions(db, project, rest, ctx, index + 1, [c, ..done], list.append(spans, made))
         }
       }
+    }
   }
 }
 

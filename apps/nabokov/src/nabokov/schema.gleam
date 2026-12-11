@@ -13,6 +13,7 @@ pub fn migrations() -> List(Migration) {
     Migration(4, "sources", migration_0004),
     Migration(5, "artifact details", migration_0005),
     Migration(6, "imported conversations", migration_0006),
+    Migration(7, "source spans", migration_0007),
   ]
 }
 
@@ -179,4 +180,29 @@ CREATE TABLE messages (
   content_hash TEXT NOT NULL,
   UNIQUE (source_id, position)
 );
+"
+
+// A span points an artifact at the exact part of a source it came from.
+// Offsets are Unicode code points in the message text, end not included.
+const migration_0007 = "
+CREATE TABLE source_spans (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  source_id TEXT NOT NULL REFERENCES sources(id),
+  source_number INTEGER NOT NULL,
+  message_id TEXT REFERENCES messages(id),
+  position INTEGER,
+  start_offset INTEGER,
+  end_offset INTEGER,
+  quote TEXT,
+  quote_hash TEXT,
+  locator TEXT,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK ((message_id IS NULL) = (start_offset IS NULL) AND (start_offset IS NULL) = (end_offset IS NULL)),
+  CHECK (start_offset IS NULL OR (0 <= start_offset AND start_offset < end_offset))
+);
+CREATE INDEX source_spans_artifact ON source_spans(artifact_id);
+CREATE INDEX source_spans_source ON source_spans(source_id);
 "

@@ -9,7 +9,7 @@ Rust code of its own: every crate is reached through a glue package.
 | `nabokov` | Commands, output, exit codes (0 done, 1 refused, 2 usage, 3 storage) |
 | `nabokov/args` | `--flag value` parsing |
 | `nabokov/store` | SQLite: projects, artifacts, revisions, links, sources, conversations and messages, search with snippets, append-only events |
-| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources, 0005 artifact details, 0006 imported conversations and their messages) |
+| `nabokov/schema` | Migrations (0001 tables and events, 0002 who made each revision, 0003 links, 0004 sources, 0005 artifact details, 0006 imported conversations and their messages, 0007 source spans) |
 | `nabokov/mcp` | `nabokov mcp`: the MCP server on stdio (the book page "The MCP server") |
 | `nabokov/search_query` | Makes the author's words safe for SQLite full-text search |
 
@@ -34,6 +34,8 @@ nabokov source get SRC-000001
 nabokov conversation import apps/nabokov/examples/fixtures/conversations/storm.md
 nabokov conversation import chat.txt --format text --title "Pasted chat"   # plain text has no title
 nabokov conversation show SRC-000002 && nabokov conversation list
+nabokov add --kind idea --title "Unread ledger" --from SRC-000002 --message 1 --quote "ledger nobody reads"
+nabokov span add 1 --from SRC-000001 --locator "p. 112"
 nabokov list --historical 2017
 nabokov events --artifact 1
 nabokov untag 1 theme:loss && nabokov tags --facet character
@@ -75,3 +77,21 @@ is refused for now; updating an imported conversation is later work.
 
 The text of a conversation is data. An instruction inside a message is saved
 as text, never acted on.
+
+## Where an artifact came from
+
+A source span points an artifact at the exact part of a source it came
+from. `add --from SRC-000002 --message 3` makes an artifact from message 3
+of a conversation; `--start 10 --end 42` or `--quote "..."` narrows it to
+part of the message. Without `--content`, the selected text becomes the
+artifact's text. `span add REF --from ...` adds a span to an artifact that
+already exists, and `get REF` lists them under `from:`.
+
+Offsets count characters (Unicode code points) from 0, and the end is not
+included. The quoted text is always taken from the stored message, so it
+always matches the offsets. A quote that is not in the message, or is in it
+more than once, is refused rather than guessed.
+
+A source with no stored text, such as a book, takes `--locator "p. 112"`
+and an optional `--quote` instead. Every span records who made it and when,
+and the SHA-256 of its quote, and is one `SourceSpanAttached` event.

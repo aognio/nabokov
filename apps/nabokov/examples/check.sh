@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 6"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 7"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -214,7 +214,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 6"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 7"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -261,6 +261,41 @@ check "conversations are not registered by hand" "$("$n" source add --type conve
   "nabokov: conversations are imported, not registered: use conversation import"
 check "each import is one event" "$("$n" events --project Talks --db "$tmp/conv.db" | awk '{print $4}' | sort | uniq -c | tr -s ' ')" " 5 ConversationImported"
 check "conversations are sources" "$("$n" source get SRC-000002 "${conv[@]}" | head -1)" "SRC-000002  conversation  Winter visitors"
+
+# Source spans (M2 N5.2): an artifact points at the exact part of a source
+# it came from. Offsets are code points; Python's own slicing checks them.
+slice_ok='import json,sys; s=json.load(sys.stdin)["source_spans"][-1]; c=json.load(open(sys.argv[1])); m=c["messages"][s["message"]-1]; print(m["text"][s["start"]:s["end"]] == s["quote"], s["start"], s["end"], m["id"] == s["message_id"])'
+check "artifact from a whole message" "$("$n" add --kind idea --title "Unread ledger" --from SRC-000001 --message 1 "${conv[@]}" | sed -n '1p;6p')" \
+  "IDE-000001  Unread ledger
+The keeper writes the weather in a ledger nobody reads."
+"$n" conversation show SRC-000001 --json "${conv[@]}" > "$tmp/storm-view.json"
+check "artifact from a quote: the quote is at its offsets" \
+  "$("$n" add --kind unresolved_question --title "Nobody reads" --from SRC-000001 --message 1 --quote "ledger nobody reads" --json "${conv[@]}" | python3 -c "$slice_ok" "$tmp/storm-view.json")" \
+  "True 35 54 True"
+check "artifact from offsets takes the text there" \
+  "$("$n" add --kind idea --title Storm --from SRC-000001 --message 2 --start 12 --end 21 "${conv[@]}" | sed -n 6p)" "storm mak"
+printf '## Vera\nSeñora, ¿quién lee el cuaderno?\n' | "$n" conversation import - --format markdown --title Cuaderno "${conv[@]}" >/dev/null
+"$n" conversation show SRC-000006 --json "${conv[@]}" > "$tmp/cuaderno.json"
+check "offsets count code points in Spanish text" \
+  "$("$n" add --kind idea --title Quien --from SRC-000006 --message 1 --quote "¿quién lee" --json "${conv[@]}" | python3 -c "$slice_ok" "$tmp/cuaderno.json")" \
+  "True 8 18 True"
+check "a quote found twice is refused" "$("$n" add --kind idea --title X --from SRC-000001 --message 1 --quote "e" "${conv[@]}" 2>&1 | cut -c1-38)" \
+  "nabokov: the quote appears 11 times in"
+check "a quote not in the message is refused" "$(code "$n" add --kind idea --title X --from SRC-000001 --message 1 --quote "Nobody" "${conv[@]}")" 1
+check "offsets past the end are refused" "$("$n" add --kind idea --title X --from SRC-000001 --message 1 --start 50 --end 99 "${conv[@]}" 2>&1)" \
+  "nabokov: start and end must satisfy 0 <= start < end <= 55 (message 1 has 55 characters); got 50 and 99"
+check "a refused span uses no number" "$("$n" add --kind idea --title Next --content "Next." "${conv[@]}" | head -1)" "IDE-000005  Next"
+check "span options need --from" "$(code "$n" add --kind idea --title X --content Y --quote Z "${conv[@]}")" 2
+"$n" source add --type book --title "A Synthetic Atlas" "${conv[@]}" >/dev/null
+check "a book span takes a locator" "$("$n" span add 1 --from SRC-000007 --locator "p. 112" --quote "the sea reads" "${conv[@]}")" \
+  'IDE-000001 from SRC-000007 p. 112: "the sea reads"'
+check "a book has no offsets" "$(code "$n" span add 1 --from SRC-000007 --message 1 "${conv[@]}")" 1
+check "get shows where it came from" "$("$n" get 1 "${conv[@]}" | tail -3)" "from:
+  SRC-000001 message 1, 0 to 55: \"The keeper writes the weather in a ledger nobody reads.\"
+  SRC-000007 p. 112: \"the sea reads\""
+check "get --json has the spans and their hashes" \
+  "$("$n" get 1 --json "${conv[@]}" | python3 -c 'import json,sys,hashlib; s=json.load(sys.stdin)["source_spans"]; print(len(s), all(x["quote_hash"] == hashlib.sha256(x["quote"].encode()).hexdigest() for x in s))')" "2 True"
+check "each span is one event" "$("$n" events --project Talks --db "$tmp/conv.db" | awk '$4 == "SourceSpanAttached"' | wc -l | tr -d ' ')" 5
 
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
