@@ -332,14 +332,32 @@ fn write_revision_and_search(
   {
     Error(e) -> Error(e)
     Ok(_) ->
-      case glust_sqlite.execute(tx, "DELETE FROM artifact_search WHERE artifact_id = ?", [Text(a.id)]) {
+      // artifact_search_rows says which index row is this artifact's, so
+      // the old row is found without reading the whole index (NFR-008).
+      case
+        glust_sqlite.execute(
+          tx,
+          "DELETE FROM artifact_search WHERE rowid = (SELECT search_rowid FROM artifact_search_rows WHERE artifact_id = ?)",
+          [Text(a.id)],
+        )
+      {
         Error(e) -> Error(e)
         Ok(_) ->
-          glust_sqlite.execute(
-            tx,
-            "INSERT INTO artifact_search (title, content, artifact_id) VALUES (?, ?, ?)",
-            [Text(a.title), Text(a.content), Text(a.id)],
-          )
+          case
+            glust_sqlite.execute(
+              tx,
+              "INSERT INTO artifact_search (title, content, artifact_id) VALUES (?, ?, ?)",
+              [Text(a.title), Text(a.content), Text(a.id)],
+            )
+          {
+            Error(e) -> Error(e)
+            Ok(_) ->
+              glust_sqlite.execute(
+                tx,
+                "INSERT OR REPLACE INTO artifact_search_rows (artifact_id, search_rowid) VALUES (?, last_insert_rowid())",
+                [Text(a.id)],
+              )
+          }
       }
   }
 }
@@ -452,14 +470,36 @@ pub type Hit {
   Hit(artifact: Artifact, snippet: String)
 }
 
-pub fn search(db: Connection, project_id: String, words: String) -> Result(List(Hit), String) {
+/// The best `limit` hits, best first; a negative limit means all of them.
+pub fn search(db: Connection, project_id: String, words: String, limit: Int) -> Result(List(Hit), String) {
   case search_query.to_fts(words) {
     Error(Nil) -> Ok([])
-    Ok(query) -> run_search(db, project_id, query)
+    Ok(query) -> run_search(db, project_id, query, limit)
   }
 }
 
-fn run_search(db: Connection, project_id: String, query: String) -> Result(List(Hit), String) {
+/// How many artifacts in the project match, counting no further than
+/// `cap`. A full count of a common word would read every match (63 ms at
+/// 50,000 artifacts); a capped count stops early.
+pub fn count_hits(db: Connection, project_id: String, words: String, cap: Int) -> Result(Int, String) {
+  case search_query.to_fts(words) {
+    Error(Nil) -> Ok(0)
+    Ok(query) ->
+      case
+        glust_sqlite.query(
+          db,
+          "SELECT count(*) FROM (SELECT 1 FROM artifact_search s JOIN artifacts a ON a.id = s.artifact_id WHERE artifact_search MATCH ? AND a.project_id = ? LIMIT ?)",
+          [Text(query), Text(project_id), Int(cap)],
+        )
+      {
+        Ok([[Int(n)]]) -> Ok(n)
+        Ok(_) -> Error("unexpected result when counting search hits")
+        Error(SqlError(message)) -> Error("search failed: " <> message)
+      }
+  }
+}
+
+fn run_search(db: Connection, project_id: String, query: String, limit: Int) -> Result(List(Hit), String) {
   case
     glust_sqlite.query(
       db,
@@ -467,8 +507,8 @@ fn run_search(db: Connection, project_id: String, query: String) -> Result(List(
         <> qualified_columns()
         // Column -1: FTS5 picks the column (title or text) that matched best.
         <> ", snippet(artifact_search, -1, '[', ']', '...', 10)"
-        <> " FROM artifact_search s JOIN artifacts a ON a.id = s.artifact_id WHERE artifact_search MATCH ? AND a.project_id = ? ORDER BY rank",
-      [Text(query), Text(project_id)],
+        <> " FROM artifact_search s JOIN artifacts a ON a.id = s.artifact_id WHERE artifact_search MATCH ? AND a.project_id = ? ORDER BY rank LIMIT ?",
+      [Text(query), Text(project_id), Int(limit)],
     )
   {
     Error(SqlError(message)) -> Error("search failed: " <> message)
@@ -1252,6 +1292,13 @@ pub fn doctor(db: Connection) -> List(Finding) {
       "artifact numbers unique",
       "SELECT count(*) FROM (SELECT project_id, number FROM artifacts GROUP BY project_id, number HAVING count(*) > 1)",
       "numbers used twice",
+    ),
+    zero(
+      db,
+      "every artifact in the search index once",
+      "SELECT (SELECT count(*) FROM artifacts a WHERE NOT EXISTS (SELECT 1 FROM artifact_search_rows r JOIN artifact_search s ON s.rowid = r.search_rowid WHERE r.artifact_id = a.id AND s.artifact_id = a.id))"
+        <> " + (SELECT count(*) FROM artifact_search s WHERE s.rowid NOT IN (SELECT search_rowid FROM artifact_search_rows))",
+      "artifacts missing from the search index, or extra index rows",
     ),
     zero(
       db,

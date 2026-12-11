@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 9"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 11"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -96,6 +96,16 @@ check "historical range" "$("$n" list --historical 2017 | awk '{print $3}' | tr 
 check "fictional is a separate dimension" "$("$n" list --fictional 2017)" "no artifacts"
 check "search with a date range" "$("$n" search synthetic --historical 2019 | head -1 | awk '{print $3}')" "2019"
 check "bad date refused" "$(code "$n" list --historical 2017-13)" 2
+# Search limits (NFR-008): four notes match "synthetic".
+check "search limit shows the best hits" "$("$n" search synthetic --limit 2 | grep -c '^NOT-')" 2
+check "search limit says how many are left out" "$("$n" search synthetic --limit 2 | tail -1)" \
+  "2 more not shown (4 match); use --limit N to see more"
+check "a filtered search counts after the filter" "$("$n" search synthetic --historical 2017 --limit 1 | tail -1)" \
+  "2 more not shown (3 match); use --limit N to see more"
+check "no line when all hits fit" "$("$n" search synthetic | grep -c 'more not shown')" 0
+check "json keeps a plain list" "$("$n" search synthetic --limit 1 --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" 1
+check "limit 0 refused" "$(code "$n" search synthetic --limit 0)" 2
+check "limit over 1000 refused" "$(code "$n" search synthetic --limit 1001)" 2
 
 # Links (N2.5). SCN-000001 and SCN-000002 exist; NOT-000005 is a dated note.
 check "link" "$("$n" link 1 supports 2 --note "same harbour")" "linked SCN-000001 supports SCN-000002"
@@ -172,11 +182,16 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "17"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "18"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
 check "backup passes doctor" "$("$n" doctor --db "$tmp/one.bak" | grep -c '^FAIL')" "0"
+# NFR-008: the search index is found through artifact_search_rows.
+cp "$tmp/one.bak" "$tmp/unindexed.db"
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM artifact_search_rows WHERE rowid IN (SELECT rowid FROM artifact_search_rows LIMIT 1)"); c.commit()' "$tmp/unindexed.db"
+check "doctor finds an artifact missing from the search index" \
+  "$("$n" doctor --db "$tmp/unindexed.db" 2>/dev/null | grep '^FAIL' | cut -c1-48)" "FAIL  every artifact in the search index once: 2"
 check "restore needs --force over a database" "$(code "$n" restore "$tmp/one.bak")" 1
 "$n" add --kind idea --title "Made after the backup" --content "Gone after restore." >/dev/null
 check "restore with --force" "$("$n" restore "$tmp/one.bak" --force | cut -c1-8)" "restored"
@@ -214,7 +229,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 9"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 11"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 

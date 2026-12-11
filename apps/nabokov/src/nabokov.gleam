@@ -4,6 +4,7 @@
 import gleam/int
 import gleam/io
 import gleam/list
+import gleam/result
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import glust_fs
@@ -964,30 +965,34 @@ fn optional(
 fn search(db: Connection, project: store.Project, words: String, a: Args) -> Result(String, Failure) {
   case string.trim(words) {
     "" -> Error(Usage("say what to search for: nabokov search WORDS"))
-    _ ->
-      case parse_filter(a) {
-        Error(f) -> Error(f)
-        Ok(wanted) ->
-          case service.search(db, project, words, wanted) {
+    _ -> {
+      use wanted <- result.try(parse_filter(a))
+      use limit <- usage_then(case int.parse(args.flag_or(a, "limit", int.to_string(service.default_search_limit))) {
+        Ok(n) -> Ok(n)
+        Error(Nil) -> Error("--limit is a number from 1 to " <> int.to_string(service.max_search_limit))
+      })
+      use #(found, total) <- result.try(service.search(db, project, words, wanted, limit))
+      // --json keeps its plain list of artifacts; the count is for people.
+      let more = case args.has(a, "json") {
+        True -> ""
+        False -> service.more_hits_line(list.length(found), total, "use --limit N to see more")
+      }
+      // Filters are about artifacts, and --json keeps its list of
+      // artifacts; otherwise sources and messages are searched too.
+      case wanted == filter.everything() && !args.has(a, "json") {
+        False -> Ok(show_hits(found, a) <> more)
+        True ->
+          case service.search_sources(db, project, words) {
             Error(failure) -> Error(failure)
-            Ok(found) ->
-              // Filters are about artifacts, and --json keeps its list of
-              // artifacts; otherwise sources and messages are searched too.
-              case wanted == filter.everything() && !args.has(a, "json") {
-                False -> Ok(show_hits(found, a))
-                True ->
-                  case service.search_sources(db, project, words) {
-                    Error(failure) -> Error(failure)
-                    Ok([]) -> Ok(show_hits(found, a))
-                    Ok(in_sources) ->
-                      case found {
-                        [] -> Ok("no artifacts\n\nin sources:\n" <> source_hit_lines(in_sources))
-                        _ -> Ok(show_hits(found, a) <> "\n\nin sources:\n" <> source_hit_lines(in_sources))
-                      }
-                  }
+            Ok([]) -> Ok(show_hits(found, a) <> more)
+            Ok(in_sources) ->
+              case found {
+                [] -> Ok("no artifacts\n\nin sources:\n" <> source_hit_lines(in_sources))
+                _ -> Ok(show_hits(found, a) <> more <> "\n\nin sources:\n" <> source_hit_lines(in_sources))
               }
           }
       }
+    }
   }
 }
 

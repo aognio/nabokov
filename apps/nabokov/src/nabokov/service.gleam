@@ -280,14 +280,55 @@ pub fn source_hit_json(hit: store.SourceHit) -> json.Json {
   ])
 }
 
-pub fn search(db: Connection, project: Project, words: String, wanted: Filter) -> Result(List(Hit), Failure) {
-  case string.trim(words) {
-    "" -> Error(Usage("say what to search for"))
-    _ ->
-      case store.search(db, project.id, words) {
-        Ok(found) -> Ok(list.filter(found, fn(hit) { filter.matches(wanted, hit.artifact) }))
-        Error(message) -> Error(Refused(message))
+/// How many hits a search shows when the caller does not say.
+pub const default_search_limit = 50
+
+/// The most hits one search may show.
+pub const max_search_limit = 1000
+
+/// The best `limit` hits and how many artifacts match. The count stops
+/// after `max_search_limit + 1`: a bigger count only says "over 1000".
+/// Without filters the database ranks and cuts the list, so a common word
+/// stays fast on a large project (NFR-008). Filters are checked here, after
+/// the whole ranked list is read, so a filtered search of a common word is
+/// slower.
+pub fn search(
+  db: Connection,
+  project: Project,
+  words: String,
+  wanted: Filter,
+  limit: Int,
+) -> Result(#(List(Hit), Int), Failure) {
+  case string.trim(words), limit >= 1 && limit <= max_search_limit {
+    "", _ -> Error(Usage("say what to search for"))
+    _, False -> Error(Usage("the limit is a number from 1 to " <> int.to_string(max_search_limit)))
+    _, True ->
+      case wanted == filter.everything() {
+        True ->
+          case store.search(db, project.id, words, limit), store.count_hits(db, project.id, words, max_search_limit + 1) {
+            Ok(found), Ok(total) -> Ok(#(found, total))
+            Error(message), _ | _, Error(message) -> Error(Refused(message))
+          }
+        False ->
+          case store.search(db, project.id, words, -1) {
+            Ok(found) -> {
+              let matching = list.filter(found, fn(hit) { filter.matches(wanted, hit.artifact) })
+              Ok(#(list.take(matching, limit), int.min(list.length(matching), max_search_limit + 1)))
+            }
+            Error(message) -> Error(Refused(message))
+          }
       }
+  }
+}
+
+/// A line that says how many hits were left out, or nothing. A total over
+/// `max_search_limit` was not counted to the end.
+pub fn more_hits_line(shown: Int, total: Int, how: String) -> String {
+  case total > max_search_limit, total > shown {
+    True, _ -> "\n\nmore not shown (over " <> int.to_string(max_search_limit) <> " match); " <> how
+    False, True ->
+      "\n\n" <> int.to_string(total - shown) <> " more not shown (" <> int.to_string(total) <> " match); " <> how
+    False, False -> ""
   }
 }
 

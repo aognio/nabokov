@@ -19,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0042: **35 of 35 pass**.
+Result on 2026-12-11, with patches 0001 to 0044: **37 of 37 pass**.
 
 | Case | Covers |
 |---|---|
@@ -35,6 +35,7 @@ Result on 2026-12-11, with patches 0001 to 0042: **35 of 35 pass**.
 | `custom_types` | Custom types, labelled and unlabelled fields |
 | `generic_equality` | `==` on values of a type parameter |
 | `deep_recursion` | One million nested calls |
+| `destructure_then_reuse` | A variable taken apart by a `let` tuple pattern stays usable afterwards (patch 0043) |
 | `dicts` | `gleam/dict` |
 | `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
 | `echo_pipeline` | `echo` as a pipeline step, with a message, and as an expression (patch 0029) |
@@ -51,6 +52,7 @@ Result on 2026-12-11, with patches 0001 to 0042: **35 of 35 pass**.
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
+| `pipe_from_variable` | A pipeline that starts from a variable or a record field leaves it usable afterwards (patch 0044) |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
 | `stdlib_lists` | `gleam/list`, `gleam/int` and `gleam/option` functions added in patch 0033, called with Gleam's labels, on custom types too; a `None` whose type nothing fixes (patch 0034) |

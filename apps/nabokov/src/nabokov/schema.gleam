@@ -16,6 +16,8 @@ pub fn migrations() -> List(Migration) {
     Migration(7, "source spans", migration_0007),
     Migration(8, "search over sources and messages", migration_0008),
     Migration(9, "compositions", migration_0009),
+    Migration(10, "indexes for large projects", migration_0010),
+    Migration(11, "where each artifact is in the search index", migration_0011),
   ]
 }
 
@@ -263,4 +265,28 @@ CREATE TABLE composition_items (
   FOREIGN KEY (artifact_id, pinned_revision) REFERENCES artifact_revisions(artifact_id, revision)
 );
 CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
+"
+
+/// NFR-008: indexes for large projects. Each capture looks for artifacts
+/// with the same text (by hash); without an index that was a full scan, so
+/// capture slowed as the project grew (39 ms at 50,000 artifacts). `number`
+/// is in the index so the lookup also comes out in order. Doctor and
+/// `events --artifact` look up events by aggregate; without an index the
+/// doctor checks were quadratic (minutes at 50,000 artifacts).
+const migration_0010 = "
+CREATE INDEX artifacts_hash ON artifacts(project_id, content_hash, number);
+CREATE INDEX domain_events_aggregate ON domain_events(aggregate_id, event_type);
+"
+
+/// NFR-008: replacing an artifact's row in the search index looked it up by
+/// `artifact_id`, which FTS5 cannot index, so every capture and revision
+/// read the whole index (27 MB at 50,000 artifacts). This table remembers
+/// each artifact's row in the index. FTS5 keeps its rowids through VACUUM.
+const migration_0011 = "
+CREATE TABLE artifact_search_rows (
+  artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id),
+  search_rowid INTEGER NOT NULL UNIQUE
+);
+INSERT INTO artifact_search_rows (artifact_id, search_rowid)
+  SELECT artifact_id, max(rowid) FROM artifact_search GROUP BY artifact_id;
 "

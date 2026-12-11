@@ -48,6 +48,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0040 | A constructor passed as a value (`list.map(xs, kit.Pick)`, `list.map2(a, b, Named)`) compiles: its path when Rust can call it, otherwise a closure; a module alias that is a Rust keyword (`import shapes/box`) is written `r#box` |
 | 0041 | A record field read as the value of a case branch (`True -> l.to`) is cloned, so the record can still be read after the `case` |
 | 0042 | When type analysis and the untyped fallback both fail, the type error is shown first; the fallback's unrelated message (such as a missing constant annotation) follows as a note. Tested in `glust-cli/tests/glust_test.rs` |
+| 0043 | A variable taken apart by a `let` pattern (`let #(a, b) = state`) is cloned, so `state` can still be used afterwards (was rustc E0382) |
+| 0044 | A pipeline that starts from a variable or a field (`xs \|> f`, `p.items \|> f`) clones it, so it can still be used afterwards (was rustc E0382) |
 
 Apply them with:
 

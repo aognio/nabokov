@@ -82,6 +82,10 @@ async def main(program, db):
             error, text, data = await call("artifact_search", {"project": "Lighthouse", "query": "ledger"})
             check("mcp artifact_search finds text", not error and len(data["artifacts"]) == 2
                   and "ledger" in data["artifacts"][0]["snippet"])
+            error, text, data = await call("artifact_search", {"project": "Lighthouse", "query": "ledger", "limit": 1})
+            check("mcp artifact_search limit keeps the best hit and the total",
+                  not error and len(data["artifacts"]) == 1 and data["total"] == 2
+                  and "1 more not shown (2 match)" in text)
             error, text, data = await call("artifact_search", {"project": "Lighthouse", "kind": "scene_draft"})
             check("mcp artifact_search filters by kind", not error and data["artifacts"] == [])
 

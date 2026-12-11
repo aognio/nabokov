@@ -113,6 +113,12 @@ Filters such as `--kind` are about artifacts, so a filtered search, and
 `search --json`, list artifacts only. `source search WORDS [--json]`
 searches only sources and messages.
 
+A search shows the best 50 artifacts, best match first. `--limit N` (1 to
+1000) shows more or fewer. When more match, the last line says how many,
+for example `2 more not shown (4 match); use --limit N to see more`. The
+count stops after 1000, so a very common word says `over 1000 match`. Over
+MCP, `artifact_search` takes `limit` and returns `total`.
+
 The index is kept by SQLite triggers in the same transaction as each new
 source or message. `doctor` checks that every source and message is in it,
 and that every span's quote is the text at its offsets (with SQLite's own

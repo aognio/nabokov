@@ -25,3 +25,4 @@
 
 - [M1 release check](validation/m1.md)
 - [R1 release check](validation/release-check.md)
+- [Performance at 50,000 artifacts](validation/performance.md)

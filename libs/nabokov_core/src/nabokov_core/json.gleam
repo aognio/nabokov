@@ -77,22 +77,15 @@ fn quote(s: String) -> String {
   "\"" <> escape(s) <> "\""
 }
 
+// Native replaces, backslash first. Splitting into one string per
+// character was the slowest part of printing long texts under Glust.
 fn escape(s: String) -> String {
   s
-  |> string.split("")
-  |> list.map(escape_char)
-  |> string.concat
-}
-
-fn escape_char(c: String) -> String {
-  case c {
-    "\"" -> "\\\""
-    "\\" -> "\\\\"
-    "\n" -> "\\n"
-    "\r" -> "\\r"
-    "\t" -> "\\t"
-    _ -> c
-  }
+  |> string.replace("\\", "\\\\")
+  |> string.replace("\"", "\\\"")
+  |> string.replace("\n", "\\n")
+  |> string.replace("\r", "\\r")
+  |> string.replace("\t", "\\t")
 }
 
 pub fn string_list(items: List(String)) -> Json {

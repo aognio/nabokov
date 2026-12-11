@@ -8,9 +8,10 @@
 //// ArtifactLinked, ArtifactUnlinked (links). Other events do not change
 //// these records and are skipped.
 
-import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/order
 import gleam/string
 import nabokov_core/json.{type Json, JArray, JNull, JObject, JString}
 
@@ -31,100 +32,167 @@ pub fn artifact_fields() -> List(String) {
 
 pub type State {
   State(
-    artifacts: Dict(String, List(#(String, Json))),
-    /// Link id to whether it is still open.
-    links: Dict(String, Bool),
+    /// Artifact id to its rebuilt fields, sorted by id.
+    artifacts: List(#(String, List(#(String, Json)))),
+    /// Link id to whether it is still open, sorted by id.
+    links: List(#(String, Bool)),
     applied: Int,
-    problems: List(String),
+    /// Problems with the event that caused each, oldest first.
+    problems: List(#(Int, String)),
   )
 }
 
+// The events are grouped by artifact (and by link) with one sort, and each
+// group is folded on its own. A single fold into a Dict would be quadratic
+// under Glust, which copies the whole Dict on every insert (G0.31, G0.33):
+// minutes at 50,000 artifacts.
+
 pub fn run(events: List(Logged)) -> State {
-  list.fold(events, State(dict.new(), dict.new(), 0, []), apply)
+  let artifact_groups =
+    events
+    |> list.filter(fn(e) { is_artifact_event(e.event_type) })
+    |> list.sort(fn(x, y) { by_key_then_seq(x.aggregate_id, x.seq, y.aggregate_id, y.seq) })
+    |> list.chunk(fn(e) { e.aggregate_id })
+    |> list.map(fold_artifact)
+  let #(keyed, unkeyed) =
+    events
+    |> list.filter(fn(e) { e.event_type == "ArtifactLinked" || e.event_type == "ArtifactUnlinked" })
+    |> list.partition(fn(e) {
+      case get(e.payload, "link_id") {
+        Ok(JString(_)) -> True
+        _ -> False
+      }
+    })
+  let link_groups =
+    keyed
+    |> list.map(fn(e) { #(link_id(e), e) })
+    |> list.sort(fn(x, y) { by_key_then_seq(x.0, { x.1 }.seq, y.0, { y.1 }.seq) })
+    |> list.chunk(fn(pair) { pair.0 })
+    |> list.map(fold_link)
+  let problems =
+    list.flatten([
+      list.flat_map(artifact_groups, fn(g) { g.2 }),
+      list.flat_map(link_groups, fn(g) { g.2 }),
+      list.map(unkeyed, fn(e) { describe(e, "no link id") }),
+    ])
+    |> list.sort(fn(x, y) { int.compare(x.0, y.0) })
+  State(
+    artifacts: list.filter_map(artifact_groups, fn(g) {
+      case g.0 {
+        Some(entry) -> Ok(entry)
+        None -> Error(Nil)
+      }
+    }),
+    links: list.filter_map(link_groups, fn(g) {
+      case g.0 {
+        Some(entry) -> Ok(entry)
+        None -> Error(Nil)
+      }
+    }),
+    applied: int.sum(list.map(artifact_groups, fn(g) { g.1 })) + int.sum(list.map(link_groups, fn(g) { g.1 })),
+    problems: problems,
+  )
 }
 
-fn apply(state: State, e: Logged) -> State {
-  case e.event_type {
-    "ArtifactCaptured" ->
+fn by_key_then_seq(a: String, a_seq: Int, b: String, b_seq: Int) -> order.Order {
+  case string.compare(a, b) {
+    order.Eq -> int.compare(a_seq, b_seq)
+    other -> other
+  }
+}
+
+fn is_artifact_event(event_type: String) -> Bool {
+  list.contains(
+    [
+      "ArtifactCaptured", "ArtifactRevised", "ArtifactClassified", "CanonDecisionRecorded", "ArtifactDetailsChanged",
+      "ArtifactTagged", "ArtifactUntagged",
+    ],
+    event_type,
+  )
+}
+
+fn link_id(e: Logged) -> String {
+  case get(e.payload, "link_id") {
+    Ok(JString(id)) -> id
+    _ -> ""
+  }
+}
+
+fn describe(e: Logged, message: String) -> #(Int, String) {
+  #(e.seq, "event " <> int.to_string(e.seq) <> " (" <> e.event_type <> "): " <> message)
+}
+
+type Group(a) =
+  #(Option(a), Int, List(#(Int, String)))
+
+/// The events of one artifact, oldest first: its fields (if captured), how
+/// many events applied, and the problems.
+fn fold_artifact(group: List(Logged)) -> Group(#(String, List(#(String, Json)))) {
+  let id = case group {
+    [first, ..] -> first.aggregate_id
+    [] -> ""
+  }
+  let #(fields, applied, problems) =
+    list.fold(group, #(None, 0, []), fn(acc, e) {
+      let #(fields, applied, problems) = acc
+      case apply(fields, e) {
+        Ok(next) -> #(Some(next), applied + 1, problems)
+        Error(message) -> #(fields, applied, [describe(e, message), ..problems])
+      }
+    })
+  #(option.map(fields, fn(f) { #(id, f) }), applied, list.reverse(problems))
+}
+
+/// The events of one link, oldest first.
+fn fold_link(group: List(#(String, Logged))) -> Group(#(String, Bool)) {
+  let id = case group {
+    [#(first, _), ..] -> first
+    [] -> ""
+  }
+  let #(open, applied, problems) =
+    list.fold(group, #(None, 0, []), fn(acc, pair) {
+      let #(open, applied, problems) = acc
+      let e = pair.1
+      case e.event_type, open {
+        "ArtifactLinked", _ -> #(Some(True), applied + 1, problems)
+        _, Some(True) -> #(Some(False), applied + 1, problems)
+        _, Some(False) -> #(open, applied, [describe(e, "closes link " <> id <> " twice"), ..problems])
+        _, None -> #(open, applied, [describe(e, "closes link " <> id <> " that no event opened"), ..problems])
+      }
+    })
+  #(option.map(open, fn(o) { #(id, o) }), applied, list.reverse(problems))
+}
+
+/// One artifact event on the fields so far (None before it is captured).
+fn apply(fields: Option(List(#(String, Json))), e: Logged) -> Result(List(#(String, Json)), String) {
+  case e.event_type, fields {
+    "ArtifactCaptured", _ ->
       case e.payload {
-        JObject(fields) ->
-          applied(State(
-            ..state,
-            artifacts: dict.insert(state.artifacts, e.aggregate_id, keep(fields)),
-          ))
-        _ -> problem(state, e, "payload is not an object")
+        JObject(captured) -> Ok(keep(captured))
+        _ -> Error("payload is not an object")
       }
-    "ArtifactRevised" ->
-      change(state, e, fn(fields) {
-        set_from(fields, e.payload, [#("revision", "revision"), #("title", "title"), #("content", "content"), #("content_hash", "content_hash")])
-      })
-    "ArtifactClassified" -> change(state, e, fn(fields) { set_from(fields, e.payload, [#("kind", "to")]) })
-    "CanonDecisionRecorded" -> change(state, e, fn(fields) { set_from(fields, e.payload, [#("canon_status", "to")]) })
-    "ArtifactDetailsChanged" ->
-      change(state, e, fn(fields) {
-        case get(e.payload, "changed") {
-          Ok(JObject(changed)) -> Ok(list.fold(changed, fields, fn(acc, c) { set(acc, c.0, c.1) }))
-          _ -> Error("no changed object")
-        }
-      })
-    "ArtifactTagged" ->
-      change(state, e, fn(fields) {
-        case get(e.payload, "added"), get_list(fields, "tags") {
-          Ok(JArray(added)), Ok(tags) -> Ok(set(fields, "tags", JArray(list.append(tags, added))))
-          _, _ -> Error("no added tags")
-        }
-      })
-    "ArtifactUntagged" ->
-      change(state, e, fn(fields) {
-        case get(e.payload, "removed"), get_list(fields, "tags") {
-          Ok(JArray(removed)), Ok(tags) ->
-            Ok(set(fields, "tags", JArray(list.filter(tags, fn(t) { !list.contains(removed, t) }))))
-          _, _ -> Error("no removed tags")
-        }
-      })
-    "ArtifactLinked" ->
-      case get(e.payload, "link_id") {
-        Ok(JString(id)) -> applied(State(..state, links: dict.insert(state.links, id, True)))
-        _ -> problem(state, e, "no link id")
+    _, None -> Error("changes an artifact that no event captured")
+    "ArtifactRevised", Some(f) ->
+      set_from(f, e.payload, [#("revision", "revision"), #("title", "title"), #("content", "content"), #("content_hash", "content_hash")])
+    "ArtifactClassified", Some(f) -> set_from(f, e.payload, [#("kind", "to")])
+    "CanonDecisionRecorded", Some(f) -> set_from(f, e.payload, [#("canon_status", "to")])
+    "ArtifactDetailsChanged", Some(f) ->
+      case get(e.payload, "changed") {
+        Ok(JObject(changed)) -> Ok(list.fold(changed, f, fn(acc, c) { set(acc, c.0, c.1) }))
+        _ -> Error("no changed object")
       }
-    "ArtifactUnlinked" ->
-      case get(e.payload, "link_id") {
-        Ok(JString(id)) ->
-          case dict.get(state.links, id) {
-            Ok(True) -> applied(State(..state, links: dict.insert(state.links, id, False)))
-            Ok(False) -> problem(state, e, "closes link " <> id <> " twice")
-            Error(Nil) -> problem(state, e, "closes link " <> id <> " that no event opened")
-          }
-        _ -> problem(state, e, "no link id")
+    "ArtifactTagged", Some(f) ->
+      case get(e.payload, "added"), get_list(f, "tags") {
+        Ok(JArray(added)), Ok(tags) -> Ok(set(f, "tags", JArray(list.append(tags, added))))
+        _, _ -> Error("no added tags")
       }
-    _ -> state
+    "ArtifactUntagged", Some(f) ->
+      case get(e.payload, "removed"), get_list(f, "tags") {
+        Ok(JArray(removed)), Ok(tags) -> Ok(set(f, "tags", JArray(list.filter(tags, fn(t) { !list.contains(removed, t) }))))
+        _, _ -> Error("no removed tags")
+      }
+    _, Some(f) -> Ok(f)
   }
-}
-
-fn change(
-  state: State,
-  e: Logged,
-  f: fn(List(#(String, Json))) -> Result(List(#(String, Json)), String),
-) -> State {
-  case dict.get(state.artifacts, e.aggregate_id) {
-    Error(Nil) -> problem(state, e, "changes an artifact that no event captured")
-    Ok(fields) ->
-      case f(fields) {
-        Ok(next) -> applied(State(..state, artifacts: dict.insert(state.artifacts, e.aggregate_id, next)))
-        Error(message) -> problem(state, e, message)
-      }
-  }
-}
-
-fn applied(state: State) -> State {
-  State(..state, applied: state.applied + 1)
-}
-
-fn problem(state: State, e: Logged, message: String) -> State {
-  State(..state, problems: [
-    "event " <> int.to_string(e.seq) <> " (" <> e.event_type <> "): " <> message,
-    ..state.problems
-  ])
 }
 
 fn keep(fields: List(#(String, Json))) -> List(#(String, Json)) {
@@ -186,42 +254,79 @@ pub fn compare(
   stored_artifacts: List(#(String, Json)),
   stored_links: List(#(String, Bool)),
 ) -> List(String) {
-  let stored = dict.from_list(stored_artifacts)
-  let artifact_ids =
-    list.unique(list.append(dict.keys(state.artifacts), list.map(stored_artifacts, fn(p) { p.0 })))
-    |> list.sort(string.compare)
   let artifact_diffs =
-    list.flat_map(artifact_ids, fn(id) {
-      case dict.get(state.artifacts, id), dict.get(stored, id) {
-        Ok(_), Error(Nil) -> ["artifact " <> id <> ": in the events but not stored"]
-        Error(Nil), Ok(s) -> [name(s, id) <> ": stored but no event captured it"]
-        Ok(replayed), Ok(JObject(fields) as snapshot) ->
-          list.filter_map(artifact_fields(), fn(field) {
-            let a = normal(field, value_of(replayed, field))
-            let b = normal(field, value_of(fields, field))
-            case a == b {
-              True -> Error(Nil)
-              False ->
-                Ok(name(snapshot, id) <> ": " <> field <> " is " <> short(b) <> " but the events give " <> short(a))
-            }
-          })
+    side_by_side(state.artifacts, stored_artifacts)
+    |> list.flat_map(fn(item) {
+      let #(id, replayed, stored) = item
+      case replayed, stored {
+        Some(_), None -> ["artifact " <> id <> ": in the events but not stored"]
+        None, Some(s) -> [name(s, id) <> ": stored but no event captured it"]
+        Some(replayed), Some(JObject(fields) as snapshot) ->
+          case canonical(replayed) == canonical(fields) {
+            True -> []
+            False ->
+              list.filter_map(artifact_fields(), fn(field) {
+                // Only when the fast check above found a difference. Compare
+                // values, not their JSON text: printing every long text was
+                // most of the time at 50,000.
+                let a = normal(field, value_of(replayed, field))
+                let b = normal(field, value_of(fields, field))
+                case a == b {
+                  True -> Error(Nil)
+                  False ->
+                    Ok(
+                      name(snapshot, id)
+                      <> ": "
+                      <> field
+                      <> " is "
+                      <> short(json.to_string(b))
+                      <> " but the events give "
+                      <> short(json.to_string(a)),
+                    )
+                }
+              })
+          }
         _, _ -> ["artifact " <> id <> ": stored state is not an object"]
       }
     })
-  let links = dict.from_list(stored_links)
-  let link_ids =
-    list.unique(list.append(dict.keys(state.links), list.map(stored_links, fn(p) { p.0 })))
-    |> list.sort(string.compare)
   let link_diffs =
-    list.filter_map(link_ids, fn(id) {
-      case dict.get(state.links, id), dict.get(links, id) {
-        Ok(a), Ok(b) if a == b -> Error(Nil)
-        Ok(a), Ok(_) -> Ok("link " <> id <> ": stored " <> open_word(!a) <> " but the events leave it " <> open_word(a))
-        Ok(_), Error(Nil) -> Ok("link " <> id <> ": in the events but not stored")
-        Error(Nil), _ -> Ok("link " <> id <> ": stored but no event made it")
+    side_by_side(state.links, stored_links)
+    |> list.filter_map(fn(item) {
+      let #(id, replayed, stored) = item
+      case replayed, stored {
+        Some(a), Some(b) if a == b -> Error(Nil)
+        Some(a), Some(_) -> Ok("link " <> id <> ": stored " <> open_word(!a) <> " but the events leave it " <> open_word(a))
+        Some(_), None -> Ok("link " <> id <> ": in the events but not stored")
+        None, _ -> Ok("link " <> id <> ": stored but no event made it")
       }
     })
-  list.flatten([list.reverse(state.problems), artifact_diffs, link_diffs])
+  list.flatten([list.map(state.problems, fn(p) { p.1 }), artifact_diffs, link_diffs])
+}
+
+/// Pair two lists keyed by id: each id once, in id order, with its value
+/// on each side (None where a side lacks it). One sort and one chunk, so it
+/// stays linear-ish under Glust.
+fn side_by_side(left: List(#(String, a)), right: List(#(String, b))) -> List(#(String, Option(a), Option(b))) {
+  list.append(
+    list.map(left, fn(p) { #(p.0, 0, Some(p.1), None) }),
+    list.map(right, fn(p) { #(p.0, 1, None, Some(p.1)) }),
+  )
+  |> list.sort(fn(x, y) {
+    case string.compare(x.0, y.0) {
+      order.Eq -> int.compare(x.1, y.1)
+      other -> other
+    }
+  })
+  |> list.chunk(fn(item) { item.0 })
+  |> list.map(fn(group) {
+    let id = case group {
+      [first, ..] -> first.0
+      [] -> ""
+    }
+    let a = list.find_map(group, fn(item) { option.to_result(item.2, Nil) })
+    let b = list.find_map(group, fn(item) { option.to_result(item.3, Nil) })
+    #(id, option.from_result(a), option.from_result(b))
+  })
 }
 
 fn open_word(open: Bool) -> String {
@@ -245,12 +350,24 @@ fn value_of(fields: List(#(String, Json)), key: String) -> Json {
   }
 }
 
+/// The event-set fields of one artifact in one comparable form: known
+/// fields only, nulls dropped (a missing field reads as null), tags as a
+/// set, sorted by name. One pass per side, where looking up each field on
+/// its own copies the whole field list under Glust (G0.31).
+fn canonical(fields: List(#(String, Json))) -> List(#(String, Json)) {
+  let known = artifact_fields()
+  fields
+  |> list.filter(fn(f) { f.1 != JNull && list.contains(known, f.0) })
+  |> list.map(fn(f) { #(f.0, normal(f.0, f.1)) })
+  |> list.sort(fn(x, y) { string.compare(x.0, y.0) })
+}
+
 /// Tags are a set; everything else compares as written.
-fn normal(field: String, value: Json) -> String {
+fn normal(field: String, value: Json) -> Json {
   case field, value {
     "tags", JArray(items) ->
-      json.to_string(JArray(list.map(list.sort(list.unique(list.map(items, json.to_string)), string.compare), JString)))
-    _, _ -> json.to_string(value)
+      JArray(list.map(list.sort(list.unique(list.map(items, json.to_string)), string.compare), JString))
+    _, _ -> value
   }
 }
 

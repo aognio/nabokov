@@ -125,6 +125,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("query", string_schema("Words to search for. Leave out to list everything.")),
           #("kind", enum_schema("Only artifacts of this kind.", list.map(kinds.all_kinds(), kinds.kind_code))),
           #("tags", tags_schema()),
+          #("limit", integer_schema("With `query`: how many hits to return, best first, 1 to 1000. Default 50. `total` says how many match; it stops counting at 1001, so 1001 means more than 1000.")),
         ],
         ["project"],
       ),
@@ -681,7 +682,8 @@ fn artifact_search(db: Connection, project: Project, arguments: Json) -> ToolOut
       )
     }
     Some(words) -> {
-      use hits <- done(service.search(db, project, words, wanted))
+      use limit <- argument(optional_int(arguments, "limit"))
+      use #(hits, total) <- done(service.search(db, project, words, wanted, option.unwrap(limit, service.default_search_limit)))
       use in_sources <- done(case wanted == filter.everything() {
         True -> service.search_sources(db, project, words)
         False -> Ok([])
@@ -696,8 +698,11 @@ fn artifact_search(db: Connection, project: Project, arguments: Json) -> ToolOut
           )
       }
       structured(
-        list_text(list.map(hits, fn(hit) { line(hit.artifact) <> "\n    " <> hit.snippet })) <> sources_text,
+        list_text(list.map(hits, fn(hit) { line(hit.artifact) <> "\n    " <> hit.snippet }))
+          <> service.more_hits_line(list.length(hits), total, "ask with a higher limit to see more")
+          <> sources_text,
         glust_json.Object([
+          #("total", glust_json.Int(total)),
           #("sources", glust_json.Array(list.map(in_sources, fn(hit) { json_bridge.to_glue(service.source_hit_json(hit)) }))),
           #(
             "artifacts",

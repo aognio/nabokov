@@ -238,6 +238,7 @@ Find artifacts in a project. With `query`, a full-text search over titles and te
 | `query` | string | no | Words to search for. Leave out to list everything. |
 | `kind` | one of `idea`, `observation`, `research_note`, `autobiographical_memory`, `historical_hypothesis`, `narrative_hypothesis`, `dialogue_fragment`, `scene_draft`, `character_insight`, `philosophical_concept`, `creative_constraint`, `authorial_decision`, `unresolved_question`, `methodological_principle` | no | Only artifacts of this kind. |
 | `tags` | array | no | Tags as dimension:value, such as theme:memory or character:vera. |
+| `limit` | integer | no | With `query`: how many hits to return, best first, 1 to 1000. Default 50. `total` says how many match; it stops counting at 1001, so 1001 means more than 1000. |
 
 Example arguments:
 
@@ -259,6 +260,7 @@ Structured reply:
 
 ```json
 {
+  "total": 1,
   "sources": [],
   "artifacts": [
     {

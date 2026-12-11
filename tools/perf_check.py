@@ -22,6 +22,7 @@ import time
 
 binary, workdir = sys.argv[1], sys.argv[2]
 count = int(sys.argv[3]) if len(sys.argv) > 3 else 50000
+os.makedirs(workdir, exist_ok=True)
 db = os.path.join(workdir, "perf.db")
 project = "Perf"
 target_ms = 100

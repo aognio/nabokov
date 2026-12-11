@@ -1,0 +1,50 @@
+From 538ee6947ae20e1708b10da20ec774d7cacaae49 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 17:07:22 +0000
+Subject: [PATCH] Keep a pipeline's first variable usable after the pipeline
+
+A pipeline that starts from a variable or a field, `xs |> f`, bound
+`let _pipe = xs;`, which moved `xs`. A later use of `xs` then failed
+to compile with E0382. Bind the first value like a `let` does, so a
+variable or field access is cloned.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 272e8b7..65f4c72 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -799,7 +799,9 @@ fn expr_to_rust(
+             out.push_line("{");
+             {
+                 let _indent = out.indent();
+-                let first = expr_to_rust(&first_value.value, generics, ctx)?;
++                // Like a `let`: `xs |> f` must leave `xs` (or `p.items`)
++                // whole for a later use.
++                let first = bound_value(&first_value.value, generics, ctx)?;
+                 out.push_line(format!("let {} = {first};", first_value.name));
+                 let mut previous = first_value.name.to_string();
+                 for (assignment, _) in assignments {
+@@ -3387,6 +3389,16 @@ mod tests {
+         assert!(code.contains("let (n, _) = state.clone();"), "{code}");
+     }
+ 
++    #[test]
++    fn a_pipeline_leaves_its_first_variable_usable() {
++        // `xs |> list.length` used to move `xs`, so a second use failed with
++        // E0382 (use of moved value).
++        let code = compile(
++            "fn size(xs: List(Int)) -> Int {\n  case xs {\n    [] -> 0\n    _ -> 1\n  }\n}\npub fn twice(xs: List(Int)) -> Int {\n  let a = xs |> size\n  let b = xs |> size\n  a + b\n}\n",
++        );
++        assert!(code.contains("let _pipe = xs.clone();"), "{code}");
++    }
++
+     #[test]
+     fn generic_function_declares_type_parameters() {
+         let code = compile("pub fn identity(x) {\n  x\n}\n");
+-- 
+2.43.0
+
