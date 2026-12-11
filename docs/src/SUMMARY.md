@@ -37,7 +37,7 @@
 
 # Glust
 
-- [Compatibility suite](glust/compatibility.md)
+- [Compatibility report](glust/compatibility.md)
 - [Local Glust patches](glust/patches.md)
 
 # Validation

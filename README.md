@@ -33,7 +33,7 @@ The spec (§38) lists the documents Nabokov must have. Where each one is:
 |---|---|---|
 | Project overview | this file; book: Introduction | done |
 | Installation guide and build instructions | book: Guide > Install and build | done |
-| Glust compatibility report | book: Glust > Compatibility suite, Local Glust patches | partial: the full report (Glust task G0.10) is not written |
+| Glust compatibility report | book: Glust > Compatibility report, Local Glust patches | done (checked against the 2026-12-11 run) |
 | Architecture overview | `ARCHITECTURE.md`; book: Architecture | done |
 | Domain model specification | book: Domain model (what is built; world, statement and act models come in M4 and M5) | done for M1 and M2 |
 | Database schema | book: The database schema (made from the program, checked) | done |

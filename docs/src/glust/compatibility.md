@@ -1,11 +1,71 @@
-# Glust compatibility suite
+# Glust compatibility report
+
+Glust compiles Gleam to Rust. This page says what works for Nabokov, how
+Gleam maps to Rust, what does not work yet, and the risks. It is checked
+against the suite run of 2026-12-11 (Glust at patch 0044, see
+[Glust patches](patches.md)).
+
+## Summary
+
+- Everything Nabokov uses works: 37 of 37 suite cases pass, and all 188
+  package tests (glue packages, core library, app) and 381 end-to-end
+  checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
+- 44 local patches were needed to get here. They fix generated Rust that
+  did not compile (a value used after it was moved, Rust keywords, some
+  patterns), add missing stdlib functions, and improve the tools (`glust
+  test`, error messages).
+- The main risk is speed, not correctness: lists and dicts are Rust vectors
+  that are copied when reused (see Risks).
+
+## How Gleam maps to Rust
+
+From the Rust that Glust generated for Nabokov (`glust build`, debug):
+
+| Gleam | Rust |
+|---|---|
+| Package and module `a/b` | One crate; module `a_b` in its own file (`nabokov_core_artifact.rs`) |
+| Custom type with one constructor | `struct`, with `#[derive(Clone, Debug, PartialEq)]` |
+| Custom type with several constructors | `enum` with the same derives |
+| `Int`, `Float`, `Bool`, `String` | `i64`, `f64`, `bool`, `String` |
+| `Nil` | `()` |
+| `List(a)` | `Vec<T>`, cloned when a value is used again |
+| `Option(a)`, `Result(a, e)` | Rust's own `Option<T>` and `Result<T, E>`; `gleam/option` and `gleam/result` are thin wrappers over their methods |
+| `Dict(k, v)`, `Set(a)` | `Vec<(K, V)>` and `Vec<K>` |
+| `BitArray` | `Vec<u8>` |
+| Functions as arguments | `impl Fn(..)` parameters |
+| Standard library | Glust's own Rust version of each `gleam/*` module, copied into the crate |
+| `main` | Runs on a new thread with a 1 GiB stack, so deep recursion works (`deep_recursion` case: one million nested calls) |
+
+### Externals and glue packages
+
+A glue package (top-level `glue/`) declares a Rust port the way Gleam
+declares an Erlang one:
+
+```gleam
+@external(erlang, "ports_glust_hash", "sha256_text")
+pub fn sha256_text(text: String) -> String
+```
+
+The Rust function lives in the package's `ports/ports_glust_hash.rs`, and the
+crates it needs are listed in its `glust.toml`:
+
+```toml
+[ffi.mappings]
+sha2 = { crate_name = "sha2", version = "0.10" }
+```
+
+Glust copies the port into the crate and adds the crates to `Cargo.toml`.
+The `erlang` target name is reused so the same file still type-checks with
+the Gleam compiler. Nabokov's glue packages are `glust_fs`, `glust_hash`,
+`glust_json`, `glust_sqlite`, `glust_time` and `glust_uuid`.
+
+## The suite
 
 Unit tests for a Gleam package run with `glust test --path <package>`: every
 public, zero-argument `*_test` function under `test/` runs, failures (a failed
 `let assert`, `panic`, `todo`) are reported one per line, and the command
 exits 1 if any test fails. This needs patch 0004.
 
-## The suite
 
 `tools/glust-compat/` holds one small Gleam program per language feature,
 with the output it must print. `run.sh` transpiles, compiles and runs each
@@ -63,17 +123,47 @@ Result on 2026-12-11, with patches 0001 to 0044: **37 of 37 pass**.
 
 ## Known gaps
 
-These are refused with a clear error, or differ from Gleam, as of patch
-0041. Nabokov uses none of them.
+These are refused, or differ from Gleam, at patch 0044. The first four
+rows were checked again on 2026-12-11 with small programs. Nabokov uses
+none of them.
 
 | Gap | What happens |
 |---|---|
-| A top-level module whose name is a Rust keyword (`src/box.gleam`) | The generated `mod box;` does not compile. A nested one (`src/shapes/box.gleam`) works since patch 0040. |
+| A top-level module whose name is a Rust keyword (`src/box.gleam`) | The generated Rust does not compile ("expected identifier, found reserved keyword `box`"). A nested one (`src/shapes/box.gleam`) works since patch 0040. |
 | Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
-| `echo` with a message that is not a string literal | Glust stops with "not supported yet" |
-| Constants built with a record update or an operator (`"a" <> "b"`) | Glust stops with "not supported yet" |
+| A function call in a case guard (not valid Gleam either) | Glust reports only "Syntax error" with a Rust backtrace, not where or why (G0.35) |
+| `echo` with a message that is not a string literal | Glust stops with "dynamic `echo` messages are not supported yet" |
 | `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
 | `string.inspect` | Missing; `io.debug` and `echo` print Rust's debug form instead of Gleam's |
 | Functions kept in lists, tuples or records | Rust rejects them (a closure is not a `fn` pointer); see the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2` | Work under Glust but not in Gleam; avoid them in portable code |
+
+## Risks
+
+- **Lists are copied.** A Gleam list is a `Vec`, and a list used again is
+  cloned. A loop that rebuilds a list on each step does O(n²) work where
+  Gleam on the BEAM does O(n). Nabokov met this at 50,000 artifacts and
+  worked around it with native stdlib calls (G0.31; details in
+  [Performance at 50,000 artifacts](../validation/performance.md)).
+- **Dicts are lists of pairs.** A lookup reads the whole vector (G0.33). Fine
+  for the small maps Nabokov keeps; slow for large ones.
+- **Error messages.** Some refusals print a Rust backtrace instead of a place
+  in the Gleam file, which makes them hard to act on.
+- **Local patches.** Nabokov depends on 44 patches that are not in Glust's
+  main line yet. Until they are merged, building needs the patched Glust
+  (see [Install and build](../guide/install.md)).
+- **Glust-only stdlib names** compile under Glust but not under Gleam, so
+  they break the promise that the same code type-checks with both.
+
+## Needed improvements
+
+In the order they matter to Nabokov:
+
+1. A persistent list (shared, not copied) or reference-counted vectors, to
+   remove the O(n²) cost (G0.31).
+2. A hash map for `Dict` and `Set` (G0.33).
+3. Errors that point at the Gleam source line for every refusal (G0.35).
+4. `string.inspect`, and `echo` output in Gleam's own form.
+5. The remaining bit array options and the missing stdlib functions above.
+6. Function values inside lists, tuples and records.
