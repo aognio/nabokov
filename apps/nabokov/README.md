@@ -139,3 +139,15 @@ Every change is an event (`CompositionCreated`, `CompositionItemAdded`,
 transaction. Each composition has a version that goes up by one per change;
 a change made from an older version is refused rather than lost. `doctor`
 checks that versions match the events and that item positions have no gaps.
+
+### A composition as a manuscript
+
+`composition export CMP [--headings] [--breaks] [--output FILE [--force]]`
+writes the composition as Markdown: each item's text in order, at its
+pinned revision or its latest one. `--headings` adds each item's title as a
+`##` heading and `--breaks` puts `* * *` between items. The file says it is
+derived: YAML front matter names the composition, its version, the time and
+each piece as `SCN-000002@3`, and an HTML comment before each piece names
+its artifact and revision. Editing the file changes nothing in Nabokov; the
+artifacts stay the source. `--output` does not replace a file unless
+`--force` is given.

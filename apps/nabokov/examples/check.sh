@@ -354,6 +354,35 @@ check "every composition change is an event" \
   "$("$n" events "${cmp[@]}" | awk '{print $4}' | grep -c '^Composition')" 13
 check "doctor passes with compositions" "$(code "$n" doctor --db "$tmp/cmp.db")" 0
 
+# A composition as a Markdown manuscript (M2 N5.5, FR-CMP-006): marked as
+# derived, items in order, each at its pinned or latest revision.
+"$n" revise 2 --content "The keeper burns the ledger." "${cmp[@]}" >/dev/null
+check "export is marked as derived" "$("$n" composition export 1 "${cmp[@]}" | sed -n '2,3p')" "derived: true
+derived_from: CMP-000001"
+check "export follows the item order and the pins" \
+  "$("$n" composition export 1 "${cmp[@]}" | sed -n '/^# Chapter one$/,$p')" "# Chapter one
+
+<!-- SCN-000001 revision 1 -->
+
+The lamp fails at dusk.
+
+<!-- SCN-000002 revision 2 -->
+
+The keeper reads the wet ledger aloud.
+
+<!-- SCN-000003 revision 1 -->
+
+Gulls at dawn."
+check "export of a version that follows the latest shows the new text" \
+  "$("$n" composition export 2 --headings --breaks "${cmp[@]}" | grep -A2 '^## Ledger')" "## Ledger
+
+The keeper burns the ledger."
+check "export --output writes the file" "$("$n" composition export 2 --output "$tmp/ch2.md" "${cmp[@]}")" \
+  "wrote $tmp/ch2.md from CMP-000002 (chapter): \"Chapter one, other version\", 3 items"
+check "export --output keeps an existing file" "$(code "$n" composition export 2 --output "$tmp/ch2.md" "${cmp[@]}")" 1
+check "--pin-current takes no value" \
+  "$("$n" composition add 2 1 --pin-current --note last "${cmp[@]}" | grep '^  4\.')" "  4. SCN-000001  Dusk  (pinned to revision 1)"
+
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
 # without it).

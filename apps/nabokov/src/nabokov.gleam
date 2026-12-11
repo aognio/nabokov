@@ -25,6 +25,7 @@ import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/manuscript
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -156,6 +157,8 @@ fn run(a: Args) -> Result(String, Failure) {
         use p <- usage_then(position_word(position))
         change(db, project, reference, service.AnnotateItem(p, string.join(words, " ")), a)
       })
+    ["composition", "export", reference] ->
+      with_project(a, fn(db, project) { export_composition(db, project, reference, a) })
     ["composition", "pin", reference, position, which] ->
       with_project(a, fn(db, project) {
         use p <- usage_then(position_word(position))
@@ -218,6 +221,8 @@ Commands:
   composition note CMP N [TEXT]   (no TEXT clears the note)
   composition pin CMP N REVISION|current|latest
       items are named by position, from 1; artifacts are never changed
+  composition export CMP [--headings] [--breaks] [--output FILE [--force]]
+      the composition as a Markdown manuscript, marked as derived
   mcp              serve the database to an AI client over MCP (stdio)
   doctor           check the database (integrity, numbers, events, links)
   backup PATH      write a consistent copy, then check it
@@ -1385,6 +1390,36 @@ fn show_composition(db: Connection, project: store.Project, reference: String, a
   case service.find_composition(db, project, reference) {
     Error(f) -> Error(f)
     Ok(c) -> render_composition(db, project, c, a)
+  }
+}
+
+fn export_composition(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case service.find_composition(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(c) -> {
+      let options = manuscript.Options(headings: args.has(a, "headings"), breaks: args.has(a, "breaks"))
+      case service.materialize(db, project, c, options, "nabokov " <> version, context(a)) {
+        Error(f) -> Error(f)
+        Ok(text) ->
+          case args.flag(a, "output") {
+            Error(Nil) -> Ok(string.drop_end(text, 1))
+            Ok(path) ->
+              case glust_fs.kind(path), args.has(a, "force") {
+                glust_fs.File, False -> Error(Refused(path <> " exists; add --force to replace it"))
+                glust_fs.Missing, _ | glust_fs.File, True ->
+                  case glust_fs.write_text(path, text) {
+                    Ok(Nil) ->
+                      Ok("wrote " <> path <> " from " <> service.composition_line(c))
+                    Error(glust_fs.PermissionDenied(_)) -> Error(Refused("cannot write " <> path <> ": permission denied"))
+                    Error(glust_fs.NotFound(_)) -> Error(Refused("cannot write " <> path <> ": its folder does not exist"))
+                    Error(glust_fs.Other(_, message)) -> Error(Refused("cannot write " <> path <> ": " <> message))
+                    Error(_) -> Error(Refused("cannot write " <> path))
+                  }
+                _, _ -> Error(Refused(path <> " is not a file"))
+              }
+          }
+      }
+    }
   }
 }
 

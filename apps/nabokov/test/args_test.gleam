@@ -14,3 +14,11 @@ pub fn repeated_flags_test() {
 pub fn missing_value_test() {
   let assert Error("--kind needs a value") = args.parse(["add", "--kind"])
 }
+
+/// Switches take no value, so the word after one stays a word. A switch
+/// missing from the list silently ate the next word (found in N5.4 with
+/// `--pin-current`).
+pub fn composition_switches_take_no_value_test() {
+  let assert Ok(Args(["composition", "add", "1", "2"], [#("pin-current", "true"), #("headings", "true"), #("breaks", "true")])) =
+    args.parse(["composition", "add", "--pin-current", "1", "--headings", "--breaks", "2"])
+}

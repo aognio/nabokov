@@ -20,6 +20,7 @@ import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
 import nabokov_core/ids
+import nabokov_core/manuscript
 import nabokov_core/kinds.{type Actor, type ArtifactKind, type CanonStatus, type EpistemicStatus}
 import nabokov_core/json
 import nabokov_core/link.{type Link, type LinkType}
@@ -1088,5 +1089,33 @@ pub fn compositions_with(db: Connection, a: Artifact) -> Result(List(#(String, S
   case store.compositions_with(db, a.id) {
     Ok(found) -> Ok(found)
     Error(message) -> Error(Storage(message))
+  }
+}
+
+/// The composition as a Markdown manuscript, marked as derived
+/// (FR-CMP-006): items in order, each at its pinned or latest revision.
+pub fn materialize(
+  db: Connection,
+  project: Project,
+  c: Composition,
+  options: manuscript.Options,
+  generated_by: String,
+  ctx: Context,
+) -> Result(String, Failure) {
+  case view_composition(db, project, c) {
+    Error(f) -> Error(f)
+    Ok(views) ->
+      Ok(manuscript.render(
+        composition.alias(c),
+        c.title,
+        composition.form_code(c.form),
+        c.version,
+        ctx.now,
+        generated_by,
+        list.map(views, fn(v) {
+          manuscript.Piece(v.alias, v.shown_revision, option.is_some(v.item.pin), v.title, v.content)
+        }),
+        options,
+      ))
   }
 }
