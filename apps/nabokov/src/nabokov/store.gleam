@@ -352,6 +352,20 @@ fn describe(reference: Reference) -> String {
   }
 }
 
+/// Artifacts of a project whose current text has this hash, oldest first.
+pub fn with_hash(db: Connection, project_id: String, hash: String) -> Result(List(Artifact), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> columns <> " FROM artifacts WHERE project_id = ? AND content_hash = ? ORDER BY number",
+      [Text(project_id), Text(hash)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_artifacts(rows, [])
+  }
+}
+
 /// Artifacts of a project, oldest first. `kind` "" means every kind.
 pub fn list_artifacts(db: Connection, project_id: String, kind: String) -> Result(List(Artifact), String) {
   let #(filter, params) = case kind {

@@ -210,10 +210,31 @@ fn add(db: Connection, project: store.Project, a: Args) -> Result(String, Failur
           artifact.capture(ctx, project.id, number, input, artifact_id, hash, event_id)
         })
       case captured {
-        Ok(#(a2, _)) -> Ok(show(a2, a))
+        Ok(#(a2, _)) -> {
+          warn_duplicates(db, a2)
+          Ok(show(a2, a))
+        }
         Error(message) -> Error(Refused(message))
       }
     }
+  }
+}
+
+/// FR-ART-012: capturing the same text twice is allowed, but the author
+/// should know. The warning goes to standard error, so `--json` output
+/// stays clean.
+fn warn_duplicates(db: Connection, captured: Artifact) -> Nil {
+  case store.with_hash(db, captured.project_id, captured.content_hash) {
+    Ok(same) ->
+      case list.filter(same, fn(other) { other.id != captured.id }) {
+        [] -> Nil
+        others ->
+          io.println_error(
+            "nabokov: note: the same text is already in "
+            <> string.join(list.map(others, artifact.alias), ", "),
+          )
+      }
+    Error(_) -> Nil
   }
 }
 

@@ -52,8 +52,11 @@ check "search misses the old text" "$("$n" search window)" "no artifacts"
 check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
 check "unknown command" "$(code "$n" frob)" 2
 
+warn=$("$n" add --kind idea --title Copy --content "A keeper who collects lost letters." 2>&1 >/dev/null)
+check "duplicate text named" "$warn" "nabokov: note: the same text is already in SCN-000001"
+
 # Numbers are never reused: a failed add must not use up a number either.
 "$n" add --kind idea --title " " --content x >/dev/null 2>&1
-check "next number after a failed add" "$("$n" add --kind idea --title Next --content x | head -1)" "IDE-000003  Next"
+check "next number after a failed add" "$("$n" add --kind idea --title Next --content x | head -1)" "IDE-000004  Next"
 
 exit $fail
