@@ -34,6 +34,10 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0026 | Keyword names bound by a list pattern (`[_, ref] -> ref`) stay raw identifiers in the body and in guards |
 | 0027 | Generated Rust builds without style warnings (shorthand field patterns, lower-case constants, uses needed only for types, unused names in lifted list checks); 104 warnings before, 0 after |
 | 0028 | A field of a type with several variants (`pet.name`, or `c.lives` after `Cat(..) as c`) is read by matching on the variant |
+| 0029 | `echo` as a pipeline step (`xs \|> echo \|> f`) prints the previous step and passes it on; before it printed an empty line and returned `()` |
+| 0030 | Record calls that mix positional and labelled arguments (`Point(7, label: "a", y: 8)`) keep every field |
+| 0031 | A record built as a `case` subject is wrapped in parentheses, as Rust requires |
+| 0032 | Constants that hold records, lists, tuples with strings, or prelude values (`True`, `Some("x")`) compile: they become functions that build the value |
 
 Apply them with:
 

@@ -6,11 +6,7 @@ pub type Args {
   Args(words: List(String), flags: List(#(String, String)))
 }
 
-// A function, not a constant: Glust cannot yet make a list constant
-// (note glust-list-constants).
-fn switches() -> List(String) {
-  ["json", "help", "force"]
-}
+const switches = ["json", "help", "force"]
 
 pub fn parse(raw: List(String)) -> Result(Args, String) {
   collect(raw, [], [])
@@ -24,7 +20,7 @@ fn collect(
   case raw {
     [] -> Ok(Args(list.reverse(words), list.reverse(flags)))
     ["--" <> name, ..rest] ->
-      case list.contains(switches(), name), rest {
+      case list.contains(switches, name), rest {
         True, _ -> collect(rest, words, [#(name, "true"), ..flags])
         False, [value, ..more] -> collect(more, words, [#(name, value), ..flags])
         False, [] -> Error("--" <> name <> " needs a value")

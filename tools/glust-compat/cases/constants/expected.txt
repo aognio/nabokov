@@ -1,0 +1,13 @@
+home 1
+origin
+pair home
+3
+a,b
+6
+moved 5 0
+9 home
+guard home
+guard origin
+guard greeting
+prelude x
+v1

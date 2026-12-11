@@ -19,25 +19,28 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0028: **26 of 26 pass**.
+Result on 2026-12-11, with patches 0001 to 0032: **29 of 29 pass**.
 
 | Case | Covers |
 |---|---|
 | `alternatives` | Alternative patterns (`4 \| 6 \| 9 \| 11 -> 30`), with lists and with two subjects (patch 0025) |
 | `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019); the same for the last expression of a nested block (patch 0021) |
 | `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
+| `constants` | Constants holding records, lists, tuples, strings and prelude values, used locally, from another module, in guards and as the base of a record update (patch 0032) |
 | `core_shapes` | Shapes that ordinary domain code mixes: string prefix patterns, a field read then the record, case subjects reused in arms, block operands, typed constants, empty lists |
 | `custom_types` | Custom types, labelled and unlabelled fields |
 | `generic_equality` | `==` on values of a type parameter |
 | `deep_recursion` | One million nested calls |
 | `dicts` | `gleam/dict` |
 | `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
+| `echo_pipeline` | `echo` as a pipeline step, with a message, and as an expression (patch 0029) |
 | `enum_fields` | A field of a type with several variants: shared by all variants, or narrowed by `Cat(..) as c` (patch 0028) |
 | `equality` | `==` and `!=` on custom, generic and record types |
 | `ffi_port` | A Rust port called through `@external` |
 | `generics` | Generic functions and types |
 | `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
+| `labelled_arguments` | Record calls with positional, labelled and mixed arguments (patch 0030) |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
 | `modules` | Imports between modules |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
@@ -49,3 +52,15 @@ Result on 2026-12-11, with patches 0001 to 0028: **26 of 26 pass**.
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
 | `update_from_field` | A record update based on a field of another record or tuple (patch 0024) |
+
+## Known gaps
+
+These are refused with a clear error, or differ from Gleam, as of patch
+0032. Nabokov uses none of them.
+
+| Gap | What happens |
+|---|---|
+| Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
+| `echo` with a message that is not a string literal | Glust stops with "not supported yet" |
+| Constants built with a record update or an operator (`"a" <> "b"`) | Glust stops with "not supported yet" |
+| `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
