@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0051, see
+against the suite run of 2026-12-11 (Glust at patch 0052, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 42 of 42 suite cases pass, and all 196
+- Everything Nabokov uses works: 43 of 43 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -27,6 +27,7 @@ From the Rust that Glust generated for Nabokov (`glust build`, debug):
 | Custom type with one constructor | `struct`, with `#[derive(Clone, Debug, PartialEq)]` |
 | Custom type with several constructors | `enum` with the same derives |
 | A field that leads back to its own type (`Node(left: Tree, ..)`, `next: Option(Chain)`) | `Box<T>`; built with `Box::new`, opened by field reads and patterns (patch 0051). A list or dict field is not boxed |
+| A `case` whose value is a function and whose arms are different closures | Each arm in an `Rc<dyn Fn>`, joined into one closure; the function's type parameters become `'static` (patch 0052) |
 | `Int`, `Float`, `Bool`, `String` | `i64`, `f64`, `bool`, `String` |
 | `Nil` | `()` |
 | `List(a)` | `Vec<T>`, cloned when a value is used again |
@@ -80,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0051: **42 of 42 pass**.
+Result on 2026-12-11, with patches 0001 to 0052: **43 of 43 pass**.
 
 | Case | Covers |
 |---|---|
@@ -118,6 +119,7 @@ Result on 2026-12-11, with patches 0001 to 0051: **42 of 42 pass**.
 | `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
 | `recursive_types` | Types that hold themselves: directly (`Node(left: Tree, ..)`), through an `Option`, through another type (`Wrapped` and `Shape`), generically, and imported from another module; nested patterns below them, guards, `let`, field access, record update, a constructor passed as a function (patch 0051) |
 | `record_update_boxed` | Record update (`Link(..c, next: End)`) and a labelled pattern with `..` on a record whose field is boxed (patch 0051) |
+| `closure_arms` | A `case` (and a `True`/`False` case) whose arms return different closures, one capturing a variable, a call, or a function argument; generic and higher-order (patch 0052) |
 | `pipe_from_variable` | A pipeline that starts from a variable or a record field leaves it usable afterwards (patch 0044) |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
@@ -129,7 +131,7 @@ Result on 2026-12-11, with patches 0001 to 0051: **42 of 42 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0051. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0052. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -154,7 +156,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and definition (patch 0048), but not yet the exact
   expression inside it.
-- **Local patches.** Nabokov depends on 51 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 52 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
