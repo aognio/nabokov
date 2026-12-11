@@ -1919,3 +1919,103 @@ pub fn count_artifacts(db: Connection, project_id: String) -> Result(Int, String
     Error(SqlError(message)) -> Error(message)
   }
 }
+
+// Project export (FR-EXP-003) -----------------------------------------------
+
+/// The records of one export file as JSON text, one per line, built by
+/// SQLite itself. `aliases` is a JSON object from artifact id to alias;
+/// `left_out` is a JSON array of artifact ids to leave out (private ones).
+/// Every query has a fixed order, so the same data gives the same lines.
+pub fn export_lines(
+  db: Connection,
+  project_id: String,
+  file: String,
+  aliases: String,
+  left_out: String,
+) -> Result(List(String), String) {
+  let alias_of = fn(column) { "json_extract(?2, '$.\"' || " <> column <> " || '\"')" }
+  let kept = fn(column) { column <> " NOT IN (SELECT value FROM json_each(?3))" }
+  let sql = case file {
+    "revisions.jsonl" ->
+      Ok(
+        "SELECT json_object('artifact', " <> alias_of("r.artifact_id") <> ", 'artifact_id', r.artifact_id,"
+        <> " 'revision', r.revision, 'title', r.title, 'content', r.content, 'content_hash', r.content_hash,"
+        <> " 'created_by', r.created_by, 'created_at', r.created_at)"
+        <> " FROM artifact_revisions r JOIN artifacts a ON a.id = r.artifact_id"
+        <> " WHERE a.project_id = ?1 AND " <> kept("r.artifact_id") <> " ORDER BY a.number, r.revision",
+      )
+    "links.jsonl" ->
+      Ok(
+        "SELECT json_object('id', l.id, 'from', " <> alias_of("l.from_id") <> ", 'from_id', l.from_id,"
+        <> " 'type', l.link_type, 'to', " <> alias_of("l.to_id") <> ", 'to_id', l.to_id, 'note', l.note,"
+        <> " 'epistemic_status', l.epistemic, 'created_by', l.created_by, 'created_at', l.created_at,"
+        <> " 'closed_at', l.closed_at)"
+        <> " FROM links l WHERE l.project_id = ?1 AND " <> kept("l.from_id") <> " AND " <> kept("l.to_id")
+        <> " ORDER BY l.created_at, l.id",
+      )
+    "sources.jsonl" ->
+      Ok(
+        "SELECT json_object('alias', printf('SRC-%06d', s.number), 'id', s.id, 'title', s.title,"
+        <> " 'type', s.source_type, 'author', s.author, 'date', s.date_code, 'url', s.url, 'notes', s.notes,"
+        <> " 'created_by', s.created_by, 'created_at', s.created_at, 'conversation', CASE WHEN c.source_id IS NULL"
+        <> " THEN NULL ELSE json_object('external_id', c.external_id, 'format', c.format, 'content_hash',"
+        <> " c.content_hash, 'imported_at', c.imported_at, 'original', c.original, 'original_hash',"
+        <> " c.original_hash) END)"
+        <> " FROM sources s LEFT JOIN conversations c ON c.source_id = s.id WHERE s.project_id = ?1"
+        <> " AND ?2 = ?2 AND ?3 = ?3 ORDER BY s.number",
+      )
+    "messages.jsonl" ->
+      Ok(
+        "SELECT json_object('source', printf('SRC-%06d', s.number), 'source_id', m.source_id, 'id', m.id,"
+        <> " 'position', m.position, 'speaker', m.speaker, 'sent_at', m.sent_at, 'text', m.text,"
+        <> " 'content_hash', m.content_hash)"
+        <> " FROM messages m JOIN sources s ON s.id = m.source_id WHERE s.project_id = ?1"
+        <> " AND ?2 = ?2 AND ?3 = ?3 ORDER BY s.number, m.position",
+      )
+    "spans.jsonl" ->
+      Ok(
+        "SELECT json_object('id', p.id, 'artifact', " <> alias_of("p.artifact_id") <> ", 'artifact_id',"
+        <> " p.artifact_id, 'source', printf('SRC-%06d', p.source_number), 'source_id', p.source_id,"
+        <> " 'message_id', p.message_id, 'position', p.position, 'start', p.start_offset, 'end', p.end_offset,"
+        <> " 'quote', p.quote, 'quote_hash', p.quote_hash, 'locator', p.locator, 'created_by', p.created_by,"
+        <> " 'created_at', p.created_at)"
+        <> " FROM source_spans p JOIN artifacts a ON a.id = p.artifact_id WHERE p.project_id = ?1 AND "
+        <> kept("p.artifact_id") <> " ORDER BY a.number, p.created_at, p.id",
+      )
+    "compositions.jsonl" ->
+      Ok(
+        "SELECT json_object('alias', printf('CMP-%06d', c.number), 'id', c.id, 'title', c.title, 'form', c.form,"
+        <> " 'notes', c.notes, 'version', c.version, 'created_by', c.created_by, 'created_at', c.created_at,"
+        <> " 'updated_at', c.updated_at, 'items', json((SELECT json_group_array(json(item)) FROM"
+        <> " (SELECT json_object('position', i.position, 'artifact', " <> alias_of("i.artifact_id") <> ","
+        <> " 'artifact_id', i.artifact_id, 'pinned_revision', i.pinned_revision, 'note', i.note) AS item"
+        <> " FROM composition_items i WHERE i.composition_id = c.id AND " <> kept("i.artifact_id")
+        <> " ORDER BY i.position))))"
+        <> " FROM compositions c WHERE c.project_id = ?1 ORDER BY c.number",
+      )
+    "events.jsonl" ->
+      Ok(
+        "SELECT json_object('seq', e.seq, 'id', e.id, 'type', e.event_type, 'aggregate_id', e.aggregate_id,"
+        <> " 'aggregate', " <> alias_of("e.aggregate_id") <> ", 'actor', e.actor, 'occurred_at', e.occurred_at,"
+        <> " 'schema_version', e.schema_version, 'correlation_id', e.correlation_id, 'causation_id',"
+        <> " e.causation_id, 'payload', json(e.payload))"
+        <> " FROM domain_events e WHERE e.project_id = ?1 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
+        <> " WHERE e.aggregate_id = x.value OR instr(e.payload, x.value) > 0) ORDER BY e.seq",
+      )
+    other -> Error("no export file " <> other)
+  }
+  case sql {
+    Error(message) -> Error(message)
+    Ok(query) ->
+      case glust_sqlite.query(db, query, [Text(project_id), Text(aliases), Text(left_out)]) {
+        Error(SqlError(message)) -> Error(message)
+        Ok(rows) ->
+          list.try_map(rows, fn(row) {
+            case row {
+              [Text(line)] -> Ok(line)
+              _ -> Error("unexpected row in the " <> file <> " export")
+            }
+          })
+      }
+  }
+}

@@ -457,6 +457,52 @@ check "restore of the current revision is refused" "$(code "$n" revise 1 --resto
 check "restore with new text is refused" "$(code "$n" revise 1 --restore 2 --content x "${rev[@]}")" 2
 check "doctor passes after a restore" "$(code "$n" doctor --db "$tmp/rev.db")" 0
 
+# Project export (M2 N5.8): FR-EXP-003 to 006. Every record comes out as
+# plain files a reader can check without Nabokov: Markdown with YAML front
+# matter for artifacts, JSON Lines for the rest, a manifest with hashes.
+NABOKOV_API_KEY=sk-fake-export-key ANTHROPIC_API_KEY=sk-ant-fake-export-key "$n" export "$tmp/exp" >/dev/null
+check "export refuses an existing folder" "$(code "$n" export "$tmp/exp")" 1
+check "export leaves no partial folder" "$(ls -d "$tmp"/exp.partial-* 2>/dev/null | wc -l)" 0
+check "export has a file per artifact" "$(ls "$tmp/exp/artifacts" | wc -l)" "$("$n" list --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+check "export has every event" "$(wc -l <"$tmp/exp/events.jsonl")" "$("$n" events --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+check "export files read with standard tools" "$(python3 - "$tmp/exp" <<'PY'
+import json, sys, os, hashlib
+root = sys.argv[1]
+m = json.load(open(os.path.join(root, "manifest.json")))
+bad = [f["path"] for f in m["files"]
+       if hashlib.sha256(open(os.path.join(root, f["path"]), "rb").read()).hexdigest() != f["sha256"]]
+for name in os.listdir(root):
+    if name.endswith(".jsonl"):
+        for line in open(os.path.join(root, name)):
+            json.loads(line)
+for name in os.listdir(os.path.join(root, "artifacts")):
+    text = open(os.path.join(root, "artifacts", name)).read()
+    head, _, body = text[4:].partition("\n---\n\n")
+    fields = {k: json.loads(v) for k, v in (l.split(": ", 1) for l in head.splitlines())}
+    assert fields["alias"] + ".md" == name and "content" not in fields
+    revs = [json.loads(l) for l in open(os.path.join(root, "revisions.jsonl"))]
+    last = [r for r in revs if r["artifact_id"] == fields["id"]][-1]
+    assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
+print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
+PY
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 8 )) files bad: []"
+check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
+"$n" export "$tmp/exp-again" >/dev/null
+check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
+"$n" export "$tmp/exp-conv" --db "$tmp/conv.db" --project Talks >/dev/null
+check "export has conversations, messages and spans" "$(wc -l <"$tmp/exp-conv/messages.jsonl") $(wc -l <"$tmp/exp-conv/spans.jsonl") $(grep -c '"conversation":{' "$tmp/exp-conv/sources.jsonl")" \
+  "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(*[c.execute(q).fetchone()[0] for q in ("select count(*) from messages","select count(*) from source_spans","select count(*) from conversations")])' "$tmp/conv.db")"
+"$n" export "$tmp/exp-cmp" "${cmp[@]}" >/dev/null
+check "export has compositions with items in order" "$(python3 -c 'import json,sys; print([[i["position"] for i in json.loads(l)["items"]] for l in open(sys.argv[1])])' "$tmp/exp-cmp/compositions.jsonl")" \
+  "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print([[r[0] for r in c.execute("select position from composition_items where composition_id=? order by position",(i,))] for (i,) in c.execute("select id from compositions order by number")])' "$tmp/cmp.db")"
+"$n" export "$tmp/exp-rev" "${rev[@]}" >/dev/null
+check "export keeps a full history by hand" "$(grep -c '"artifact":"SCN-000001"' "$tmp/exp-rev/revisions.jsonl") $(grep -c '"restored_from":1' "$tmp/exp-rev/events.jsonl")" "4 1"
+check "export with private material" "$("$n" export "$tmp/exp-ctx" "${ctx[@]}" | grep -o '7 artifacts')" "7 artifacts"
+check "export --exclude-private" "$("$n" export "$tmp/exp-pub" --exclude-private "${ctx[@]}" | grep -o 'left out 1 private artifacts')" "left out 1 private artifacts"
+private_id="$(sed -n 's/^id: "\(.*\)"/\1/p' "$tmp/exp-ctx/artifacts/MEM-000004.md")"
+check "export --exclude-private leaves no trace of it" "$(grep -rl "$private_id\|A private memory\|MEM-000004" "$tmp/exp-pub" | wc -l)" 0
+check "export manifest says private was left out" "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["include_private"], m["private_artifacts_left_out"])' "$tmp/exp-pub/manifest.json")" "False 1"
+
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
 # without it).

@@ -7,6 +7,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import glust_fs
 import glust_hash
 import glust_json
 import glust_sqlite.{type Connection}
@@ -18,6 +19,7 @@ import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
 import nabokov_core/diff
+import nabokov_core/export
 import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
@@ -1281,4 +1283,99 @@ pub fn restore_revision(db: Connection, found: Artifact, number: Int, ctx: Conte
     False -> Ok(store.Revision(number, found.title, found.content, found.content_hash, "", ""))
   })
   save(db, artifact.restore(ctx, found, number, old.title, old.content, old.content_hash, glust_uuid.v7()))
+}
+
+// Project export (FR-EXP-003 to 006) ------------------------------------------
+
+/// Write the project to a new folder `dir`. The files are written to a
+/// sibling folder first and renamed at the end, so a failed export leaves
+/// no half-written `dir`. Only the database is read: no setting, key or
+/// environment variable goes into the export (FR-EXP-005).
+pub fn export_project(
+  db: Connection,
+  project: Project,
+  dir: String,
+  include_private: Bool,
+  generated_by: String,
+  ctx: Context,
+) -> Result(export.Summary, Failure) {
+  use _ <- then(case glust_fs.kind(dir) {
+    glust_fs.Missing -> Ok(Nil)
+    _ -> Error(Refused(dir <> " already exists; export writes a new folder"))
+  })
+  use everything <- then(store.list_artifacts(db, project.id, "") |> storage)
+  let #(private, public) = list.partition(everything, context.is_private)
+  let kept = case include_private {
+    True -> everything
+    False -> public
+  }
+  let left_out = case include_private {
+    True -> []
+    False -> private
+  }
+  let aliases =
+    json.to_string(json.JObject(list.map(kept, fn(a) { #(a.id, json.JString(artifact.alias(a))) })))
+  let left_out_ids = json.to_string(json.string_list(list.map(left_out, fn(a) { a.id })))
+  let staging = dir <> ".partial-" <> glust_uuid.v7()
+  let outcome = {
+    use _ <- then(written(glust_fs.make_dirs(glust_fs.join(staging, "artifacts"))))
+    use artifact_entries <- then(
+      list.try_map(kept, fn(a) {
+        let path = export.artifact_path(a)
+        write_entry(staging, path, export.artifact_markdown(a), 1)
+      }),
+    )
+    use record_entries <- then(
+      list.try_map(export.record_files(), fn(file) {
+        use lines <- then(store.export_lines(db, project.id, file, aliases, left_out_ids) |> storage)
+        let text = case lines {
+          [] -> ""
+          _ -> string.join(lines, "\n") <> "\n"
+        }
+        write_entry(staging, file, text, list.length(lines))
+      }),
+    )
+    let summary =
+      export.Summary(
+        project_id: project.id,
+        project: project.name,
+        exported_at: ctx.now,
+        generated_by: generated_by,
+        include_private: include_private,
+        private_left_out: list.length(left_out),
+        artifacts: list.length(kept),
+        entries: list.append(record_entries, artifact_entries),
+      )
+    use readme <- then(write_entry(staging, "README.md", export.readme(summary), 1))
+    let summary = export.Summary(..summary, entries: [readme, ..summary.entries])
+    use _ <- then(written(glust_fs.write_text(
+      glust_fs.join(staging, "manifest.json"),
+      json.to_pretty_string(export.manifest(summary)) <> "\n",
+    )))
+    use _ <- then(written(glust_fs.rename(staging, dir)))
+    Ok(summary)
+  }
+  case outcome {
+    Ok(summary) -> Ok(summary)
+    Error(f) -> {
+      let _ = glust_fs.delete_dir_all(staging)
+      Error(f)
+    }
+  }
+}
+
+fn write_entry(root: String, path: String, text: String, records: Int) -> Result(export.Entry, Failure) {
+  use _ <- then(written(glust_fs.write_text(glust_fs.join(root, path), text)))
+  Ok(export.Entry(path, records, glust_hash.sha256_text(text)))
+}
+
+fn written(outcome: Result(Nil, glust_fs.FsError)) -> Result(Nil, Failure) {
+  case outcome {
+    Ok(Nil) -> Ok(Nil)
+    Error(glust_fs.PermissionDenied(path)) -> Error(Refused("cannot write " <> path <> ": permission denied"))
+    Error(glust_fs.NotFound(path)) -> Error(Refused("cannot write " <> path <> ": its folder does not exist"))
+    Error(glust_fs.AlreadyExists(path)) -> Error(Refused(path <> " already exists"))
+    Error(glust_fs.Other(path, message)) -> Error(Refused("cannot write " <> path <> ": " <> message))
+    Error(glust_fs.NotText(path)) -> Error(Refused("cannot write " <> path))
+  }
 }

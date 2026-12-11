@@ -14,6 +14,7 @@
 - [The core library](nabokov/core.md)
 - [The MCP server](nabokov/mcp.md)
   - [MCP tool reference](nabokov/mcp-tools.md)
+- [The export format](nabokov/export-format.md)
 
 # Glust
 

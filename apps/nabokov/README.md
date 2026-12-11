@@ -45,6 +45,7 @@ nabokov untag 1 theme:loss && nabokov tags --facet character
 nabokov set 1 --importance high --editorial drafted --language es-PE --metadata '{"pov":"Vera"}'
 nabokov set 1 --language ""   # an empty value clears a detail
 nabokov doctor
+nabokov export lighthouse-export --exclude-private   # plain files, readable without Nabokov
 nabokov backup nabokov-2026-12-11.db
 nabokov restore nabokov-2026-12-11.db --force   # keeps the old file
 ```
@@ -168,6 +169,17 @@ revision. History is never rewritten: after revision 3, restoring 1 makes
 revision 4, and its `ArtifactRevised` event has `restored_from: 1`. Restoring
 the current revision, or one with the same text and title as now, is
 refused.
+
+## Exporting a project
+
+`export DIR` writes the whole project to a new folder as plain files: each
+artifact as Markdown with YAML front matter, and JSON Lines for every
+revision, link, source, message, span, composition and event, with a
+`manifest.json` that holds a SHA-256 for every file. The folder can be read
+without Nabokov; `docs/src/nabokov/export-format.md` (in the book: "The export format")
+describes every file. `--exclude-private` leaves out private material. The
+export never holds keys or settings, and it never replaces an existing
+folder.
 
 ## Context packages
 

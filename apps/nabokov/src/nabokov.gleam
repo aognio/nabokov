@@ -179,6 +179,7 @@ fn run(a: Args) -> Result(String, Failure) {
         use pin <- usage_then(pin_word(which))
         change(db, project, reference, service.PinItem(p, pin), a)
       })
+    ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
     ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
   }
@@ -244,6 +245,8 @@ Commands:
   context build --objective TEXT [--from REF]... [--tag F:V]... [--kind K]...
                 [--depth N] [--max-tokens N] [--include-private]
       a context package for one writing task, within a token budget
+  export DIR [--exclude-private]   the whole project as plain files in a
+      new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
   doctor           check the database (integrity, numbers, events, links)
   backup PATH      write a consistent copy, then check it
@@ -1860,4 +1863,51 @@ fn diff_revisions(
       Ok(string.join(list.append(title, body), "\n"))
     }
   }
+}
+
+/// FR-EXP-003 to 006: `export DIR [--exclude-private]`.
+fn export_project(db: Connection, project: store.Project, dir: String, a: Args) -> Result(String, Failure) {
+  use summary <- result_then(service.export_project(
+    db,
+    project,
+    dir,
+    !args.has(a, "exclude-private"),
+    "nabokov " <> version,
+    context(a),
+  ))
+  let count = fn(path) {
+    case list.find(summary.entries, fn(e) { e.path == path }) {
+      Ok(e) -> e.records
+      Error(Nil) -> 0
+    }
+  }
+  let private = case summary.include_private, summary.private_left_out {
+    True, _ -> ""
+    False, 0 -> "; no private artifacts to leave out"
+    False, n -> "; left out " <> int.to_string(n) <> " private artifacts"
+  }
+  Ok(
+    "exported "
+    <> project.name
+    <> " to "
+    <> dir
+    <> ": "
+    <> int.to_string(summary.artifacts)
+    <> " artifacts, "
+    <> int.to_string(count("revisions.jsonl"))
+    <> " revisions, "
+    <> int.to_string(count("links.jsonl"))
+    <> " links, "
+    <> int.to_string(count("sources.jsonl"))
+    <> " sources, "
+    <> int.to_string(count("messages.jsonl"))
+    <> " messages, "
+    <> int.to_string(count("spans.jsonl"))
+    <> " spans, "
+    <> int.to_string(count("compositions.jsonl"))
+    <> " compositions, "
+    <> int.to_string(count("events.jsonl"))
+    <> " events"
+    <> private,
+  )
 }

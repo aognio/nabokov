@@ -1,0 +1,134 @@
+# The export format
+
+`nabokov export DIR` writes one project to a new folder. The folder is the
+author's archive: it can be read, searched and checked with ordinary tools
+(a text editor, `grep`, `jq`, `sha256sum`, any YAML or JSON reader) and does
+not need Nabokov. This page describes every file (FR-EXP-004).
+
+Format name `nabokov-export`, version 1. A reader should check
+`format_version` in `manifest.json`; a change of meaning raises it.
+
+```text
+DIR/
+  README.md            what each file is, for someone who has never used Nabokov
+  manifest.json        format, project, time, counts, SHA-256 of every file
+  artifacts/ALIAS.md   one file per artifact: YAML front matter, then the text
+  revisions.jsonl      every revision of every artifact
+  links.jsonl          typed links between artifacts
+  sources.jsonl        sources, imported conversations included
+  messages.jsonl       the messages of imported conversations
+  spans.jsonl          the part of a source each artifact came from
+  compositions.jsonl   compositions and their items in order
+  events.jsonl         the append-only log of every change
+```
+
+All text is UTF-8. A `.jsonl` file has one JSON object per line, ending
+with a newline; an empty file has no records. Records are in a fixed order
+(given below), so the same data always gives the same files, byte for byte,
+except the time in `manifest.json` and `README.md`. Ids are UUIDs; aliases
+such as `SCN-000002`, `SRC-000001` and `CMP-000001` are the names the author
+sees. Times are UTC in RFC 3339.
+
+## manifest.json
+
+| Field | Meaning |
+|---|---|
+| `format`, `format_version` | `"nabokov-export"`, `1` |
+| `project` | `id` and `name` |
+| `exported_at`, `generated_by` | when, and which version of Nabokov |
+| `include_private` | `false` when `--exclude-private` was given |
+| `private_artifacts_left_out` | how many private artifacts were left out |
+| `artifacts` | how many artifact files there are |
+| `files` | every other file: `path`, `records` (lines, or 1 for a Markdown file) and `sha256` of its bytes |
+
+`sha256sum` on a file must print the same hash as the manifest.
+
+## artifacts/ALIAS.md
+
+The artifact as it is now. Between the two `---` lines, one field per line;
+each value is written as JSON, which YAML reads the same way. After the
+closing `---` and a blank line comes the artifact's text. The text may hold
+its own `---` lines; only the first closing line ends the front matter.
+
+Fields: `id`, `project_id`, `number`, `alias`, `kind`, `title`,
+`epistemic_status`, `canon_status`, `revision` (the current one),
+`content_hash` (SHA-256 of the text), `tags` (`facet:value`), `dates`
+(`dimension` and `date`, such as `historical` and `2017` or `~1999`),
+`created_by`, `created_at`, `updated_at`, `subtype`, `importance`,
+`language`, `editorial_status` and `metadata` (an object). A missing value
+is `null`.
+
+## revisions.jsonl
+
+Every stored revision, ordered by artifact number, then revision. Fields:
+`artifact` (alias), `artifact_id`, `revision`, `title`, `content`,
+`content_hash`, `created_by`, `created_at`. The last revision of an
+artifact has the same text as its Markdown file. Revisions are never
+removed; a restore adds a new one.
+
+## links.jsonl
+
+Ordered by creation time. Fields: `id`, `from` and `to` (aliases),
+`from_id`, `to_id`, `type` (such as `supports` or `contradicts`), `note`,
+`epistemic_status`, `created_by`, `created_at`, `closed_at` (`null` while
+the link is current; closed links stay).
+
+## sources.jsonl
+
+Ordered by number. Fields: `alias`, `id`, `title`, `type`, `author`, `date`,
+`url`, `notes`, `created_by`, `created_at`, and `conversation`: `null`, or
+for an imported conversation `external_id`, `format`, `content_hash`
+(of the messages), `imported_at`, `original` (the text as it was given) and
+`original_hash`.
+
+## messages.jsonl
+
+Ordered by source, then position. Fields: `source` (alias), `source_id`,
+`id`, `position` (from 1), `speaker`, `sent_at`, `text`, `content_hash`.
+
+## spans.jsonl
+
+Ordered by artifact number. Fields: `id`, `artifact`, `artifact_id`,
+`source`, `source_id`, `message_id`, `position`, `start` and `end` (offsets
+in code points into the message text), `quote`, `quote_hash`, `locator`
+(such as a page), `created_by`, `created_at`.
+
+## compositions.jsonl
+
+Ordered by number. Fields: `alias`, `id`, `title`, `form`, `notes`,
+`version`, `created_by`, `created_at`, `updated_at`, and `items` in order:
+`position`, `artifact`, `artifact_id`, `pinned_revision` (`null` follows
+the latest revision) and `note`.
+
+## events.jsonl
+
+The domain events in the order they happened. Fields: `seq`, `id`, `type`
+(such as `ArtifactCaptured`, `ArtifactRevised`, `CanonDecisionRecorded`),
+`aggregate_id`, `aggregate` (the artifact's alias, or `null`), `actor`
+(`author` or `agent:NAME`), `occurred_at`, `schema_version`,
+`correlation_id`, `causation_id`, `payload` (an object). Canon decisions,
+with their reasons, are events. A restore is an `ArtifactRevised` event
+with `restored_from`.
+
+## Following one artifact by hand
+
+1. Open `artifacts/SCN-000002.md` and copy its `id`.
+2. `grep ID revisions.jsonl` lists every revision, oldest first.
+3. `grep ID events.jsonl` lists every change to it, with who made it and
+   when, and every link or composition change that names it.
+4. `grep ID links.jsonl spans.jsonl compositions.jsonl` shows what it is
+   connected to, where it came from and where it is used.
+
+## Private material
+
+By default the export holds everything. `--exclude-private` leaves out
+every private artifact (an autobiographical memory, or anything tagged
+`privacy:private`): its Markdown file, its revisions, links that touch it,
+its spans, composition items that point at it (so positions may skip a
+number) and every event whose subject is it or whose payload names its id.
+The manifest says how many were left out.
+
+## Secrets
+
+The export reads only the project's records in the database. No setting,
+API key, token or environment variable is ever written to it (FR-EXP-005).
