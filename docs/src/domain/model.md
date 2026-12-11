@@ -1,0 +1,118 @@
+# Domain model
+
+Status: describes what is built on 2026-12-11 (`libs/nabokov_core`). The
+world model, statements, the author model and the act model (spec §14 to
+§18) are planned for milestones M4 and M5 and are not here yet.
+
+## Project
+
+A project is one novel or body of work. Everything below belongs to one
+project, and numbers (`IDE-000001`, `SRC-000001`, `CMP-000001`) count within
+it. A project has a unique name.
+
+## Artifact
+
+The central object: one independently identifiable creative contribution
+(ANNE-P002). It has:
+
+- **Identity:** a UUID that never changes, and a number in the project. Its
+  alias is a prefix from its kind plus the number, so reclassifying an
+  artifact changes the prefix but not the number.
+- **Kind**, one of 14, with its alias prefix:
+
+  | Kind | Prefix | Kind | Prefix |
+  |---|---|---|---|
+  | `idea` | IDE | `scene_draft` | SCN |
+  | `observation` | OBS | `character_insight` | CHR |
+  | `research_note` | NOT | `philosophical_concept` | CON |
+  | `autobiographical_memory` | MEM | `creative_constraint` | CST |
+  | `historical_hypothesis` | HYP | `authorial_decision` | DEC |
+  | `narrative_hypothesis` | HYP | `unresolved_question` | QST |
+  | `dialogue_fragment` | DLG | `methodological_principle` | PRN |
+
+- **Title and text**, with a SHA-256 hash of the text. The title is trimmed;
+  the text is kept exactly as written.
+- **Revision:** every new title or text is a new revision. Revisions are
+  never changed; restoring an old one adds a new revision with its text.
+- **Epistemic status** (how sure it is): `unverified`, `hypothetical`,
+  `supported`, `contested`, `contradicted`, `author_confirmed`,
+  `fictionally_established`. Only the author may use `author_confirmed`.
+- **Canon status** (is it part of the story): `not_applicable`,
+  `exploratory`, `candidate`, `approved`, `superseded`, `rejected`. Agents
+  may set the first three; only the author approves, rejects or
+  supersedes, and only approved work can be superseded.
+- **Tags:** `dimension:value` pairs such as `character:Vera`, with no fixed
+  list. `privacy:private` marks an artifact private; autobiographical
+  memories are private by default.
+- **Dates:** any number of `historical:` and `fictional:` dates. A date can
+  be partial (`2017-11`), approximate (`~2017`), a range (`between 2016 and
+  2018`) or open (`before 2018-06`, `after 2019`); each also gets a lower
+  and upper bound for filtering.
+- **Details** (optional): a subtype (up to 80 characters), importance (`low`,
+  `medium`, `high`, `essential`), a language (BCP 47, such as `es-PE`), an
+  editorial status (`raw`, `drafted`, `revised`, `polished`, `final`) and
+  custom metadata (a JSON object, up to 4,096 bytes).
+- **Who and when:** the actor that created it and each revision, and times.
+
+## Link
+
+A typed, directed link from one artifact to another in the same project,
+with an optional note and its own epistemic status. The 13 types are
+`derived_from`, `inspired_by`, `expands`, `condenses`, `contradicts`,
+`supports`, `revises`, `supersedes`, `combines`, `splits`, `references`,
+`foreshadows` and `explains`. An artifact cannot link to itself, and the
+same open link cannot be made twice. Unlinking closes the link; it is kept.
+
+## Source
+
+Where material came from: a `book`, `article`, `interview`, `video`,
+`document`, `personal_note` or `conversation`, with optional author, date,
+URL and notes. A **conversation** is a source with its messages in order;
+the same messages imported twice give the first source back.
+
+## Source span
+
+Ties an artifact to the place it came from: a range of characters in one
+message of a conversation (counted in Unicode code points), or a locator
+(`p. 112`) and quote in another source. A quote must appear exactly once in
+its message, and the stored quote is always taken from the message.
+
+## Composition
+
+An ordered arrangement of artifacts, such as a chapter (forms: `scene`,
+`sequence`, `chapter`, `act`, `subplot`, `character_arc`, `montage`,
+`manuscript`, `other`). Each item either follows the artifact's latest
+revision or is pinned to one. A composition never copies or changes the
+artifacts it holds, and one artifact can be in many compositions. Its
+version grows with each change, so a change based on an old view is
+refused. A composition can be exported as a manuscript, which is marked as
+derived.
+
+## Actor
+
+Who did something: `author` (the person at the command line), `agent:<name>`
+(an MCP client) or `system`. Every event and revision records its actor.
+
+## Event
+
+Every change is a domain event, written in the same transaction as the
+change and never altered: `ArtifactCaptured`, `ArtifactRevised`,
+`ArtifactClassified`, `ArtifactTagged`, `ArtifactUntagged`,
+`ArtifactDetailsChanged`, `CanonDecisionRecorded`, `CanonChangeRefused`,
+`ArtifactLinked`, `ArtifactUnlinked`, `SourceRegistered`,
+`ConversationImported`, `SourceSpanAttached`, `CompositionCreated`,
+`CompositionItemAdded`, `CompositionItemMoved`, `CompositionItemRemoved`,
+`CompositionItemPinned` and `CompositionItemAnnotated`. Artifacts and links
+can be rebuilt from their events (`doctor --replay`). Creating a project is
+not an event yet.
+
+## Context package
+
+Not stored: built on request for one writing task. From an objective and
+starting artifacts, it adds what they link to, what shares their tags and
+the author's constraints and principles, ranks them by fixed rules and fits
+them in a token budget. It marks approved items as canon. It leaves out
+private items unless the request allows them, and rejected or superseded
+items unless they are among the starting artifacts. It lists every
+omission with its reason. The same request on the same data gives the same
+package.

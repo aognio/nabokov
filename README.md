@@ -35,10 +35,10 @@ The spec (§38) lists the documents Nabokov must have. Where each one is:
 | Installation guide and build instructions | book: Guide > Install and build | done |
 | Glust compatibility report | book: Glust > Compatibility suite, Local Glust patches | partial: the full report (Glust task G0.10) is not written |
 | Architecture overview | `ARCHITECTURE.md`; book: Architecture | done |
-| Domain model specification | book: The core library (module list only) | partial (task N0.4) |
+| Domain model specification | book: Domain model (what is built; world, statement and act models come in M4 and M5) | done for M1 and M2 |
 | Database schema | book: The database schema (made from the program, checked) | done |
 | MCP tool reference | book: MCP tool reference (made from the program, checked) | done |
-| ANNE methodology | none yet | to do (task N0.4, NFR-011) |
+| ANNE methodology | book: ANNE principles (version 0.1.0, draft readings for the owner to review), ANNE in Nabokov | partial: readings need the owner |
 | Prior-art register | none yet | to do |
 | Security model | book: Security model | done |
 | Agent autonomy model | book: Agent autonomy | done |
