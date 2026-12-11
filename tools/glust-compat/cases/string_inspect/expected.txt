@@ -1,0 +1,14 @@
+1
+1.5
+2.0
+"hi\n\"x\""
+True
+Nil
+[1, 2, 3]
+Some(#(1, "a"))
+Point(1, 2)
+Tagged("t", Some(Dot(Point(3, 4))))
+Ok([None, Some(2)])
+Point(5, 6) Point(7, 8)
+True
+1

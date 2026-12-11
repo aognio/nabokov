@@ -1,0 +1,178 @@
+From e5fd2b38a6f6a6b571daeb60cd8da666bc17a06a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:38:24 +0000
+Subject: [PATCH] Add string.inspect, and print io.debug as Gleam does
+
+`string.inspect` was missing, and `io.debug` printed Rust's debug form.
+Both now print a value the way `echo` does since patch 0055: the
+generator knows the value's type at the call, so it builds the text
+there with the same rules. This covers a qualified call, a call through
+`import gleam/string.{inspect}`, a pipeline step, and the function
+passed as a value (`list.map(xs, string.inspect)`), which becomes a
+closure for the argument's type.
+
+`gleam_string::inspect` exists only so the stdlib interface check
+passes; it is not reached from generated code and prints `//rust(..)`
+if it ever is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs             | 71 +++++++++++++++++++
+ .../tests/fixtures_stdlib/src/inspected.gleam | 19 +++++
+ crates/glust-stdlib/src/gleam/string.gleam    |  4 ++
+ crates/glust-stdlib/src/gleam_string.rs       |  8 +++
+ 4 files changed, 102 insertions(+)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/inspected.gleam
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 207f996..23118b4 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -863,6 +863,11 @@ fn expr_code(
+     generics: &mut HashMap<u64, String>,
+     ctx: &Context,
+ ) -> Result<String> {
++    // `string.inspect` or `io.debug` passed as a function value
++    // (`list.map(xs, string.inspect)`): a closure that knows the type.
++    if let Some(printer) = inspecting_function(expr) {
++        return inspecting_closure(printer, &expr.type_(), generics, ctx);
++    }
+     match expr {
+         TypedExpr::Int { value, .. } => Ok(format!("{value}i64")),
+         TypedExpr::Float { value, .. } => Ok(value.to_string()),
+@@ -1251,6 +1256,18 @@ fn render_call(
+     generics: &mut HashMap<u64, String>,
+     ctx: &Context,
+ ) -> Result<String> {
++    // `string.inspect(x)` and `io.debug(x)` print `x` as Gleam does, which
++    // needs its type: build the text here, as `echo` does.
++    if let (Some(printer), [argument]) = (inspecting_function(fun), arguments) {
++        let value = render_arg(argument, generics, ctx)?;
++        let text = inspect_code("&__inspected", &argument.value.type_(), &HashMap::new(), 0, ctx)?;
++        return Ok(match printer {
++            Printer::Inspect => format!("{{\nlet __inspected = {value};\n{text}\n}}"),
++            Printer::Debug => format!(
++                "{{\nlet __inspected = {value};\neprintln!(\"{{}}\", {text});\n__inspected\n}}"
++            ),
++        });
++    }
+     // Constructor calls: `User(id: 5)`, `Green(5)`, `Ok(value)`.
+     if let TypedExpr::Var { name, .. } = fun {
+         if let Some(prelude) = prelude_constructor(name) {
+@@ -1417,6 +1434,60 @@ fn pipe_step_to_rust(
+ /// `echo value` prints the value to standard error and returns it, as Gleam
+ /// does: the place (`src/app.gleam:12`) in grey and the message, then the
+ /// value in Gleam's own text form (see `inspect_code`).
++/// The stdlib functions that print a value in Gleam's form.
++#[derive(Clone, Copy)]
++enum Printer {
++    /// `gleam/string.inspect`: the text.
++    Inspect,
++    /// `gleam/io.debug`: print the text to standard error, return the value.
++    Debug,
++}
++
++/// Whether `fun` is `string.inspect` or `io.debug`, called qualified
++/// (`string.inspect`) or imported by name (`inspect`).
++fn inspecting_function(fun: &TypedExpr) -> Option<Printer> {
++    let (module, name) = match fun {
++        TypedExpr::ModuleSelect {
++            module_name, label, ..
++        } => (module_name.as_str(), label.as_str()),
++        TypedExpr::Var { constructor, .. } => match &constructor.variant {
++            gleam_core::type_::ValueConstructorVariant::ModuleFn { module, name, .. } => {
++                (module.as_str(), name.as_str())
++            }
++            _ => return None,
++        },
++        _ => return None,
++    };
++    match (module, name) {
++        ("gleam/string", "inspect") => Some(Printer::Inspect),
++        ("gleam/io", "debug") => Some(Printer::Debug),
++        _ => None,
++    }
++}
++
++/// `string.inspect` or `io.debug` as a value of type `fn(t) -> ..`.
++fn inspecting_closure(
++    printer: Printer,
++    type_: &Type,
++    generics: &mut HashMap<u64, String>,
++    ctx: &Context,
++) -> Result<String> {
++    let Some((arguments, _)) = fn_parts(type_) else {
++        bail!("string.inspect and io.debug as values need a known function type");
++    };
++    let [argument] = arguments.as_slice() else {
++        bail!("string.inspect and io.debug take one argument");
++    };
++    let rust_type = rust_type_params(argument, generics, &ctx.current_module, ctx)?;
++    let text = inspect_code("&__inspected", argument, &HashMap::new(), 0, ctx)?;
++    Ok(match printer {
++        Printer::Inspect => format!("move |__inspected: {rust_type}| {text}"),
++        Printer::Debug => format!(
++            "move |__inspected: {rust_type}| {{\neprintln!(\"{{}}\", {text});\n__inspected\n}}"
++        ),
++    })
++}
++
+ fn echo_to_rust(
+     value: Option<String>,
+     type_: &Type,
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/inspected.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/inspected.gleam
+new file mode 100644
+index 0000000..40c1e0b
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/inspected.gleam
+@@ -0,0 +1,19 @@
++import gleam/io
++import gleam/list
++import gleam/string.{inspect}
++
++pub type Pair(a, b) {
++  Pair(left: a, right: b)
++}
++
++pub fn texts(xs: List(Pair(Int, String))) -> List(String) {
++  list.map(xs, string.inspect)
++}
++
++pub fn one(p: Pair(Int, String)) -> String {
++  inspect(p) <> string.inspect([p])
++}
++
++pub fn logged(xs: List(Int)) -> List(Int) {
++  io.debug(xs) |> list.map(io.debug)
++}
+diff --git a/crates/glust-stdlib/src/gleam/string.gleam b/crates/glust-stdlib/src/gleam/string.gleam
+index 7107466..8023c7d 100644
+--- a/crates/glust-stdlib/src/gleam/string.gleam
++++ b/crates/glust-stdlib/src/gleam/string.gleam
+@@ -128,3 +128,7 @@ pub fn to_graphemes(string: String) -> List(String) {
+ pub fn crop(from string: String, before substring: String) -> String {
+   todo
+ }
++
++pub fn inspect(term: anything) -> String {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_string.rs b/crates/glust-stdlib/src/gleam_string.rs
+index d32ff7f..7d5ffec 100644
+--- a/crates/glust-stdlib/src/gleam_string.rs
++++ b/crates/glust-stdlib/src/gleam_string.rs
+@@ -234,3 +234,11 @@ mod added_tests {
+         assert_eq!(to_graphemes("añ".into()), vec!["a".to_string(), "ñ".to_string()]);
+     }
+ }
++
++/// Glust prints a value in Gleam's form at the call site, where it knows the
++/// value's type (`string.inspect(x)` becomes generated code, as `echo` does).
++/// This function is only reached if the generator missed a case; it then
++/// prints Rust's form, marked `//rust(..)` so the gap shows.
++pub fn inspect<T: std::fmt::Debug>(term: T) -> String {
++    crate::gleam_inspect::rust(&term)
++}
+-- 
+2.43.0
+

@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0055, see
+against the suite run of 2026-12-11 (Glust at patch 0058, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 45 of 45 suite cases pass, and all 196
+- Everything Nabokov uses works: 47 of 47 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0055: **45 of 45 pass**.
+Result on 2026-12-11, with patches 0001 to 0058: **47 of 47 pass**.
 
 | Case | Covers |
 |---|---|
@@ -126,14 +126,16 @@ Result on 2026-12-11, with patches 0001 to 0055: **45 of 45 pass**.
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
 | `stdlib_lists` | `gleam/list`, `gleam/int` and `gleam/option` functions added in patch 0033, called with Gleam's labels, on custom types too; a `None` whose type nothing fixes (patch 0034) |
+| `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
 | `strings` | Escapes and string functions |
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
+| `unqualified_imports` | Functions and constants imported by name (`import gleam/list.{map}`, `uppercase as up`, `import unq_helper.{limit}`), called, piped, passed as values and used in a guard (patch 0058) |
 | `update_from_field` | A record update based on a field of another record or tuple (patch 0024) |
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0055. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0058. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -142,7 +144,6 @@ of them.
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | `echo` of a `Set`, and floats in exponent form | Printed, but not yet checked against Gleam on Erlang |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
-| `string.inspect` | Missing; `io.debug` prints Rust's debug form. `echo` prints Gleam's form (patch 0055) |
 | Functions kept in lists, tuples or records | Rust rejects them (a closure is not a `fn` pointer); see the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2` | Work under Glust but not in Gleam; avoid them in portable code |
 
@@ -159,7 +160,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 55 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 58 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
@@ -172,6 +173,5 @@ In the order they matter to Nabokov:
 1. A persistent list (shared, not copied) or reference-counted vectors, to
    remove the O(n²) cost (G0.31).
 2. A hash map for `Dict` and `Set` (G0.33).
-3. `string.inspect`, built on the same printing as `echo` (patch 0055).
-4. The remaining bit array options and the missing stdlib functions above.
-5. Function values inside lists, tuples and records.
+3. The remaining bit array options and the missing stdlib functions above.
+4. Function values inside lists, tuples and records.

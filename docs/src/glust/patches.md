@@ -61,6 +61,9 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0053 | A refusal points at the exact expression or pattern Glust could not generate (`src/sized.gleam:8:14: in function ...`), not only at the first line of its definition (patch 0048). CLI tests `a_code_generation_refusal_names_the_file_and_line` and `a_refused_pattern_names_its_own_line_and_column` |
 | 0054 | A custom type with two or more parameters declares them in the order written; before they came from a hash map, so `Three(a, b, c)` could become `Three<V, U, T>` and fields got the wrong types. Test `type_parameters_keep_their_order`, compat case `generic_order` |
 | 0055 | `echo` prints as Gleam does on Erlang: a grey `src/mod.gleam:LINE` header, the message, then the value in Gleam syntax (records without labels, charlists, sorted dicts). Each custom type gets an `__inspect_` function. Test `echo_prints_gleam_text`, compat case `echo_output`, which compares standard error exactly |
+| 0056 | Test fix for 0055: the compile-gate tests build bare crates, which lacked the `gleam_inspect` module that every custom type's `__inspect_` function uses. They now include it |
+| 0057 | `string.inspect` added, and `io.debug` prints as Gleam does, with the printer of 0055; also imported by name, in a pipeline and passed as a function. Stdlib compile-gate fixture `inspected.gleam`, compat case `string_inspect` |
+| 0058 | Functions and constants imported by name (`import m.{f}`, `f as g`) get their module path; before, rustc could not find them. Compile-gate fixture `fixtures_pkg/src/unqualified.gleam`, compat case `unqualified_imports` |
 
 Apply them with:
 

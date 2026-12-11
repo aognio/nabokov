@@ -1,0 +1,142 @@
+From 0253b5682fbbb4cb9cc4ea48e500128d6114fbec Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:40:26 +0000
+Subject: [PATCH] Give functions and constants imported by name their module
+ path
+
+`import shapes.{double}` then `double(2)` generated `double(2i64)`, and
+Rust could not find it: the module is brought in with `use
+crate::shapes;`, never the names. The same held for constants
+(`import config.{limit}`), stdlib functions (`import gleam/list.{map}`)
+and renamed imports (`origin as start`). Nabokov always wrote
+`module.name`, so it never met this.
+
+A variable whose constructor is a function or constant of another
+module now renders as `crate::<module>::<name>`, using the name the
+module gives it, not the local alias.
+
+compile_gate: new fixture `fixtures_pkg/src/unqualified.gleam` (calls,
+a pipeline, a rename, a function value, a plain and a heap constant)
+failed with E0425 before the fix.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs             | 31 +++++++++++++++++--
+ crates/glust-codegen/tests/compile_gate.rs    |  4 +--
+ .../tests/fixtures_pkg/src/shapes.gleam       |  4 +++
+ .../tests/fixtures_pkg/src/unqualified.gleam  | 24 ++++++++++++++
+ 4 files changed, 58 insertions(+), 5 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_pkg/src/unqualified.gleam
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 23118b4..123611a 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -892,6 +892,22 @@ fn expr_code(
+                     return Ok(code);
+                 }
+             }
++            // A function imported by name (`import shapes.{double}`, also
++            // `double as twice`): Rust only knows the module, so give the path.
++            if let gleam_core::type_::ValueConstructorVariant::ModuleFn {
++                module,
++                name: function,
++                ..
++            } = &constructor.variant
++            {
++                if module.as_str() != ctx.current_module {
++                    return Ok(format!(
++                        "crate::{}::{}",
++                        rust_module_name(module),
++                        crate::rust_ident(function)
++                    ));
++                }
++            }
+             if ctx.borrowed_bindings.borrow().contains(name.as_str()) {
+                 let name = crate::rust_ident(name);
+                 if type_is_copy(&constructor.type_) {
+@@ -908,12 +924,21 @@ fn expr_code(
+             } else if let Some(code) = local_constructor_value(name, constructor, ctx) {
+                 Ok(code)
+             } else if let gleam_core::type_::ValueConstructorVariant::ModuleConstant {
+-                literal, ..
++                literal,
++                module,
++                name: constant,
++                ..
+             } = &constructor.variant
+             {
+                 // See `generate_constant`: a string constant is a `&'static
+-                // str` and a constant holding heap values is a function.
+-                Ok(constant_use(var_to_rust(name, ctx), literal))
++                // str` and a constant holding heap values is a function. One
++                // imported by name (`import config.{limit}`) needs its path.
++                let path = if module.as_str() == ctx.current_module {
++                    var_to_rust(name, ctx)
++                } else {
++                    format!("crate::{}::{}", rust_module_name(module), crate::rust_ident(constant))
++                };
++                Ok(constant_use(path, literal))
+             } else if ctx.captured_bindings.borrow().contains(name.as_str())
+                 && !type_is_copy(&constructor.type_)
+             {
+diff --git a/crates/glust-codegen/tests/compile_gate.rs b/crates/glust-codegen/tests/compile_gate.rs
+index 738709d..9bd3177 100644
+--- a/crates/glust-codegen/tests/compile_gate.rs
++++ b/crates/glust-codegen/tests/compile_gate.rs
+@@ -184,8 +184,8 @@ fn typed_multi_module_package_compiles() {
+ 
+     assert_eq!(
+         sources.len(),
+-        3,
+-        "expected shapes, runner and plain modules"
++        4,
++        "expected shapes, runner, plain and unqualified modules"
+     );
+ 
+     let modules = infer_package(&sources, &root).unwrap_or_else(|e| panic!("infer_package: {e}"));
+diff --git a/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam b/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam
+index fdc0134..d4a92d5 100644
+--- a/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam
++++ b/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam
+@@ -22,3 +22,7 @@ pub fn move_point(point: Point, dx: Int) -> Point {
+ pub fn fav_color() -> Color {
+   Red
+ }
++
++pub const step = 2
++
++pub const labels = ["a", "b"]
+diff --git a/crates/glust-codegen/tests/fixtures_pkg/src/unqualified.gleam b/crates/glust-codegen/tests/fixtures_pkg/src/unqualified.gleam
+new file mode 100644
+index 0000000..1f6a52d
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_pkg/src/unqualified.gleam
+@@ -0,0 +1,24 @@
++//// Functions imported by name: called, piped into, renamed and passed as
++//// values, and constants imported by name. Rust only sees `shapes::double`,
++//// so each needs its path.
++import shapes.{type Point, double, labels, origin as start, step as stride}
++
++pub fn quadruple(x: Int) -> Int {
++  x |> double |> double
++}
++
++pub fn first() -> Point {
++  start()
++}
++
++pub fn doubler() -> fn(Int) -> Int {
++  double
++}
++
++pub fn stepped(x: Int) -> Int {
++  x + stride
++}
++
++pub fn first_label() -> List(String) {
++  labels
++}
+-- 
+2.43.0
+

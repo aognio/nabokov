@@ -1,0 +1,2 @@
+Error("no")
+Point(9, 9)
