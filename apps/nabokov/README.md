@@ -1,13 +1,27 @@
-# Nabokov (application draft)
+# nabokov (the program)
 
-First implementation draft, started on 2026-12-10 and paused the same day so
-that the requirements come first. It has never been compiled.
+The command-line shell around `libs/nabokov_core`. It reads the command,
+does the I/O (clock, ids, hashes, SQLite) and calls the pure core. It has no
+Rust code of its own: every crate is reached through a glue package.
 
-- `src/nabokov/domain/`: kinds, identifiers, uncertain dates, artifacts, events.
-- `src/nabokov/support/`: text helpers and a small JSON encoder.
-- `ports/`: Rust adapters for SQLite and the operating system. These will move
-  into glue packages (`../../glue/`), so Nabokov keeps no ports of its own.
+| Module | Job |
+|---|---|
+| `nabokov` | Commands, output, exit codes (0 done, 1 refused, 2 usage, 3 storage) |
+| `nabokov/args` | `--flag value` parsing |
+| `nabokov/store` | SQLite: projects, artifacts, revisions, search, append-only events |
+| `nabokov/schema` | Migrations |
 
-Known problems: `artifact.gleam` calls `string.inspect_int`, which does not
-exist; `dates.gleam` and `ids.gleam` call `int.parse`, which Glust's Gleam
-interface does not offer yet.
+Try it (synthetic text only):
+
+```sh
+glust build --path apps/nabokov && (cd apps/nabokov/.glust && cargo build)
+export NABOKOV_DB=/tmp/demo.db NABOKOV_PROJECT=Demo
+nabokov init && nabokov project create Demo
+nabokov add --kind idea --title "The lighthouse keeper" --content "A keeper who collects lost letters." --tag theme:loss
+nabokov classify 1 scene_draft
+nabokov canon SCN-000001 approved --reason "keep it"
+nabokov search letters
+```
+
+`bash apps/nabokov/examples/check.sh` runs all commands against a fresh
+database and checks the results.

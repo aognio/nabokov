@@ -1,0 +1,481 @@
+//// Nabokov's command-line shell. It reads the command, does the I/O (clock,
+//// ids, hashes, the database) and calls the pure core in nabokov_core.
+//// Exit codes: 0 done, 1 refused by a rule, 2 bad usage, 3 storage error.
+import gleam/int
+import gleam/io
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/string
+import glust_fs/process
+import glust_hash
+import glust_sqlite.{type Connection}
+import glust_time
+import glust_uuid
+import nabokov/args.{type Args}
+import nabokov/store
+import nabokov_core/dates
+import nabokov_core/artifact.{type Artifact, NewArtifact}
+import nabokov_core/event.{type Context, Context}
+import nabokov_core/ids
+import nabokov_core/json
+import nabokov_core/kinds
+import nabokov_core/text
+
+pub const version = "0.1.0"
+
+pub type Failure {
+  Refused(String)
+  Usage(String)
+  Storage(String)
+}
+
+pub fn main() {
+  let code = case args.parse(process.arguments()) {
+    Error(message) -> report(Usage(message))
+    Ok(parsed) ->
+      case run(parsed) {
+        Ok(output) -> {
+          case output {
+            "" -> Nil
+            _ -> io.println(output)
+          }
+          0
+        }
+        Error(failure) -> report(failure)
+      }
+  }
+  process.exit(code)
+}
+
+fn report(failure: Failure) -> Int {
+  case failure {
+    Refused(message) -> {
+      io.println_error("nabokov: " <> message)
+      1
+    }
+    Usage(message) -> {
+      io.println_error("nabokov: " <> message)
+      io.println_error("Run `nabokov help` for the commands.")
+      2
+    }
+    Storage(message) -> {
+      io.println_error("nabokov: " <> message)
+      3
+    }
+  }
+}
+
+fn run(a: Args) -> Result(String, Failure) {
+  case a.words {
+    // `nabokov artifact add` is the long form of `nabokov add`.
+    ["artifact", ..rest] -> run(args.Args(..a, words: rest))
+    [] | ["help"] -> Ok(help())
+    ["version"] -> Ok("nabokov " <> version)
+    ["init"] ->
+      with_db(a, fn(db) {
+        Ok("database ready: " <> db_path(a) <> " (schema version " <> int.to_string(store.schema_version(db)) <> ")")
+      })
+    ["project", "create", name] -> with_db(a, fn(db) { create_project(db, name) })
+    ["project", "list"] -> with_db(a, fn(db) { list_projects(db, a) })
+    ["add"] -> with_project(a, fn(db, project) { add(db, project, a) })
+    ["get", reference] -> with_project(a, fn(db, project) { get(db, project, reference, a) })
+    ["list"] -> with_project(a, fn(db, project) { list_artifacts(db, project, a) })
+    ["search", ..words] ->
+      with_project(a, fn(db, project) { search(db, project, string.join(words, " "), a) })
+    ["revise", reference] ->
+      with_project(a, fn(db, project) { revise(db, project, reference, a) })
+    ["classify", reference, kind] ->
+      with_project(a, fn(db, project) { classify(db, project, reference, kind, a) })
+    ["canon", reference, status] ->
+      with_project(a, fn(db, project) { canon(db, project, reference, status, a) })
+    ["tag", reference, ..tags] ->
+      with_project(a, fn(db, project) { tag(db, project, reference, tags, a) })
+    _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
+  }
+}
+
+fn help() -> String {
+  "nabokov " <> version <> ": keep and classify the fragments of a novel
+
+Commands:
+  init                                  create or upgrade the database
+  project create NAME | project list
+  add --kind KIND --title TITLE [--content TEXT] [--tag facet:value]...
+      [--date historical:DATE | --date fictional:DATE]...
+      [--epistemic STATUS] [--canon STATUS]
+      (without --content, the text is read from standard input)
+  get REF          list [--kind KIND]          search WORDS...
+  revise REF [--title TITLE] [--content TEXT]
+  classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
+  version          help
+
+Options: --db FILE (or NABOKOV_DB; default nabokov.db),
+         --project NAME (or NABOKOV_PROJECT), --as author|agent:NAME, --json
+REF is a number (184), an alias (SCN-000184) or a machine id."
+}
+
+// Setup ---------------------------------------------------------------------
+
+fn db_path(a: Args) -> String {
+  case args.flag(a, "db") {
+    Ok(path) -> path
+    Error(_) ->
+      case process.get_env("NABOKOV_DB") {
+        Ok(path) -> path
+        Error(_) -> "nabokov.db"
+      }
+  }
+}
+
+fn with_db(a: Args, body: fn(Connection) -> Result(String, Failure)) -> Result(String, Failure) {
+  case store.open(db_path(a)) {
+    Error(message) -> Error(Storage(message))
+    Ok(db) -> {
+      let result = body(db)
+      let _ = glust_sqlite.close(db)
+      result
+    }
+  }
+}
+
+fn with_project(
+  a: Args,
+  body: fn(Connection, store.Project) -> Result(String, Failure),
+) -> Result(String, Failure) {
+  let name = case args.flag(a, "project") {
+    Ok(name) -> Ok(name)
+    Error(_) -> process.get_env("NABOKOV_PROJECT")
+  }
+  case name {
+    Error(_) -> Error(Usage("say which project with --project NAME or NABOKOV_PROJECT"))
+    Ok(name) ->
+      with_db(a, fn(db) {
+        case store.find_project(db, name) {
+          Error(message) -> Error(Refused(message))
+          Ok(project) -> body(db, project)
+        }
+      })
+  }
+}
+
+fn context(a: Args) -> Context {
+  Context(
+    actor: kinds.parse_actor(args.flag_or(a, "as", "author")),
+    now: glust_time.now_rfc3339(),
+    correlation_id: glust_uuid.v7(),
+  )
+}
+
+// Commands ------------------------------------------------------------------
+
+fn create_project(db: Connection, name: String) -> Result(String, Failure) {
+  case string.trim(name) {
+    "" -> Error(Usage("a project needs a name"))
+    trimmed ->
+      case store.create_project(db, glust_uuid.v7(), trimmed, glust_time.now_rfc3339()) {
+        Ok(project) -> Ok("created project " <> project.name)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+fn list_projects(db: Connection, a: Args) -> Result(String, Failure) {
+  case store.list_projects(db) {
+    Error(message) -> Error(Storage(message))
+    Ok(projects) ->
+      case args.has(a, "json") {
+        True ->
+          Ok(json.to_string(json.JArray(list.map(projects, fn(p) {
+            json.JObject([
+              #("id", json.JString(p.id)),
+              #("name", json.JString(p.name)),
+              #("created_at", json.JString(p.created_at)),
+            ])
+          }))))
+        False -> Ok(string.join(list.map(projects, fn(p) { p.name }), "\n"))
+      }
+  }
+}
+
+fn add(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case new_artifact(a) {
+    Error(failure) -> Error(failure)
+    Ok(input) -> {
+      let ctx = context(a)
+      let artifact_id = glust_uuid.v7()
+      let event_id = glust_uuid.v7()
+      let hash = glust_hash.sha256_text(input.content)
+      let captured =
+        store.capture(db, project.id, fn(number) {
+          artifact.capture(ctx, project.id, number, input, artifact_id, hash, event_id)
+        })
+      case captured {
+        Ok(#(a2, _)) -> Ok(show(a2, a))
+        Error(message) -> Error(Refused(message))
+      }
+    }
+  }
+}
+
+fn new_artifact(a: Args) -> Result(artifact.NewArtifact, Failure) {
+  let content = case args.flag(a, "content") {
+    Ok(text) -> Ok(text)
+    Error(_) ->
+      case process.read_all_input() {
+        Ok(text) -> Ok(text)
+        Error(_) -> Error(Usage("give the text with --content or on standard input"))
+      }
+  }
+  let kind = case args.flag(a, "kind") {
+    Ok(code) -> result_usage(kinds.parse_kind(code))
+    Error(_) -> Error(Usage("say what kind of artifact with --kind, e.g. --kind idea"))
+  }
+  case
+    content,
+    kind,
+    args.flag(a, "title"),
+    result_usage(kinds.parse_epistemic(args.flag_or(a, "epistemic", "unverified"))),
+    result_usage(kinds.parse_canon(args.flag_or(a, "canon", "not_applicable"))),
+    parse_tags(args.all(a, "tag")),
+    parse_dates(args.all(a, "date"))
+  {
+    Ok(text), Ok(k), Ok(title), Ok(e), Ok(c), Ok(tags), Ok(dated) ->
+      Ok(NewArtifact(k, title, text, e, c, tags, dated))
+    Error(f), _, _, _, _, _, _ -> Error(f)
+    _, Error(f), _, _, _, _, _ -> Error(f)
+    _, _, Error(_), _, _, _, _ -> Error(Usage("give a title with --title"))
+    _, _, _, Error(f), _, _, _ -> Error(f)
+    _, _, _, _, Error(f), _, _ -> Error(f)
+    _, _, _, _, _, Error(f), _ -> Error(f)
+    _, _, _, _, _, _, Error(f) -> Error(f)
+  }
+}
+
+fn result_usage(result: Result(a, String)) -> Result(a, Failure) {
+  case result {
+    Ok(value) -> Ok(value)
+    Error(message) -> Error(Usage(message))
+  }
+}
+
+fn parse_tags(codes: List(String)) -> Result(List(artifact.Tag), Failure) {
+  list.fold(codes, Ok([]), fn(acc, code) {
+    case acc, artifact.parse_tag(code) {
+      Ok(tags), Ok(tag) -> Ok(list.append(tags, [tag]))
+      Error(f), _ -> Error(f)
+      _, Error(message) -> Error(Usage(message))
+    }
+  })
+}
+
+fn parse_dates(codes: List(String)) -> Result(List(artifact.DatedReference), Failure) {
+  list.fold(codes, Ok([]), fn(acc, code) {
+    case acc, split_dimension(code) {
+      Error(f), _ -> Error(f)
+      _, Error(message) -> Error(Usage(message))
+      Ok(found), Ok(reference) -> Ok(list.append(found, [reference]))
+    }
+  })
+}
+
+fn split_dimension(code: String) -> Result(artifact.DatedReference, String) {
+  case text.split_once(code, ":") {
+    Error(_) -> Error("dates look like historical:2017 or fictional:~1999: " <> code)
+    Ok(#(dimension, date)) ->
+      case artifact.parse_dimension(dimension), dates.parse(date) {
+        Ok(d), Ok(fuzzy) -> Ok(artifact.DatedReference(d, fuzzy))
+        Error(message), _ -> Error(message)
+        _, Error(message) -> Error(message)
+      }
+  }
+}
+
+fn find(db: Connection, project: store.Project, reference: String) -> Result(Artifact, Failure) {
+  case ids.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get(db, project.id, r) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case find(db, project, reference) {
+    Ok(found) -> Ok(show(found, a))
+    Error(f) -> Error(f)
+  }
+}
+
+fn list_artifacts(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  let kind = args.flag_or(a, "kind", "")
+  let checked = case kind {
+    "" -> Ok(Nil)
+    code ->
+      case kinds.parse_kind(code) {
+        Ok(_) -> Ok(Nil)
+        Error(message) -> Error(Usage(message))
+      }
+  }
+  case checked {
+    Error(f) -> Error(f)
+    Ok(_) ->
+      case store.list_artifacts(db, project.id, kind) {
+        Error(message) -> Error(Storage(message))
+        Ok(found) -> Ok(show_list(found, a))
+      }
+  }
+}
+
+fn search(db: Connection, project: store.Project, words: String, a: Args) -> Result(String, Failure) {
+  case string.trim(words) {
+    "" -> Error(Usage("say what to search for: nabokov search WORDS"))
+    _ ->
+      case store.search(db, project.id, words) {
+        Error(message) -> Error(Refused(message))
+        Ok(found) -> Ok(show_list(found, a))
+      }
+  }
+}
+
+fn revise(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case find(db, project, reference) {
+    Error(f) -> Error(f)
+    Ok(current) -> {
+      let title = case args.flag(a, "title") {
+        Ok(t) -> Some(t)
+        Error(_) -> None
+      }
+      let content = case args.flag(a, "content") {
+        Ok(text) -> Ok(text)
+        Error(_) ->
+          case title {
+            Some(_) -> Ok(current.content)
+            None ->
+              case process.read_all_input() {
+                Ok(text) -> Ok(text)
+                Error(_) -> Error(Usage("give the new text with --content or on standard input"))
+              }
+          }
+      }
+      case content {
+        Error(f) -> Error(f)
+        Ok(text) ->
+          save(
+            db,
+            artifact.revise(context(a), current, title, text, glust_hash.sha256_text(text), glust_uuid.v7()),
+            a,
+          )
+      }
+    }
+  }
+}
+
+fn classify(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  kind: String,
+  a: Args,
+) -> Result(String, Failure) {
+  case find(db, project, reference), kinds.parse_kind(kind) {
+    Error(f), _ -> Error(f)
+    _, Error(message) -> Error(Usage(message))
+    Ok(current), Ok(k) -> save(db, artifact.classify(context(a), current, k, glust_uuid.v7()), a)
+  }
+}
+
+fn canon(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  status: String,
+  a: Args,
+) -> Result(String, Failure) {
+  case find(db, project, reference), kinds.parse_canon(status), args.flag(a, "reason") {
+    Error(f), _, _ -> Error(f)
+    _, Error(message), _ -> Error(Usage(message))
+    _, _, Error(_) -> Error(Usage("say why with --reason"))
+    Ok(current), Ok(s), Ok(reason) ->
+      save(db, artifact.change_canon(context(a), current, s, reason, glust_uuid.v7()), a)
+  }
+}
+
+fn tag(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  codes: List(String),
+  a: Args,
+) -> Result(String, Failure) {
+  case find(db, project, reference), parse_tags(codes) {
+    Error(f), _ -> Error(f)
+    _, Error(f) -> Error(f)
+    _, Ok([]) -> Error(Usage("give at least one tag, e.g. character:Vera"))
+    Ok(current), Ok(tags) -> save(db, artifact.add_tags(context(a), current, tags, glust_uuid.v7()), a)
+  }
+}
+
+fn save(
+  db: Connection,
+  outcome: Result(#(Artifact, event.DomainEvent), String),
+  a: Args,
+) -> Result(String, Failure) {
+  case outcome {
+    Error(message) -> Error(Refused(message))
+    Ok(#(changed, evt)) ->
+      case store.update(db, changed, evt) {
+        Ok(_) -> Ok(show(changed, a))
+        Error(message) -> Error(Storage(message))
+      }
+  }
+}
+
+// Output --------------------------------------------------------------------
+
+fn show(a: Artifact, options: Args) -> String {
+  case args.has(options, "json") {
+    True -> json.to_string(artifact.snapshot(a))
+    False -> {
+      let tags = case a.tags {
+        [] -> "none"
+        _ -> string.join(list.map(a.tags, artifact.tag_code), ", ")
+      }
+      artifact.alias(a)
+      <> "  "
+      <> a.title
+      <> "\nkind: "
+      <> kinds.kind_code(a.kind)
+      <> ", epistemic: "
+      <> kinds.epistemic_code(a.epistemic)
+      <> ", canon: "
+      <> kinds.canon_code(a.canon)
+      <> ", revision "
+      <> int.to_string(a.revision)
+      <> "\ntags: "
+      <> tags
+      <> "\nid: "
+      <> a.id
+      <> "\n\n"
+      <> a.content
+    }
+  }
+}
+
+fn show_list(found: List(Artifact), options: Args) -> String {
+  case args.has(options, "json") {
+    True -> json.to_string(json.JArray(list.map(found, artifact.snapshot)))
+    False ->
+      case found {
+        [] -> "no artifacts"
+        _ ->
+          string.join(
+            list.map(found, fn(a) {
+              artifact.alias(a) <> "  " <> a.title <> "  [" <> kinds.canon_code(a.canon) <> "]"
+            }),
+            "\n",
+          )
+      }
+  }
+}

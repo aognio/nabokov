@@ -1,0 +1,511 @@
+//// SQLite storage for projects, artifacts and domain events. Every change
+//// to an artifact is written together with its event in one transaction.
+import gleam/int
+import gleam/list
+import gleam/option
+import gleam/string
+import glust_json
+import glust_sqlite.{type Connection, type Value, Int, Null, SqlError, Text}
+import nabokov/schema
+import nabokov_core/artifact.{type Artifact, Artifact, DatedReference}
+import nabokov_core/dates
+import nabokov_core/event.{type DomainEvent}
+import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
+import nabokov_core/json
+import nabokov_core/kinds
+
+pub type Project {
+  Project(id: String, name: String, created_at: String)
+}
+
+/// Open the database file and bring its schema up to date.
+pub fn open(path: String) -> Result(Connection, String) {
+  case glust_sqlite.open(path) {
+    Error(SqlError(message)) -> Error("cannot open " <> path <> ": " <> message)
+    Ok(db) ->
+      case migrate(db) {
+        Ok(_) -> Ok(db)
+        Error(message) -> Error(message)
+      }
+  }
+}
+
+fn migrate(db: Connection) -> Result(Nil, String) {
+  let created =
+    glust_sqlite.execute_batch(
+      db,
+      "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)",
+    )
+  case created {
+    Error(SqlError(message)) -> Error("cannot prepare the database: " <> message)
+    Ok(_) -> apply_all(db, schema.migrations())
+  }
+}
+
+fn apply_all(db: Connection, pending: List(schema.Migration)) -> Result(Nil, String) {
+  case pending {
+    [] -> Ok(Nil)
+    [m, ..rest] -> {
+      let done =
+        glust_sqlite.query(db, "SELECT 1 FROM schema_migrations WHERE version = ?", [
+          Int(m.version),
+        ])
+      case done {
+        Ok([_, ..]) -> apply_all(db, rest)
+        Ok([]) -> {
+          let applied =
+            glust_sqlite.transaction(db, fn(tx) {
+              case glust_sqlite.execute_batch(tx, m.sql) {
+                Error(e) -> Error(e)
+                Ok(_) ->
+                  glust_sqlite.execute(
+                    tx,
+                    "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, datetime('now'))",
+                    [Int(m.version), Text(m.name)],
+                  )
+              }
+            })
+          case applied {
+            Ok(_) -> apply_all(db, rest)
+            Error(SqlError(message)) ->
+              Error("migration " <> int.to_string(m.version) <> " failed: " <> message)
+          }
+        }
+        Error(SqlError(message)) -> Error("cannot read migrations: " <> message)
+      }
+    }
+  }
+}
+
+pub fn schema_version(db: Connection) -> Int {
+  case glust_sqlite.query(db, "SELECT max(version) FROM schema_migrations", []) {
+    Ok([[Int(v)]]) -> v
+    _ -> 0
+  }
+}
+
+// Projects ----------------------------------------------------------------
+
+pub fn create_project(
+  db: Connection,
+  id: String,
+  name: String,
+  now: String,
+) -> Result(Project, String) {
+  let inserted =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.execute(tx, "INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)", [
+          Text(id),
+          Text(name),
+          Text(now),
+        ])
+      {
+        Error(e) -> Error(e)
+        Ok(_) ->
+          glust_sqlite.execute(tx, "INSERT INTO counters (project_id, last_number) VALUES (?, 0)", [
+            Text(id),
+          ])
+      }
+    })
+  case inserted {
+    Ok(_) -> Ok(Project(id, name, now))
+    Error(SqlError(message)) ->
+      case string.contains(message, "UNIQUE") {
+        True -> Error("a project named " <> name <> " already exists")
+        False -> Error("cannot create the project: " <> message)
+      }
+  }
+}
+
+pub fn list_projects(db: Connection) -> Result(List(Project), String) {
+  case glust_sqlite.query(db, "SELECT id, name, created_at FROM projects ORDER BY name", []) {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> Ok(list.filter_map(rows, to_project))
+  }
+}
+
+fn to_project(row: List(Value)) -> Result(Project, Nil) {
+  case row {
+    [Text(id), Text(name), Text(created_at)] -> Ok(Project(id, name, created_at))
+    _ -> Error(Nil)
+  }
+}
+
+pub fn find_project(db: Connection, name: String) -> Result(Project, String) {
+  case
+    glust_sqlite.query(db, "SELECT id, name, created_at FROM projects WHERE name = ?", [Text(name)])
+  {
+    Ok([row]) ->
+      case to_project(row) {
+        Ok(project) -> Ok(project)
+        Error(_) -> Error("the project row for " <> name <> " is damaged")
+      }
+    Ok(_) -> Error("no project named " <> name <> "; create it with: nabokov project create " <> name)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Artifacts ----------------------------------------------------------------
+
+/// Reserve the project's next number and store what `build` makes from it,
+/// in one transaction. If `build` fails, nothing is stored and the number
+/// is not used.
+pub fn capture(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Artifact, DomainEvent), String),
+) -> Result(#(Artifact, DomainEvent), String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_number FROM counters WHERE project_id = ?", [
+          Text(project_id),
+        ])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(a, evt)) ->
+              case
+                glust_sqlite.execute(
+                  tx,
+                  "UPDATE counters SET last_number = ? WHERE project_id = ?",
+                  [Int(a.number), Text(project_id)],
+                )
+              {
+                Error(e) -> Error(e)
+                Ok(_) ->
+                  case insert_artifact(tx, a) {
+                    Error(e) -> Error(e)
+                    Ok(_) ->
+                      case append(tx, evt) {
+                        Error(e) -> Error(e)
+                        Ok(_) -> Ok(#(a, evt))
+                      }
+                  }
+              }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(value) -> Ok(value)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Store a changed artifact and its event, in one transaction.
+pub fn update(db: Connection, a: Artifact, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.execute(
+          tx,
+          "UPDATE artifacts SET kind = ?, title = ?, content = ?, epistemic = ?, canon = ?, revision = ?, content_hash = ?, tags = ?, dates = ?, updated_at = ? WHERE id = ?",
+          [
+            Text(kinds.kind_code(a.kind)),
+            Text(a.title),
+            Text(a.content),
+            Text(kinds.epistemic_code(a.epistemic)),
+            Text(kinds.canon_code(a.canon)),
+            Int(a.revision),
+            Text(a.content_hash),
+            Text(tags_text(a)),
+            Text(dates_text(a)),
+            Text(a.updated_at),
+            Text(a.id),
+          ],
+        )
+      {
+        Error(e) -> Error(e)
+        Ok(_) ->
+          case write_revision_and_search(tx, a) {
+            Error(e) -> Error(e)
+            Ok(_) -> append(tx, evt)
+          }
+      }
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn insert_artifact(tx: Connection, a: Artifact) -> Result(Int, glust_sqlite.SqlError) {
+  case
+    glust_sqlite.execute(
+      tx,
+      "INSERT INTO artifacts (id, project_id, number, kind, title, content, epistemic, canon, revision, content_hash, tags, dates, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [
+        Text(a.id),
+        Text(a.project_id),
+        Int(a.number),
+        Text(kinds.kind_code(a.kind)),
+        Text(a.title),
+        Text(a.content),
+        Text(kinds.epistemic_code(a.epistemic)),
+        Text(kinds.canon_code(a.canon)),
+        Int(a.revision),
+        Text(a.content_hash),
+        Text(tags_text(a)),
+        Text(dates_text(a)),
+        Text(a.created_by),
+        Text(a.created_at),
+        Text(a.updated_at),
+      ],
+    )
+  {
+    Error(e) -> Error(e)
+    Ok(_) -> write_revision_and_search(tx, a)
+  }
+}
+
+/// Keep every revision's text, and keep the search index on the latest.
+fn write_revision_and_search(tx: Connection, a: Artifact) -> Result(Int, glust_sqlite.SqlError) {
+  case
+    glust_sqlite.execute(
+      tx,
+      "INSERT OR IGNORE INTO artifact_revisions (artifact_id, revision, title, content, content_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [Text(a.id), Int(a.revision), Text(a.title), Text(a.content), Text(a.content_hash), Text(a.updated_at)],
+    )
+  {
+    Error(e) -> Error(e)
+    Ok(_) ->
+      case glust_sqlite.execute(tx, "DELETE FROM artifact_search WHERE artifact_id = ?", [Text(a.id)]) {
+        Error(e) -> Error(e)
+        Ok(_) ->
+          glust_sqlite.execute(
+            tx,
+            "INSERT INTO artifact_search (title, content, artifact_id) VALUES (?, ?, ?)",
+            [Text(a.title), Text(a.content), Text(a.id)],
+          )
+      }
+  }
+}
+
+fn append(tx: Connection, evt: DomainEvent) -> Result(Int, glust_sqlite.SqlError) {
+  let causation = case evt.causation_id {
+    option.Some(id) -> Text(id)
+    option.None -> Null
+  }
+  glust_sqlite.execute(
+    tx,
+    "INSERT INTO domain_events (id, event_type, project_id, aggregate_id, actor, occurred_at, schema_version, correlation_id, causation_id, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      Text(evt.id),
+      Text(evt.event_type),
+      Text(evt.project_id),
+      Text(evt.aggregate_id),
+      Text(kinds.actor_code(evt.actor)),
+      Text(evt.occurred_at),
+      Int(evt.schema_version),
+      Text(evt.correlation_id),
+      causation,
+      Text(json.to_string(evt.payload)),
+    ],
+  )
+}
+
+fn tags_text(a: Artifact) -> String {
+  json.to_string(json.string_list(list.map(a.tags, artifact.tag_code)))
+}
+
+fn dates_text(a: Artifact) -> String {
+  json.to_string(
+    json.JArray(
+      list.map(a.dates, fn(d) {
+        json.JArray([
+          json.JString(artifact.dimension_code(d.dimension)),
+          json.JString(dates.to_code(d.date)),
+        ])
+      }),
+    ),
+  )
+}
+
+const columns = "id, project_id, number, kind, title, content, epistemic, canon, revision, content_hash, tags, dates, created_by, created_at, updated_at"
+
+pub fn get(db: Connection, project_id: String, reference: Reference) -> Result(Artifact, String) {
+  let #(where, key) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n))
+    ByMachineId(id) -> #("id = ?", Text(id))
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> columns <> " FROM artifacts WHERE project_id = ? AND " <> where,
+      [Text(project_id), key],
+    )
+  {
+    Ok([row]) -> to_artifact(row)
+    Ok(_) -> Error("no artifact " <> describe(reference) <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn describe(reference: Reference) -> String {
+  case reference {
+    ByNumber(n) -> ids.format_number(n)
+    ByMachineId(id) -> id
+  }
+}
+
+/// Artifacts of a project, oldest first. `kind` "" means every kind.
+pub fn list_artifacts(db: Connection, project_id: String, kind: String) -> Result(List(Artifact), String) {
+  let #(filter, params) = case kind {
+    "" -> #("", [Text(project_id)])
+    _ -> #(" AND kind = ?", [Text(project_id), Text(kind)])
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> columns <> " FROM artifacts WHERE project_id = ?" <> filter <> " ORDER BY number",
+      params,
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_artifacts(rows, [])
+  }
+}
+
+/// Full-text search over titles and contents, best match first.
+pub fn search(db: Connection, project_id: String, words: String) -> Result(List(Artifact), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT "
+        <> qualified_columns()
+        <> " FROM artifact_search s JOIN artifacts a ON a.id = s.artifact_id WHERE artifact_search MATCH ? AND a.project_id = ? ORDER BY rank",
+      [Text(words), Text(project_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error("search failed: " <> message)
+    Ok(rows) -> all_artifacts(rows, [])
+  }
+}
+
+fn qualified_columns() -> String {
+  string.split(columns, ", ")
+  |> list.map(fn(c) { "a." <> c })
+  |> string.join(", ")
+}
+
+fn all_artifacts(rows: List(List(Value)), acc: List(Artifact)) -> Result(List(Artifact), String) {
+  case rows {
+    [] -> Ok(list.reverse(acc))
+    [row, ..rest] ->
+      case to_artifact(row) {
+        Ok(a) -> all_artifacts(rest, [a, ..acc])
+        Error(e) -> Error(e)
+      }
+  }
+}
+
+fn to_artifact(row: List(Value)) -> Result(Artifact, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(kind),
+      Text(title),
+      Text(content),
+      Text(epistemic),
+      Text(canon),
+      Int(revision),
+      Text(content_hash),
+      Text(tags),
+      Text(dated),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case
+        kinds.parse_kind(kind),
+        kinds.parse_epistemic(epistemic),
+        kinds.parse_canon(canon),
+        parse_tags(tags),
+        parse_dates(dated)
+      {
+        Ok(k), Ok(e), Ok(c), Ok(t), Ok(d) ->
+          Ok(Artifact(
+            id,
+            project_id,
+            number,
+            k,
+            title,
+            content,
+            e,
+            c,
+            revision,
+            content_hash,
+            t,
+            d,
+            created_by,
+            created_at,
+            updated_at,
+          ))
+        _, _, _, _, _ -> Error("the stored artifact " <> id <> " is damaged")
+      }
+    _ -> Error("an artifact row has an unexpected shape")
+  }
+}
+
+fn parse_tags(text: String) -> Result(List(artifact.Tag), Nil) {
+  case glust_json.parse(text) {
+    Error(_) -> Error(Nil)
+    Ok(value) ->
+      case glust_json.as_list(value) {
+        Error(_) -> Error(Nil)
+        Ok(items) ->
+          list.fold(items, Ok([]), fn(acc, item) {
+            case acc, glust_json.as_string(item) {
+              Ok(tags), Ok(code) ->
+                case artifact.parse_tag(code) {
+                  Ok(tag) -> Ok(list.append(tags, [tag]))
+                  Error(_) -> Error(Nil)
+                }
+              _, _ -> Error(Nil)
+            }
+          })
+      }
+  }
+}
+
+fn parse_dates(text: String) -> Result(List(artifact.DatedReference), Nil) {
+  case glust_json.parse(text) {
+    Error(_) -> Error(Nil)
+    Ok(value) ->
+      case glust_json.as_list(value) {
+        Error(_) -> Error(Nil)
+        Ok(items) ->
+          list.fold(items, Ok([]), fn(acc, item) {
+            case acc, glust_json.as_list(item) {
+              Ok(found), Ok([dimension, date]) ->
+                case glust_json.as_string(dimension), glust_json.as_string(date) {
+                  Ok(dim_code), Ok(date_code) ->
+                    case artifact.parse_dimension(dim_code), dates.parse(date_code) {
+                      Ok(dim), Ok(d) -> Ok(list.append(found, [DatedReference(dim, d)]))
+                      _, _ -> Error(Nil)
+                    }
+                  _, _ -> Error(Nil)
+                }
+              _, _ -> Error(Nil)
+            }
+          })
+      }
+  }
+}
+
+pub fn count_events(db: Connection, project_id: String) -> Int {
+  case
+    glust_sqlite.query(db, "SELECT count(*) FROM domain_events WHERE project_id = ?", [
+      Text(project_id),
+    ])
+  {
+    Ok([[Int(n)]]) -> n
+    _ -> 0
+  }
+}

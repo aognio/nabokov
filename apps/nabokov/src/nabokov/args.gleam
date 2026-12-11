@@ -1,0 +1,68 @@
+//// Command-line arguments: positional words and `--flag value` options.
+//// `--json` takes no value. A flag given twice keeps every value.
+import gleam/list
+
+pub type Args {
+  Args(words: List(String), flags: List(#(String, String)))
+}
+
+// A function, not a constant: Glust cannot yet make a list constant
+// (note glust-list-constants).
+fn switches() -> List(String) {
+  ["json", "help"]
+}
+
+pub fn parse(raw: List(String)) -> Result(Args, String) {
+  collect(raw, [], [])
+}
+
+fn collect(
+  raw: List(String),
+  words: List(String),
+  flags: List(#(String, String)),
+) -> Result(Args, String) {
+  case raw {
+    [] -> Ok(Args(list.reverse(words), list.reverse(flags)))
+    ["--" <> name, ..rest] ->
+      case list.contains(switches(), name), rest {
+        True, _ -> collect(rest, words, [#(name, "true"), ..flags])
+        False, [value, ..more] -> collect(more, words, [#(name, value), ..flags])
+        False, [] -> Error("--" <> name <> " needs a value")
+      }
+    [word, ..rest] -> collect(rest, [word, ..words], flags)
+  }
+}
+
+/// The last value of a flag.
+pub fn flag(args: Args, name: String) -> Result(String, Nil) {
+  list.fold(args.flags, Error(Nil), fn(found, pair) {
+    case pair.0 == name {
+      True -> Ok(pair.1)
+      False -> found
+    }
+  })
+}
+
+pub fn flag_or(args: Args, name: String, default: String) -> String {
+  case flag(args, name) {
+    Ok(value) -> value
+    Error(_) -> default
+  }
+}
+
+/// Every value of a repeatable flag, in order.
+pub fn all(args: Args, name: String) -> List(String) {
+  list.filter_map(args.flags, fn(pair) {
+    case pair.0 == name {
+      True -> Ok(pair.1)
+      False -> Error(Nil)
+    }
+  })
+}
+
+pub fn has(args: Args, name: String) -> Bool {
+  case flag(args, name) {
+    Ok(_) -> True
+    Error(_) -> False
+  }
+}

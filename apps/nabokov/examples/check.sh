@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# End-to-end check of the nabokov program: builds it, runs every command
+# against a fresh database in a temporary folder and checks the output,
+# exit codes and the append-only event log. Synthetic demo text only.
+# Run by tools/glue-test.sh, or alone: bash apps/nabokov/examples/check.sh
+set -u
+here="$(cd "$(dirname "$0")/.." && pwd)"
+target="${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}/glue-target}"
+log="$here/.build.log"
+{ glust build --path "$here" && (cd "$here/.glust" && CARGO_TARGET_DIR="$target" cargo build -q); } >"$log" 2>&1 || {
+  tail -20 "$log"; exit 1; }
+n="$target/debug/nabokov"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export NABOKOV_DB="$tmp/demo.db" NABOKOV_PROJECT=Demo
+fail=0
+check() { if [ "$2" == "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$3], got [$2]"; fail=1; fi; }
+code() { "$@" >/dev/null 2>&1; echo $?; }
+
+check "version" "$("$n" version)" "nabokov 0.1.0"
+check "init" "$(code "$n" init)" 0
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 1"
+check "project create" "$("$n" project create Demo)" "created project Demo"
+check "duplicate project refused" "$(code "$n" project create Demo)" 1
+check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
+
+first=$("$n" add --kind idea --title "  The lighthouse keeper " --content "A keeper who collects lost letters." \
+  --tag theme:loss --tag theme:loss --tag place:coast --date fictional:~1999 | head -3)
+check "add prints alias and title" "$(echo "$first" | head -1)" "IDE-000001  The lighthouse keeper"
+check "duplicate tags dropped" "$(echo "$first" | sed -n 3p)" "tags: theme:loss, place:coast"
+check "add from stdin" "$(echo "Rain on the window." | "$n" add --kind scene_draft --title Rain | head -1)" "SCN-000002  Rain"
+check "bad kind is a usage error" "$(code "$n" add --kind poem --title X --content Y)" 2
+check "empty title refused" "$(code "$n" add --kind idea --title " " --content Y)" 1
+check "long form" "$("$n" artifact list | wc -l | tr -d ' ')" 2
+check "list" "$("$n" list | wc -l | tr -d ' ')" 2
+check "list by kind" "$("$n" list --kind scene_draft)" "SCN-000002  Rain  [not_applicable]"
+
+check "classify keeps the number" "$("$n" classify 1 scene_draft | head -1)" "SCN-000001  The lighthouse keeper"
+check "old alias still finds it" "$("$n" get IDE-000001 | head -1)" "SCN-000001  The lighthouse keeper"
+check "agent cannot approve" "$(code "$n" canon 1 approved --reason ok --as agent:researcher)" 1
+check "agent may propose" "$("$n" canon 1 candidate --reason maybe --as agent:researcher | sed -n 2p)" \
+  "kind: scene_draft, epistemic: unverified, canon: candidate, revision 1"
+check "author approves" "$(code "$n" canon 1 approved --reason keep)" 0
+check "approved may go back to candidate" "$(code "$n" canon 1 candidate --reason x)" 0
+check "only approved can be superseded" "$(code "$n" canon 2 superseded --reason x)" 1
+
+check "revise" "$("$n" revise 2 --content "Rain on the glass." | sed -n 2p)" \
+  "kind: scene_draft, epistemic: unverified, canon: not_applicable, revision 2"
+check "same text refused" "$(code "$n" revise 2 --content "Rain on the glass.")" 1
+check "tag" "$("$n" tag 2 character:Vera | sed -n 3p)" "tags: character:Vera"
+check "search finds the latest text" "$("$n" search glass)" "SCN-000002  Rain  [not_applicable]"
+check "search misses the old text" "$("$n" search window)" "no artifacts"
+check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
+check "unknown command" "$(code "$n" frob)" 2
+
+# Numbers are never reused: a failed add must not use up a number either.
+"$n" add --kind idea --title " " --content x >/dev/null 2>&1
+check "next number after a failed add" "$("$n" add --kind idea --title Next --content x | head -1)" "IDE-000003  Next"
+
+exit $fail

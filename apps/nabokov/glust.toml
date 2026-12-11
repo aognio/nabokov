@@ -2,9 +2,6 @@
 name = "nabokov"
 version = "0.1.0"
 
-# Crates used by the Rust ports in ports/. Every entry is linked into the
-# generated Cargo.toml.
+# The app has no Rust ports of its own: every crate is reached through a
+# glue package in glue/.
 [ffi.mappings]
-rusqlite = { crate_name = "rusqlite", version = "0.37", features = ["bundled"] }
-uuid = { crate_name = "uuid", version = "1", features = ["v7"] }
-sha2 = { crate_name = "sha2", version = "0.10" }

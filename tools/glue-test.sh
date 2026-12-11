@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs `glust test` for every glue package (glue/glust_*) and library
-# (libs/*), then the package's examples/check.sh if it has one.
+# Runs `glust test` for every glue package (glue/glust_*), library and app
+# (libs/*, apps/*), then the package's examples/check.sh if it has one.
 # Usage: glue-test.sh [name-or-path...]  A bare name means glue/<name>;
 # a path such as libs/nabokov_core is taken from the repo root.
 # Needs `glust` and `cargo` on PATH. Builds share one Cargo target folder
@@ -12,7 +12,7 @@ export CARGO_TARGET_DIR="${GLUE_TEST_TARGET:-${TMPDIR:-/tmp}/glue-target}"
 cd "$here"
 packages=()
 for a in "$@"; do case "$a" in */*) packages+=("${a%/}");; *) packages+=("glue/$a");; esac; done
-[ ${#packages[@]} -eq 0 ] && packages=(glue/glust_*/ libs/*/)
+[ ${#packages[@]} -eq 0 ] && packages=(glue/glust_*/ libs/*/ apps/*/)
 failed=0
 for p in "${packages[@]}"; do
   p="${p%/}"

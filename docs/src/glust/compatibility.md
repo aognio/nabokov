@@ -19,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-10, with patches 0001 to 0013: **18 of 18 pass**.
+Result on 2026-12-10, with patches 0001 to 0015: **18 of 18 pass**.
 
 | Case | Covers |
 |---|---|

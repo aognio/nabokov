@@ -1,0 +1,99 @@
+From 689ec7f78ab4ae5db94a05868da3a4aa2b16def5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 23:57:59 +0000
+Subject: [PATCH] Let a closure return a captured value more than once
+
+`list.map(xs, fn(_) { fixed })` failed with E0507: the closure body
+returned its captured `fixed` by moving it, which makes the closure
+`FnOnce`, while `map` calls it many times. While a closure body is
+rendered, its captured non-Copy variables are now cloned on use.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs   |  6 ++++++
+ crates/glust-codegen/src/typed.rs | 20 ++++++++++++++++++++
+ 2 files changed, 26 insertions(+)
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index 34fc58a..5616e05 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -36,6 +36,10 @@ pub(crate) struct Context {
+     /// bindings are Rust references and must be dereferenced (Copy types) or
+     /// cloned (everything else) on use.
+     pub(crate) borrowed_bindings: std::cell::RefCell<HashSet<String>>,
++    /// Variables a closure captured, while its body is rendered. The closure
++    /// owns them and may run many times (`Fn`), so a use that would move one
++    /// out (`fn(_) { fixed }`) clones it instead.
++    pub(crate) captured_bindings: std::cell::RefCell<HashSet<String>>,
+     /// Routing for `@external(erlang, MODULE, FN)` bindings whose `MODULE`
+     /// names neither `std` nor a `ports_*` port. Maps the Gleam-side module
+     /// string to the crate-local port module that implements it
+@@ -68,6 +72,7 @@ impl Context {
+             current_module: String::new(),
+             interfaces: HashMap::new(),
+             borrowed_bindings: std::cell::RefCell::new(HashSet::new()),
++            captured_bindings: std::cell::RefCell::new(HashSet::new()),
+             external_routing: HashMap::new(),
+         };
+ 
+@@ -103,6 +108,7 @@ impl Context {
+             current_module: module_name.to_string(),
+             interfaces: interfaces.clone(),
+             borrowed_bindings: std::cell::RefCell::new(HashSet::new()),
++            captured_bindings: std::cell::RefCell::new(HashSet::new()),
+             external_routing: HashMap::new(),
+         };
+ 
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index f6f9a4a..5f92023 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -659,6 +659,10 @@ fn expr_to_rust(
+                 }
+             } else if let Some(path) = imported_record_path(name, constructor, ctx) {
+                 Ok(path)
++            } else if ctx.captured_bindings.borrow().contains(name.as_str())
++                && !type_is_copy(&constructor.type_)
++            {
++                Ok(format!("{}.clone()", var_to_rust(name, ctx)))
+             } else {
+                 Ok(var_to_rust(name, ctx))
+             }
+@@ -753,10 +757,18 @@ fn expr_to_rust(
+             for name in &unborrowed {
+                 ctx.borrowed_bindings.borrow_mut().remove(name.as_str());
+             }
++            let newly_captured: Vec<_> = captures
++                .iter()
++                .filter(|(name, _)| ctx.captured_bindings.borrow_mut().insert(name.to_string()))
++                .map(|(name, _)| name.to_string())
++                .collect();
+             let result = {
+                 let _indent = out.indent();
+                 emit_statements(&mut out, body, generics, ctx)
+             };
++            for name in &newly_captured {
++                ctx.captured_bindings.borrow_mut().remove(name.as_str());
++            }
+             for name in &unborrowed {
+                 ctx.borrowed_bindings.borrow_mut().insert(name.clone());
+             }
+@@ -2593,6 +2605,14 @@ mod tests {
+         assert!(code.contains("match a.t.clone()"), "{code}");
+     }
+ 
++    #[test]
++    fn closures_may_return_a_capture_many_times() {
++        let code = compile(
++            "fn twice(f: fn(Int) -> String) -> String {\n  f(1) <> f(2)\n}\n\npub fn f(s: String) -> String {\n  twice(fn(_) { s })\n}\n",
++        );
++        assert!(code.contains("s.clone()\n"), "{code}");
++    }
++
+     #[test]
+     fn renders_record_update() {
+         let code = compile(
+-- 
+2.43.0
+
