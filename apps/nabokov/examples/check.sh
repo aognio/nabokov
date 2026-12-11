@@ -19,7 +19,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 2"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 3"
 check "project create" "$("$n" project create Demo)" "created project Demo"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
@@ -96,8 +96,21 @@ check "fictional is a separate dimension" "$("$n" list --fictional 2017)" "no ar
 check "search with a date range" "$("$n" search synthetic --historical 2019 | head -1 | awk '{print $3}')" "2019"
 check "bad date refused" "$(code "$n" list --historical 2017-13)" 2
 
+# Links (N2.5). SCN-000001 and SCN-000002 exist; RES-000005 is a dated note.
+check "link" "$("$n" link 1 supports 2 --note "same harbour")" "linked SCN-000001 supports SCN-000002"
+check "get shows the outgoing link" "$("$n" get 1 | tail -1)" "  -> supports SCN-000002  (same harbour)"
+check "get shows the incoming link" "$("$n" get 2 | tail -1)" "  <- supports SCN-000001  (same harbour)"
+check "same link twice refused" "$(code "$n" link 1 supports 2)" 1
+check "self-link refused" "$(code "$n" link 1 explains 1)" 1
+check "unknown link type refused" "$(code "$n" link 1 loves 2)" 2
+check "rename keeps the link" "$("$n" revise 1 --title "The keeper" >/dev/null; "$n" get 2 | tail -1)" "  <- supports SCN-000001  (same harbour)"
+check "unlink" "$("$n" unlink 1 supports 2)" "unlinked SCN-000001 supports SCN-000002"
+check "unlinked link no longer current" "$("$n" get 2 --json | grep -o '"links":\[\]')" '"links":[]'
+check "unlink is in the event log" "$("$n" events --artifact 1 | tail -1 | awk '{print $4}')" "ArtifactUnlinked"
+check "unlink twice refused" "$(code "$n" unlink 1 supports 2)" 1
+
 # Migration 0002 on an older database: take the column away again, as a
-# schema-1 file would be, and let `init` upgrade it. The actors must come
+# schema-1 file would be, and let `init` upgrade it (0003 is already there). The actors must come
 # back from the event log, not as "unknown". (Needs python3 for sqlite.)
 if command -v python3 >/dev/null; then
   old="$NABOKOV_DB.old"; cp "$NABOKOV_DB" "$old"
@@ -108,7 +121,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to schema 2" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 2"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 3"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 

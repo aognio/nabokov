@@ -1,0 +1,76 @@
+import gleam/list
+import gleam/option.{None, Some}
+import nabokov_core/artifact.{type Artifact, Artifact, NewArtifact}
+import nabokov_core/event.{Context}
+import nabokov_core/kinds.{Author, Idea, NotApplicable, Supported, Unverified}
+import nabokov_core/link.{Contradicts, Supports}
+
+fn ctx() {
+  Context(Author, "2026-12-11T01:00:00Z", "corr")
+}
+
+fn make(id: String, number: Int) -> Artifact {
+  let new =
+    NewArtifact(
+      kind: Idea,
+      title: "Fragment " <> id,
+      content: "Synthetic text.",
+      epistemic: Unverified,
+      canon: NotApplicable,
+      tags: [],
+      dates: [],
+    )
+  let assert Ok(#(a, _)) = artifact.capture(ctx(), "p1", number, new, id, "h", "e")
+  a
+}
+
+pub fn every_link_type_round_trips_test() {
+  let assert 13 = list.length(link.all_types())
+  let assert True =
+    list.all(link.all_types(), fn(t) { link.parse_type(link.type_code(t)) == Ok(t) })
+  let assert Error(_) = link.parse_type("loves")
+}
+
+pub fn link_records_ids_and_event_test() {
+  let assert Ok(#(l, evt)) =
+    link.link(ctx(), make("a", 1), Supports, make("b", 2), "same harbour", Supported, [], "l1", "e1")
+  let assert "a" = l.from_id
+  let assert "b" = l.to_id
+  let assert "same harbour" = l.note
+  let assert True = link.is_open(l)
+  let assert "ArtifactLinked" = evt.event_type
+  let assert "a" = evt.aggregate_id
+}
+
+pub fn self_link_refused_test() {
+  let a = make("a", 1)
+  let assert Error("an artifact cannot link to itself") =
+    link.link(ctx(), a, Supports, a, "", Unverified, [], "l1", "e1")
+}
+
+pub fn other_project_refused_test() {
+  let other = Artifact(..make("b", 2), project_id: "p2")
+  let assert Error("both artifacts must be in the same project") =
+    link.link(ctx(), make("a", 1), Supports, other, "", Unverified, [], "l1", "e1")
+}
+
+pub fn duplicate_open_link_refused_but_other_type_allowed_test() {
+  let a = make("a", 1)
+  let b = make("b", 2)
+  let assert Ok(#(first, _)) = link.link(ctx(), a, Supports, b, "", Unverified, [], "l1", "e1")
+  let assert Error(_) = link.link(ctx(), a, Supports, b, "", Unverified, [first], "l2", "e2")
+  let assert Ok(_) = link.link(ctx(), a, Contradicts, b, "", Unverified, [first], "l3", "e3")
+}
+
+pub fn unlink_closes_once_test() {
+  let assert Ok(#(l, _)) =
+    link.link(ctx(), make("a", 1), Supports, make("b", 2), "", Unverified, [], "l1", "e1")
+  let assert Ok(#(closed, evt)) = link.unlink(ctx(), l, "e2")
+  let assert Some(_) = closed.closed_at
+  let assert "ArtifactUnlinked" = evt.event_type
+  let assert Error(_) = link.unlink(ctx(), closed, "e3")
+  // After closing, the same link may be made again.
+  let assert Ok(_) =
+    link.link(ctx(), make("a", 1), Supports, make("b", 2), "", Unverified, [closed], "l4", "e4")
+  let assert None = l.closed_at
+}

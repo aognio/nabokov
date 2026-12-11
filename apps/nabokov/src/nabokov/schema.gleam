@@ -9,6 +9,7 @@ pub fn migrations() -> List(Migration) {
   [
     Migration(1, "artifacts and events", migration_0001),
     Migration(2, "who made each revision", migration_0002),
+    Migration(3, "links between artifacts", migration_0003),
   ]
 }
 
@@ -94,4 +95,24 @@ UPDATE artifact_revisions SET created_by = COALESCE((
           AND json_extract(e.payload, '$.revision') = artifact_revisions.revision))
   ORDER BY e.seq LIMIT 1
 ), 'unknown');
+"
+
+/// FR-LNK-001 to 004: typed links by machine id. A closed link keeps its
+/// row; `closed_at` says when it stopped being current.
+const migration_0003 = "
+CREATE TABLE links (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  from_id TEXT NOT NULL REFERENCES artifacts(id),
+  to_id TEXT NOT NULL REFERENCES artifacts(id),
+  link_type TEXT NOT NULL,
+  note TEXT NOT NULL,
+  epistemic TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  closed_at TEXT,
+  CHECK (from_id <> to_id)
+);
+CREATE INDEX links_from ON links(from_id);
+CREATE INDEX links_to ON links(to_id);
 "

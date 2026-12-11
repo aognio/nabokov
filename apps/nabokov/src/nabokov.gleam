@@ -20,6 +20,7 @@ import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/ids
 import nabokov_core/json
 import nabokov_core/kinds
+import nabokov_core/link.{type Link}
 import nabokov_core/text
 
 pub const version = "0.1.0"
@@ -90,6 +91,10 @@ fn run(a: Args) -> Result(String, Failure) {
     ["canon", reference, status] ->
       with_project(a, fn(db, project) { canon(db, project, reference, status, a) })
     ["events"] -> with_project(a, fn(db, project) { events(db, project, a) })
+    ["link", from, link_type, to] ->
+      with_project(a, fn(db, project) { link_artifacts(db, project, from, link_type, to, a) })
+    ["unlink", from, link_type, to] ->
+      with_project(a, fn(db, project) { unlink_artifacts(db, project, from, link_type, to, a) })
     ["history", reference] ->
       with_project(a, fn(db, project) { history(db, project, reference, a) })
     ["show", reference, revision] ->
@@ -116,6 +121,9 @@ Commands:
                --historical DATE --fictional DATE (e.g. 2017, 2016..2018)
   revise REF [--title TITLE] [--content TEXT]
   history REF      show REF REVISION      events [--artifact REF]
+  link FROM TYPE TO [--note TEXT] [--epistemic STATUS]    unlink FROM TYPE TO
+      TYPE: derived_from inspired_by expands condenses contradicts supports
+            revises supersedes combines splits references foreshadows explains
   classify REF KIND    canon REF STATUS --reason TEXT    tag REF facet:value...
   version          help
 
@@ -334,8 +342,157 @@ fn find(db: Connection, project: store.Project, reference: String) -> Result(Art
 
 fn get(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
   case find(db, project, reference) {
-    Ok(found) -> Ok(show(found, a))
     Error(f) -> Error(f)
+    Ok(found) ->
+      case store.links_of(db, found.id) {
+        Error(message) -> Error(Storage(message))
+        Ok(links) -> {
+          let current = list.filter(links, link.is_open)
+          case args.has(a, "json") {
+            True ->
+              case artifact.snapshot(found) {
+                json.JObject(fields) ->
+                  Ok(json.to_string(json.JObject(list.append(fields, [
+                    #("links", json.JArray(list.map(current, link.snapshot))),
+                  ]))))
+                other -> Ok(json.to_string(other))
+              }
+            False ->
+              case current {
+                [] -> Ok(show(found, a))
+                _ ->
+                  Ok(
+                    show(found, a)
+                    <> "\n\nlinks:\n"
+                    <> string.join(list.map(current, fn(l) { link_line(db, found, l) }), "\n"),
+                  )
+              }
+          }
+        }
+      }
+  }
+}
+
+/// `-> supports IDE-000003 (note)` for an outgoing link, `<-` for incoming.
+fn link_line(db: Connection, here: Artifact, l: Link) -> String {
+  let #(arrow, other) = case l.from_id == here.id {
+    True -> #("  -> ", l.to_id)
+    False -> #("  <- ", l.from_id)
+  }
+  arrow
+  <> link.type_code(l.link_type)
+  <> " "
+  <> store.alias_of(db, other)
+  <> case l.note {
+    "" -> ""
+    note -> "  (" <> note <> ")"
+  }
+}
+
+/// FR-LNK-001, 003, 006: a typed, directed link with an optional note.
+fn link_artifacts(
+  db: Connection,
+  project: store.Project,
+  from_ref: String,
+  type_code: String,
+  to_ref: String,
+  a: Args,
+) -> Result(String, Failure) {
+  case
+    find(db, project, from_ref),
+    result_usage(link.parse_type(type_code)),
+    find(db, project, to_ref),
+    optional(a, "epistemic", kinds.parse_epistemic)
+  {
+    Error(f), _, _, _ -> Error(f)
+    _, Error(f), _, _ -> Error(f)
+    _, _, Error(f), _ -> Error(f)
+    _, _, _, Error(f) -> Error(f)
+    Ok(from), Ok(t), Ok(to), Ok(epistemic) ->
+      case store.links_of(db, from.id) {
+        Error(message) -> Error(Storage(message))
+        Ok(existing) ->
+          case
+            link.link(
+              context(a),
+              from,
+              t,
+              to,
+              args.flag_or(a, "note", ""),
+              option.unwrap(epistemic, kinds.Unverified),
+              existing,
+              glust_uuid.v7(),
+              glust_uuid.v7(),
+            )
+          {
+            Error(message) -> Error(Refused(message))
+            Ok(#(l, evt)) ->
+              case store.add_link(db, l, evt) {
+                Error(message) -> Error(Storage(message))
+                Ok(_) ->
+                  Ok(
+                    "linked "
+                    <> artifact.alias(from)
+                    <> " "
+                    <> type_code
+                    <> " "
+                    <> artifact.alias(to),
+                  )
+              }
+          }
+      }
+  }
+}
+
+/// FR-LNK-004: closing a link keeps it in history.
+fn unlink_artifacts(
+  db: Connection,
+  project: store.Project,
+  from_ref: String,
+  type_code: String,
+  to_ref: String,
+  a: Args,
+) -> Result(String, Failure) {
+  case
+    find(db, project, from_ref),
+    result_usage(link.parse_type(type_code)),
+    find(db, project, to_ref)
+  {
+    Error(f), _, _ -> Error(f)
+    _, Error(f), _ -> Error(f)
+    _, _, Error(f) -> Error(f)
+    Ok(from), Ok(t), Ok(to) ->
+      case store.links_of(db, from.id) {
+        Error(message) -> Error(Storage(message))
+        Ok(links) ->
+          case
+            list.find(links, fn(l) {
+              link.is_open(l) && l.from_id == from.id && l.to_id == to.id && l.link_type == t
+            })
+          {
+            Error(_) ->
+              Error(Refused(
+                "no current link: " <> artifact.alias(from) <> " " <> type_code <> " " <> artifact.alias(to),
+              ))
+            Ok(l) ->
+              case link.unlink(context(a), l, glust_uuid.v7()) {
+                Error(message) -> Error(Refused(message))
+                Ok(#(closed, evt)) ->
+                  case store.close_link(db, closed, evt) {
+                    Error(message) -> Error(Storage(message))
+                    Ok(_) ->
+                      Ok(
+                        "unlinked "
+                        <> artifact.alias(from)
+                        <> " "
+                        <> type_code
+                        <> " "
+                        <> artifact.alias(to),
+                      )
+                  }
+              }
+          }
+      }
   }
 }
 

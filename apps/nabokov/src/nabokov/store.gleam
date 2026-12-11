@@ -14,6 +14,7 @@ import nabokov_core/event.{type DomainEvent}
 import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
 import nabokov_core/json
 import nabokov_core/kinds
+import nabokov_core/link.{type Link, Link}
 
 pub type Project {
   Project(id: String, name: String, created_at: String)
@@ -664,5 +665,124 @@ fn subject(kind: Value, number: Value) -> String {
         Error(_) -> ""
       }
     _, _ -> ""
+  }
+}
+
+// Links ----------------------------------------------------------------------
+
+/// Store a new link and its event, in one transaction.
+pub fn add_link(db: Connection, l: Link, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.execute(
+          tx,
+          "INSERT INTO links (id, project_id, from_id, to_id, link_type, note, epistemic, created_by, created_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+          [
+            Text(l.id),
+            Text(l.project_id),
+            Text(l.from_id),
+            Text(l.to_id),
+            Text(link.type_code(l.link_type)),
+            Text(l.note),
+            Text(kinds.epistemic_code(l.epistemic)),
+            Text(l.created_by),
+            Text(l.created_at),
+          ],
+        )
+      {
+        Error(e) -> Error(e)
+        Ok(_) -> append(tx, evt)
+      }
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Mark a link closed and record the event, in one transaction.
+pub fn close_link(db: Connection, l: Link, evt: DomainEvent) -> Result(Nil, String) {
+  let closed_at = case l.closed_at {
+    option.Some(at) -> Text(at)
+    option.None -> Null
+  }
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.execute(tx, "UPDATE links SET closed_at = ? WHERE id = ?", [
+          closed_at,
+          Text(l.id),
+        ])
+      {
+        Error(e) -> Error(e)
+        Ok(_) -> append(tx, evt)
+      }
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Every link that starts or ends at an artifact, open and closed, oldest
+/// first.
+pub fn links_of(db: Connection, artifact_id: String) -> Result(List(Link), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT id, project_id, from_id, to_id, link_type, note, epistemic, created_by, created_at, closed_at FROM links WHERE from_id = ? OR to_id = ? ORDER BY created_at, id",
+      [Text(artifact_id), Text(artifact_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_links(rows, [])
+  }
+}
+
+fn all_links(rows: List(List(Value)), done: List(Link)) -> Result(List(Link), String) {
+  case rows {
+    [] -> Ok(list.reverse(done))
+    [
+      [
+        Text(id),
+        Text(project_id),
+        Text(from_id),
+        Text(to_id),
+        Text(type_code),
+        Text(note),
+        Text(epistemic_code),
+        Text(by),
+        Text(at),
+        closed,
+      ],
+      ..rest
+    ] ->
+      case link.parse_type(type_code), kinds.parse_epistemic(epistemic_code) {
+        Ok(t), Ok(e) -> {
+          let closed_at = case closed {
+            Text(when) -> option.Some(when)
+            _ -> option.None
+          }
+          all_links(rest, [
+            Link(id, project_id, from_id, to_id, t, note, e, by, at, closed_at),
+            ..done
+          ])
+        }
+        _, _ -> Error("unreadable link " <> id)
+      }
+    _ -> Error("unexpected row in links")
+  }
+}
+
+/// The current alias of an artifact, by machine id, for showing links.
+pub fn alias_of(db: Connection, artifact_id: String) -> String {
+  case
+    glust_sqlite.query(db, "SELECT kind, number FROM artifacts WHERE id = ?", [
+      Text(artifact_id),
+    ])
+  {
+    Ok([[kind, number]]) -> subject(kind, number)
+    _ -> artifact_id
   }
 }
