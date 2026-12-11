@@ -88,7 +88,7 @@ pub type Parsed {
 pub fn parse_markdown(input: String) -> Result(Parsed, String) {
   let lines = string.split(normalize_newlines(input), "\n")
   let #(title, rest) = markdown_title(lines)
-  let blocks = markdown_blocks(rest, False, [], None, [])
+  let blocks = markdown_blocks(rest)
   case blocks {
     [] -> Error("the conversation has no messages")
     [#(None, preamble), ..messages] -> {
@@ -104,55 +104,59 @@ pub fn parse_markdown(input: String) -> Result(Parsed, String) {
 }
 
 fn markdown_title(lines: List(String)) -> #(Option(String), List(String)) {
-  case lines {
+  // drop_while and the stdlib calls below run natively; a hand-written
+  // `[line, ..rest]` loop copies the rest at every step in Glust (G0.31).
+  case list.drop_while(lines, fn(line) { string.trim(line) == "" }) {
     [] -> #(None, [])
-    [line, ..rest] ->
-      case string.trim(line) {
-        "" -> markdown_title(rest)
-        trimmed ->
-          case string.starts_with(trimmed, "# ") {
-            True -> #(optional(string.drop_start(trimmed, 2)), rest)
-            False -> #(None, lines)
-          }
-      }
-  }
-}
-
-/// Splits lines into (heading, lines) blocks. The first block's heading is
-/// None and holds what comes before the first `##` heading; it is left out
-/// when empty and a heading comes first.
-fn markdown_blocks(
-  lines: List(String),
-  in_fence: Bool,
-  current: List(String),
-  heading: Option(String),
-  done: List(#(Option(String), String)),
-) -> List(#(Option(String), String)) {
-  case lines {
-    [] -> list.reverse(close_block(heading, current, done))
     [line, ..rest] -> {
-      let trimmed = string.trim_start(line)
-      let fence = string.starts_with(trimmed, "```") || string.starts_with(trimmed, "~~~")
-      case in_fence, fence, string.starts_with(line, "## ") {
-        False, False, True ->
-          markdown_blocks(rest, False, [], Some(string.drop_start(line, 3)), close_block(heading, current, done))
-        _, True, _ -> markdown_blocks(rest, !in_fence, [line, ..current], heading, done)
-        _, _, _ -> markdown_blocks(rest, in_fence, [line, ..current], heading, done)
+      let trimmed = string.trim(line)
+      case string.starts_with(trimmed, "# ") {
+        True -> #(optional(string.drop_start(trimmed, 2)), rest)
+        False -> #(None, lines)
       }
     }
   }
 }
 
-fn close_block(
-  heading: Option(String),
-  current: List(String),
-  done: List(#(Option(String), String)),
-) -> List(#(Option(String), String)) {
-  let body = string.join(list.reverse(current), "\n")
-  case heading, done, is_blank(body) {
-    None, [], True -> done
-    _, _, _ -> [#(heading, body), ..done]
-  }
+/// Where a line falls: which block, and whether it opens one with a
+/// `##` heading.
+type MarkdownLine {
+  MarkdownLine(in_fence: Bool, block: Int, heading: Option(String))
+}
+
+/// Splits lines into (heading, text) blocks. The first block's heading is
+/// None and holds what comes before the first `##` heading; it is left out
+/// when blank.
+///
+/// Written with list.scan and list.chunk, which run in one pass in Glust;
+/// the first version was a recursive loop that took 4 s and 3 GB for a
+/// 6,000-line file (G0.31).
+fn markdown_blocks(lines: List(String)) -> List(#(Option(String), String)) {
+  let states =
+    list.scan(lines, MarkdownLine(False, 0, None), fn(state, line) {
+      let trimmed = string.trim_start(line)
+      let fence = string.starts_with(trimmed, "```") || string.starts_with(trimmed, "~~~")
+      case state.in_fence, fence, string.starts_with(line, "## ") {
+        False, False, True -> MarkdownLine(False, state.block + 1, Some(string.drop_start(line, 3)))
+        _, True, _ -> MarkdownLine(!state.in_fence, state.block, None)
+        _, _, _ -> MarkdownLine(state.in_fence, state.block, None)
+      }
+    })
+  list.zip(states, lines)
+  |> list.chunk(fn(pair) { { pair.0 }.block })
+  |> list.filter_map(fn(group) {
+    case group {
+      [#(MarkdownLine(heading: Some(heading), ..), _), ..body] ->
+        Ok(#(Some(heading), string.join(list.map(body, fn(pair) { pair.1 }), "\n")))
+      _ -> {
+        let body = string.join(list.map(group, fn(pair) { pair.1 }), "\n")
+        case is_blank(body) {
+          True -> Error(Nil)
+          False -> Ok(#(None, body))
+        }
+      }
+    }
+  })
 }
 
 fn preamble_fields(
@@ -224,46 +228,46 @@ fn starts_with_year(value: String) -> Bool {
 /// a message; write such text as Markdown or JSON when that matters.
 pub fn parse_plain(input: String) -> Result(Parsed, String) {
   let lines = string.split(normalize_newlines(input), "\n")
-  build(None, None, None, plain_blocks(lines, True, [], None, False, []))
+  build(None, None, None, plain_blocks(lines))
 }
 
-fn plain_blocks(
-  lines: List(String),
-  after_blank: Bool,
-  current: List(String),
-  speaker: Option(String),
-  started: Bool,
-  done: List(#(Option(String), String)),
-) -> List(#(Option(String), String)) {
-  case lines {
-    [] -> list.reverse(close_plain(speaker, current, started, done))
-    [line, ..rest] -> {
-      let blank = string.trim(line) == ""
-      case after_blank, speaker_line(line) {
-        True, Ok(#(name, first)) -> {
-          let body = case first {
-            "" -> []
-            _ -> [first]
-          }
-          plain_blocks(rest, False, body, Some(name), True, close_plain(speaker, current, started, done))
+/// Where a plain-text line falls: which block, whether a speaker line
+/// opens it, and whether the line is blank (a speaker line counts only
+/// after a blank line or at the start).
+type PlainLine {
+  PlainLine(after_blank: Bool, block: Int, start: Option(#(String, String)))
+}
+
+/// One pass with list.scan and list.chunk (see markdown_blocks, G0.31).
+fn plain_blocks(lines: List(String)) -> List(#(Option(String), String)) {
+  let states =
+    list.scan(lines, PlainLine(True, 0, None), fn(state, line) {
+      case state.after_blank, speaker_line(line) {
+        True, Ok(found) -> PlainLine(False, state.block + 1, Some(found))
+        _, _ -> PlainLine(string.trim(line) == "", state.block, None)
+      }
+    })
+  list.zip(states, lines)
+  |> list.chunk(fn(pair) { { pair.0 }.block })
+  |> list.filter_map(fn(group) {
+    case group {
+      [#(PlainLine(start: Some(#(name, first)), ..), _), ..rest] -> {
+        let body = list.map(rest, fn(pair) { pair.1 })
+        let body = case first {
+          "" -> body
+          _ -> [first, ..body]
         }
-        _, _ -> plain_blocks(rest, blank, [line, ..current], speaker, started, done)
+        Ok(#(Some(name), string.join(body, "\n")))
+      }
+      _ -> {
+        let body = string.join(list.map(group, fn(pair) { pair.1 }), "\n")
+        case is_blank(body) {
+          True -> Error(Nil)
+          False -> Ok(#(None, body))
+        }
       }
     }
-  }
-}
-
-fn close_plain(
-  speaker: Option(String),
-  current: List(String),
-  started: Bool,
-  done: List(#(Option(String), String)),
-) -> List(#(Option(String), String)) {
-  let body = string.join(list.reverse(current), "\n")
-  case started, is_blank(body) {
-    False, True -> done
-    _, _ -> [#(speaker, body), ..done]
-  }
+  })
 }
 
 fn speaker_line(line: String) -> Result(#(String, String), Nil) {
@@ -307,7 +311,7 @@ pub fn from_fields(
   url: Option(String),
   messages: List(#(Option(String), Option(String), String)),
 ) -> Result(Parsed, String) {
-  let numbered = number_messages(messages, 1, [])
+  let numbered = number_messages(messages)
   check(Parsed(
     title: option.then(title, optional),
     external_id: option.then(external_id, optional),
@@ -318,22 +322,18 @@ pub fn from_fields(
 
 fn number_messages(
   messages: List(#(Option(String), Option(String), String)),
-  position: Int,
-  done: List(Message),
 ) -> List(Message) {
-  case messages {
-    [] -> list.reverse(done)
-    [#(speaker, sent_at, body), ..rest] ->
-      number_messages(rest, position + 1, [
-        Message(
-          position: position,
-          speaker: option.then(speaker, optional),
-          sent_at: option.then(sent_at, optional),
-          text: clean_text(body),
-        ),
-        ..done
-      ])
-  }
+  // index_map is native in Glust; a hand-written loop copies the list at
+  // each step (G0.31).
+  list.index_map(messages, fn(item, index) {
+    let #(speaker, sent_at, body) = item
+    Message(
+      position: index + 1,
+      speaker: option.then(speaker, optional),
+      sent_at: option.then(sent_at, optional),
+      text: clean_text(body),
+    )
+  })
 }
 
 fn build(

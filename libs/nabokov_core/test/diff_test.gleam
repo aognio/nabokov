@@ -105,3 +105,42 @@ pub fn too_long_texts_are_refused_test() {
   let assert Error(message) = diff.compare(big, "x")
   let assert True = string.contains(message, "too long to compare")
 }
+
+pub fn long_texts_with_scattered_changes_test() {
+  // 1,200 lines with every tenth line changed: too big for Myers alone, so
+  // the diff splits at unique lines. Both sides come back and only the
+  // changed lines are reported.
+  let old = list.map(list.range(1, 1200), fn(i) { "line " <> int.to_string(i) })
+  let new =
+    list.map(list.range(1, 1200), fn(i) {
+      case i % 10 {
+        0 -> "changed " <> int.to_string(i)
+        _ -> "line " <> int.to_string(i)
+      }
+    })
+  let assert Ok(d) = diff.compare(string.join(old, "\n"), string.join(new, "\n"))
+  let assert True = old_side(d) == old
+  let assert True = new_side(d) == new
+  let assert #(120, 120) = diff.counts(d)
+}
+
+pub fn a_moved_block_keeps_the_longest_run_test() {
+  // The first 300 lines move to the end. The longer run (lines 301 to 700)
+  // stays unchanged; the moved block shows as removed and added.
+  let lines = list.map(list.range(1, 700), fn(i) { "l" <> int.to_string(i) })
+  let moved = list.append(list.drop(lines, 300), list.take(lines, 300))
+  let assert Ok(d) = diff.compare(string.join(lines, "\n"), string.join(moved, "\n"))
+  let assert True = old_side(d) == lines
+  let assert True = new_side(d) == moved
+  let assert #(300, 300) = diff.counts(d)
+}
+
+pub fn long_texts_with_no_unique_lines_test() {
+  // Nothing to split at: the changed part is shown as removed, then added,
+  // and both sides still come back.
+  let old = list.repeat("same", 300) |> list.append(list.repeat("x", 300))
+  let new = list.repeat("same", 299) |> list.append(list.repeat("y", 301))
+  let assert Ok(d) = diff.compare(string.join(old, "\n"), string.join(new, "\n"))
+  let assert True = old_side(d) == old
+  let assert True = new_side(d) == new
+}

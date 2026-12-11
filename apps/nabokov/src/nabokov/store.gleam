@@ -534,18 +534,22 @@ fn to_source_hit(row: List(Value)) -> Result(SourceHit, Nil) {
 }
 
 fn all_hits(rows: List(List(Value)), done: List(Hit)) -> Result(List(Hit), String) {
-  case rows {
-    [] -> Ok(list.reverse(done))
-    [row, ..rest] ->
+  // One pass (see all_sources on G0.31).
+  let hits =
+    list.try_map(rows, fn(row) {
       // The snippet is the last column; the artifact's columns come first.
       case list.reverse(row) {
         [Text(snippet), ..columns_reversed] ->
           case to_artifact(list.reverse(columns_reversed)) {
-            Ok(a) -> all_hits(rest, [Hit(a, snippet), ..done])
+            Ok(a) -> Ok(Hit(a, snippet))
             Error(e) -> Error(e)
           }
         _ -> Error("unexpected row in search results")
       }
+    })
+  case hits {
+    Ok(found) -> Ok(list.append(list.reverse(done), found))
+    Error(e) -> Error(e)
   }
 }
 
@@ -555,14 +559,13 @@ fn qualified_columns() -> String {
   |> string.join(", ")
 }
 
+// Glust stores a Gleam list as a Rust Vec, so `[row, ..rest]` copies the
+// rest on every step and a hand-written loop is quadratic (G0.31).
+// list.try_map runs in one pass.
 fn all_artifacts(rows: List(List(Value)), acc: List(Artifact)) -> Result(List(Artifact), String) {
-  case rows {
-    [] -> Ok(list.reverse(acc))
-    [row, ..rest] ->
-      case to_artifact(row) {
-        Ok(a) -> all_artifacts(rest, [a, ..acc])
-        Error(e) -> Error(e)
-      }
+  case list.try_map(rows, to_artifact) {
+    Ok(artifacts) -> Ok(list.append(list.reverse(acc), artifacts))
+    Error(e) -> Error(e)
   }
 }
 
@@ -1151,14 +1154,13 @@ pub fn list_sources(db: Connection, project_id: String) -> Result(List(Source), 
   }
 }
 
+// Glust stores a Gleam list as a Rust Vec, so `[row, ..rest]` copies the
+// rest on every step and a hand-written loop is quadratic (G0.31).
+// list.try_map runs in one pass.
 fn all_sources(rows: List(List(Value)), done: List(Source)) -> Result(List(Source), String) {
-  case rows {
-    [] -> Ok(list.reverse(done))
-    [row, ..rest] ->
-      case to_source(row) {
-        Ok(s) -> all_sources(rest, [s, ..done])
-        Error(message) -> Error(message)
-      }
+  case list.try_map(rows, to_source) {
+    Ok(sources) -> Ok(list.append(list.reverse(done), sources))
+    Error(message) -> Error(message)
   }
 }
 
@@ -1472,17 +1474,21 @@ fn insert_messages(
   source_id: String,
   messages: List(#(Message, #(String, String))),
 ) -> Result(Nil, glust_sqlite.SqlError) {
-  case messages {
-    [] -> Ok(Nil)
-    [#(m, #(id, hash)), ..rest] -> {
-      use _ <- sql_then(glust_sqlite.execute(
+  // list.try_fold runs natively; a `[m, ..rest]` loop is quadratic in
+  // Glust (G0.31).
+  list.try_fold(messages, Nil, fn(_, entry) {
+    let #(m, #(id, hash)) = entry
+    case
+      glust_sqlite.execute(
         tx,
         "INSERT INTO messages (id, source_id, position, speaker, sent_at, text, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [Text(id), Text(source_id), Int(m.position), maybe_text(m.speaker), maybe_text(m.sent_at), Text(m.text), Text(hash)],
-      ))
-      insert_messages(tx, source_id, rest)
+      )
+    {
+      Ok(_) -> Ok(Nil)
+      Error(e) -> Error(e)
     }
-  }
+  })
 }
 
 fn sql_then(
@@ -1528,14 +1534,13 @@ pub fn conversation_of(db: Connection, source_id: String) -> Result(#(Option(Str
   }
 }
 
+// Glust stores a Gleam list as a Rust Vec, so `[row, ..rest]` copies the
+// rest on every step and a hand-written loop is quadratic (G0.31).
+// list.try_map runs in one pass.
 fn all_messages(rows: List(List(Value)), done: List(StoredMessage)) -> Result(List(StoredMessage), Nil) {
-  case rows {
-    [] -> Ok(list.reverse(done))
-    [row, ..rest] ->
-      case to_message(row) {
-        Ok(m) -> all_messages(rest, [m, ..done])
-        Error(Nil) -> Error(Nil)
-      }
+  case list.try_map(rows, to_message) {
+    Ok(messages) -> Ok(list.append(list.reverse(done), messages))
+    Error(Nil) -> Error(Nil)
   }
 }
 
@@ -1842,14 +1847,13 @@ pub fn compositions_with(db: Connection, artifact_id: String) -> Result(List(#(S
   }
 }
 
+// Glust stores a Gleam list as a Rust Vec, so `[row, ..rest]` copies the
+// rest on every step and a hand-written loop is quadratic (G0.31).
+// list.try_map runs in one pass.
 fn all_compositions(db: Connection, rows: List(List(Value)), done: List(Composition)) -> Result(List(Composition), String) {
-  case rows {
-    [] -> Ok(list.reverse(done))
-    [row, ..rest] ->
-      case to_composition(db, row) {
-        Ok(c) -> all_compositions(db, rest, [c, ..done])
-        Error(message) -> Error(message)
-      }
+  case list.try_map(rows, fn(row) { to_composition(db, row) }) {
+    Ok(compositions) -> Ok(list.append(list.reverse(done), compositions))
+    Error(message) -> Error(message)
   }
 }
 

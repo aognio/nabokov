@@ -765,19 +765,25 @@ fn json_messages(
   position: Int,
   done: List(#(Option(String), Option(String), String)),
 ) -> Result(List(#(Option(String), Option(String), String)), String) {
-  case items {
-    [] -> Ok(list.reverse(done))
-    [item, ..rest] -> {
-      let name = "message " <> int.to_string(position)
-      case either(item, "text", "content"), either(item, "speaker", "role"), either(item, "sent_at", "timestamp") {
-        Error(Nil), _, _ -> Error(name <> " needs its text as a string (text or content)")
-        _, Error(Nil), _ -> Error(name <> ": speaker must be a string")
-        _, _, Error(Nil) -> Error(name <> ": sent_at must be a string such as 2026-03-01T10:15:00Z")
-        Ok(Some(body)), Ok(speaker), Ok(sent_at) ->
-          json_messages(rest, position + 1, [#(speaker, sent_at, body), ..done])
-        Ok(None), _, _ -> Error(name <> " needs its text as a string (text or content)")
-      }
-    }
+  // One pass: a `[item, ..rest]` loop copies the rest at every step in
+  // Glust (G0.31).
+  let found =
+    list.index_map(items, fn(item, i) { #(item, position + i) })
+    |> list.try_map(fn(pair) { json_message(pair.0, pair.1) })
+  case found {
+    Ok(messages) -> Ok(list.append(list.reverse(done), messages))
+    Error(message) -> Error(message)
+  }
+}
+
+fn json_message(item: glust_json.Json, position: Int) -> Result(#(Option(String), Option(String), String), String) {
+  let name = "message " <> int.to_string(position)
+  case either(item, "text", "content"), either(item, "speaker", "role"), either(item, "sent_at", "timestamp") {
+    Error(Nil), _, _ -> Error(name <> " needs its text as a string (text or content)")
+    _, Error(Nil), _ -> Error(name <> ": speaker must be a string")
+    _, _, Error(Nil) -> Error(name <> ": sent_at must be a string such as 2026-03-01T10:15:00Z")
+    Ok(Some(body)), Ok(speaker), Ok(sent_at) -> Ok(#(speaker, sent_at, body))
+    Ok(None), _, _ -> Error(name <> " needs its text as a string (text or content)")
   }
 }
 

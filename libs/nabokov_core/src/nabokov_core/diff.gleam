@@ -7,6 +7,7 @@
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
+import gleam/order
 import gleam/string
 import nabokov_core/json.{type Json, JArray, JInt, JObject, JString}
 
@@ -39,11 +40,178 @@ pub fn lines(text: String) -> List(String) {
 pub fn compare(old: String, new: String) -> Result(List(Line), String) {
   let a = lines(old)
   let b = lines(new)
+  case list.length(a) > max_lines || list.length(b) > max_lines {
+    True -> Error("a text has more than " <> int.to_string(max_lines) <> " lines; too long to compare")
+    False -> Ok(between(a, b))
+  }
+}
+
+/// Parts with at most this many lines (both sides together) go to Myers,
+/// which gives a shortest edit script. Larger parts are first split at
+/// lines that appear once on each side (patience diff), because Myers here
+/// is slow on long texts: Glust copies lists and dicts on every use (Glust
+/// issue G0.31), so the classic loops cost far more than they should.
+const myers_limit = 400
+
+/// Common first and last lines are kept as they are, then the middle is
+/// compared. Every step here uses whole-list functions (zip, take_while,
+/// sort, chunk), which Glust runs natively in one pass.
+fn between(a: List(String), b: List(String)) -> List(Line) {
+  let prefix = common_length(a, b)
+  let a_rest = list.drop(a, prefix)
+  let b_rest = list.drop(b, prefix)
+  let suffix = common_length(list.reverse(a_rest), list.reverse(b_rest))
+  let a_mid = list.take(a_rest, list.length(a_rest) - suffix)
+  let b_mid = list.take(b_rest, list.length(b_rest) - suffix)
+  list.flatten([
+    list.map(list.take(a, prefix), Same),
+    middle(a_mid, b_mid),
+    list.map(list.drop(a_rest, list.length(a_rest) - suffix), Same),
+  ])
+}
+
+fn common_length(a: List(String), b: List(String)) -> Int {
+  list.zip(a, b)
+  |> list.take_while(fn(pair) { pair.0 == pair.1 })
+  |> list.length
+}
+
+fn middle(a: List(String), b: List(String)) -> List(Line) {
   let n = list.length(a)
   let m = list.length(b)
-  case n > max_lines || m > max_lines {
-    True -> Error("a text has more than " <> int.to_string(max_lines) <> " lines; too long to compare")
-    False -> Ok(myers(indexed(a), n, indexed(b), m))
+  case n, m {
+    0, _ -> list.map(b, Added)
+    _, 0 -> list.map(a, Removed)
+    _, _ if n + m <= myers_limit -> myers(indexed(a), n, indexed(b), m)
+    _, _ ->
+      case anchors(a, b) {
+        // No line is unique on both sides: there is nothing safe to split
+        // at, so the part is shown as removed, then added.
+        [] -> list.append(list.map(a, Removed), list.map(b, Added))
+        found -> split_at(a, b, found)
+      }
+  }
+}
+
+/// Pairs (position in a, position in b) of lines that appear exactly once
+/// in a and once in b, keeping the longest run whose positions rise on
+/// both sides, so they can all stay unchanged.
+fn anchors(a: List(String), b: List(String)) -> List(#(Int, Int)) {
+  list.append(
+    list.index_map(a, fn(line, i) { #(line, 0, i) }),
+    list.index_map(b, fn(line, j) { #(line, 1, j) }),
+  )
+  |> list.sort(fn(x, y) {
+    case string.compare(x.0, y.0) {
+      order.Eq -> int.compare(x.1, y.1)
+      other -> other
+    }
+  })
+  |> list.chunk(fn(t) { t.0 })
+  |> list.filter_map(fn(group) {
+    case group {
+      [#(_, 0, i), #(_, 1, j)] -> Ok(#(i, j))
+      _ -> Error(Nil)
+    }
+  })
+  |> list.sort(fn(x, y) { int.compare(x.0, y.0) })
+  |> rising
+}
+
+/// The longest subsequence of pairs whose second value rises (the first
+/// already does). O(k^2) over k anchors, using only folds.
+fn rising(pairs: List(#(Int, Int))) -> List(#(Int, Int)) {
+  // Each entry: #(index, j, length of the best run ending here, previous index)
+  let table =
+    list.index_fold(pairs, [], fn(acc, pair, index) {
+      let #(length, previous) =
+        list.fold(acc, #(1, -1), fn(best, entry) {
+          let #(other, j, run, _) = entry
+          case j < pair.1 && run + 1 > best.0 {
+            True -> #(run + 1, other)
+            False -> best
+          }
+        })
+      [#(index, pair.1, length, previous), ..acc]
+    })
+  let best =
+    list.fold(table, #(-1, 0), fn(best, entry) {
+      case entry.2 > best.1 || { entry.2 == best.1 && entry.0 < best.0 } {
+        True -> #(entry.0, entry.2)
+        False -> best
+      }
+    })
+  let chosen = chain(table, best.0)
+  pairs
+  |> list.index_map(fn(pair, index) { #(index, pair) })
+  |> list.filter(fn(item) { list.contains(chosen, item.0) })
+  |> list.map(fn(item) { item.1 })
+}
+
+/// The indexes of the run that ends at `index`, oldest first. The table is
+/// newest first and each step back goes to a smaller index, so one fold
+/// finds them all. (A recursive walk would copy the table at every step
+/// and keep each copy alive, since Rust has no tail calls: G0.31.)
+fn chain(table: List(#(Int, Int, Int, Int)), index: Int) -> List(Int) {
+  list.fold(table, #(index, []), fn(state, entry) {
+    let #(wanted, acc) = state
+    case entry.0 == wanted {
+      True -> #(entry.3, [entry.0, ..acc])
+      False -> state
+    }
+  }).1
+}
+
+/// Keep each anchor line unchanged and compare the parts between them.
+fn split_at(a: List(String), b: List(String), found: List(#(Int, Int))) -> List(Line) {
+  let count = list.length(found)
+  let a_parts = segments(a, list.map(found, fn(p) { p.0 }), count)
+  let b_parts = segments(b, list.map(found, fn(p) { p.1 }), count)
+  list.zip(a_parts, b_parts)
+  |> list.index_map(fn(parts, index) {
+    let #(a_part, b_part) = parts
+    case index < count {
+      // Each part but the last ends with its anchor line, the same on both sides.
+      True -> {
+        let size_a = list.length(a_part) - 1
+        let size_b = list.length(b_part) - 1
+        list.append(
+          between(list.take(a_part, size_a), list.take(b_part, size_b)),
+          list.map(list.drop(a_part, size_a), Same),
+        )
+      }
+      False -> between(a_part, b_part)
+    }
+  })
+  |> list.flatten
+}
+
+/// Split `items` after each position in `cuts` (rising), giving
+/// `count + 1` parts; a part may be empty only at the end.
+fn segments(items: List(String), cuts: List(Int), count: Int) -> List(List(String)) {
+  let marks = list.map(cuts, fn(i) { #(i, 1, "") })
+  let parts =
+    list.append(list.index_map(items, fn(line, i) { #(i, 0, line) }), marks)
+    |> list.sort(fn(x, y) {
+      case int.compare(x.0, y.0) {
+        order.Eq -> int.compare(x.1, y.1)
+        other -> other
+      }
+    })
+    |> list.scan(#(0, 0, "", False), fn(state, item) {
+      let #(part, _, _, _) = state
+      case item.1 {
+        // A cut mark closes the current part; it is not a line itself.
+        1 -> #(part + 1, part, "", False)
+        _ -> #(part, part, item.2, True)
+      }
+    })
+    |> list.filter(fn(state) { state.3 })
+    |> list.chunk(fn(state) { state.0 })
+    |> list.map(fn(group) { list.map(group, fn(state) { state.2 }) })
+  case list.length(parts) < count + 1 {
+    True -> list.append(parts, list.repeat([], count + 1 - list.length(parts)))
+    False -> parts
   }
 }
 
@@ -198,9 +366,9 @@ pub fn unified(diff: List(Line), old_label: String, new_label: String, context: 
   case changed(diff) {
     False -> ""
     True -> {
-      let numbered = number(diff, 0, 0, [])
+      let numbered = number(diff)
       let keep = kept(numbered, context)
-      let hunks = group(list.zip(numbered, keep), [], [])
+      let hunks = group(list.zip(numbered, keep))
       string.join(
         ["--- " <> old_label, "+++ " <> new_label, ..list.flat_map(hunks, render_hunk)],
         "\n",
@@ -211,18 +379,17 @@ pub fn unified(diff: List(Line), old_label: String, new_label: String, context: 
 }
 
 /// Each line with how many old and new lines come before it.
-fn number(diff: List(Line), old: Int, new: Int, acc: List(#(Line, Int, Int))) -> List(#(Line, Int, Int)) {
-  case diff {
-    [] -> list.reverse(acc)
-    [l, ..rest] -> {
-      let acc = [#(l, old, new), ..acc]
-      case l {
-        Same(_) -> number(rest, old + 1, new + 1, acc)
-        Removed(_) -> number(rest, old + 1, new, acc)
-        Added(_) -> number(rest, old, new + 1, acc)
-      }
+fn number(diff: List(Line)) -> List(#(Line, Int, Int)) {
+  // State: #(line, old lines before it, new lines before it, old after, new after)
+  list.scan(diff, #(Same(""), 0, 0, 0, 0), fn(state, l) {
+    let #(_, _, _, old, new) = state
+    case l {
+      Same(_) -> #(l, old, new, old + 1, new + 1)
+      Removed(_) -> #(l, old, new, old + 1, new)
+      Added(_) -> #(l, old, new, old, new + 1)
     }
-  }
+  })
+  |> list.map(fn(state) { #(state.0, state.1, state.2) })
 }
 
 /// Whether each line is within `context` lines of a change.
@@ -252,23 +419,16 @@ fn distances(is_change: List(Bool)) -> List(Int) {
   )
 }
 
-fn group(
-  items: List(#(#(Line, Int, Int), Bool)),
-  current: List(#(Line, Int, Int)),
-  hunks: List(List(#(Line, Int, Int))),
-) -> List(List(#(Line, Int, Int))) {
-  case items {
-    [] -> list.reverse(close(current, hunks))
-    [#(t, True), ..rest] -> group(rest, [t, ..current], hunks)
-    [#(_, False), ..rest] -> group(rest, [], close(current, hunks))
-  }
-}
-
-fn close(current: List(#(Line, Int, Int)), hunks: List(List(#(Line, Int, Int)))) -> List(List(#(Line, Int, Int))) {
-  case current {
-    [] -> hunks
-    _ -> [list.reverse(current), ..hunks]
-  }
+/// Runs of kept lines, each run one hunk.
+fn group(items: List(#(#(Line, Int, Int), Bool))) -> List(List(#(Line, Int, Int))) {
+  items
+  |> list.chunk(fn(item) { item.1 })
+  |> list.filter_map(fn(run) {
+    case run {
+      [#(_, True), ..] -> Ok(list.map(run, fn(item) { item.0 }))
+      _ -> Error(Nil)
+    }
+  })
 }
 
 fn render_hunk(hunk: List(#(Line, Int, Int))) -> List(String) {

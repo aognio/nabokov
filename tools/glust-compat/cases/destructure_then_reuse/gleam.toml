@@ -1,0 +1,3 @@
+name = "destructure_then_reuse"
+version = "0.1.0"
+target = "erlang"

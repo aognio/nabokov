@@ -3,13 +3,10 @@
 import gleam/list
 import gleam/string
 
-/// Join strings with a separator.
+/// Join strings with a separator. Uses the native string.join: a fold with
+/// `<>` copies the joined text at every step in Glust (G0.31).
 pub fn join(parts: List(String), separator: String) -> String {
-  case parts {
-    [] -> ""
-    [first, ..rest] ->
-      list.fold(rest, first, fn(acc, part) { acc <> separator <> part })
-  }
+  string.join(parts, separator)
 }
 
 /// Pad a string on the left with `fill` until it has `width` characters.
