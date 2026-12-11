@@ -1,0 +1,26 @@
+[90msrc/echo_output.gleam:19[39m
+1
+[90msrc/echo_output.gleam:20[39m
+"a\"b\n"
+[90msrc/echo_output.gleam:21[39m
+[1, 2]
+[90msrc/echo_output.gleam:22[39m
+charlist.from_string("Hi")
+[90msrc/echo_output.gleam:23[39m
+#(True, Nil, 1.5)
+[90msrc/echo_output.gleam:24[39m
+Node(Leaf, 2, Leaf)
+[90msrc/echo_output.gleam:25[39m
+Pair("x", Some(3))
+[90msrc/echo_output.gleam:26[39m point
+Point(1.0, -2.5)
+[90msrc/echo_output.gleam:28[39m
+Error(None)
+[90msrc/echo_output.gleam:29[39m
+dict.from_list([#(1, "a"), #(2, "b")])
+[90msrc/echo_output.gleam:30[39m
+"hi"
+[90msrc/echo_output.gleam:31[39m
+//fn(a) { ... }
+[90msrc/echo_output.gleam:32[39m
+[3]

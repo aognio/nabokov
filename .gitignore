@@ -10,6 +10,7 @@ target/
 *.db-wal
 *.db-shm
 .log
+.stderr
 docs/book/
 .test.log
 .build.log

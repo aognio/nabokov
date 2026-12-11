@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0053, see
+against the suite run of 2026-12-11 (Glust at patch 0055, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 43 of 43 suite cases pass, and all 196
+- Everything Nabokov uses works: 45 of 45 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0053: **43 of 43 pass**.
+Result on 2026-12-11, with patches 0001 to 0055: **45 of 45 pass**.
 
 | Case | Covers |
 |---|---|
@@ -102,10 +102,12 @@ Result on 2026-12-11, with patches 0001 to 0053: **43 of 43 pass**.
 | `dynamic_messages` | `assert`, `let assert`, `echo` and `todo` with a message built at run time, not a literal (patch 0047) |
 | `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
 | `float_rounding` | `float.floor` and `float.ceiling` return a `Float`; `float.round` and `float.truncate` return an `Int` (patch 0049) |
+| `echo_output` | `echo` prints Gleam's text: the grey file and line header, an optional message, then the value as Gleam on Erlang shows it, for ints, floats, strings with escapes, charlists, tuples, records without labels, nested custom types, `Option`, `Result`, dicts and functions. The case compares standard error exactly (patch 0055) |
 | `echo_pipeline` | `echo` as a pipeline step, with a message, and as an expression (patch 0029) |
 | `enum_fields` | A field of a type with several variants: shared by all variants, or narrowed by `Cat(..) as c` (patch 0028) |
 | `equality` | `==` and `!=` on custom, generic and record types |
 | `ffi_port` | A Rust port called through `@external` |
+| `generic_order` | Types with two and three parameters keep them in the order written: `Three(a, b, c)`, `Either(l, r)` (patch 0054) |
 | `generics` | Generic functions and types |
 | `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
@@ -131,15 +133,16 @@ Result on 2026-12-11, with patches 0001 to 0053: **43 of 43 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0053. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0055. Nabokov uses none
 of them.
 
 | Gap | What happens |
 |---|---|
 | Bit array segments with `size`, `unit`, `float`, `utf16`, `utf32` or endianness options | Glust stops with "not supported yet" |
-| `echo` output | Prints `__echo = <Rust debug form>` to standard error, not Gleam's file, line and Gleam syntax |
+| `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
+| `echo` of a `Set`, and floats in exponent form | Printed, but not yet checked against Gleam on Erlang |
 | `list.fold_until`, `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
-| `string.inspect` | Missing; `io.debug` and `echo` print Rust's debug form instead of Gleam's |
+| `string.inspect` | Missing; `io.debug` prints Rust's debug form. `echo` prints Gleam's form (patch 0055) |
 | Functions kept in lists, tuples or records | Rust rejects them (a closure is not a `fn` pointer); see the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2` | Work under Glust but not in Gleam; avoid them in portable code |
 
@@ -154,9 +157,9 @@ of them.
   for the small maps Nabokov keeps; slow for large ones.
 - **Error messages.** Gleam's own parse and type errors point at the line
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
-  name the file, line and definition (patch 0048), but not yet the exact
-  expression inside it.
-- **Local patches.** Nabokov depends on 53 patches that are not in Glust's
+  name the file, line and column of the exact expression or pattern
+  (patches 0048 and 0053).
+- **Local patches.** Nabokov depends on 55 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
@@ -169,8 +172,6 @@ In the order they matter to Nabokov:
 1. A persistent list (shared, not copied) or reference-counted vectors, to
    remove the O(n²) cost (G0.31).
 2. A hash map for `Dict` and `Set` (G0.33).
-3. Glust's own refusals should point at the exact expression; they now
-   name the definition and its line (patch 0048).
-4. `string.inspect`, and `echo` output in Gleam's own form.
-5. The remaining bit array options and the missing stdlib functions above.
-6. Function values inside lists, tuples and records.
+3. `string.inspect`, built on the same printing as `echo` (patch 0055).
+4. The remaining bit array options and the missing stdlib functions above.
+5. Function values inside lists, tuples and records.
