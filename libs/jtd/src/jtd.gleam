@@ -18,14 +18,39 @@ import gleam/result
 import gleam/string
 import glust_json.{type Json}
 
-/// A schema that passed `parse`: its JSON and the definitions of its root.
+/// A schema that passed `parse`: its root and its definitions, as trees.
 pub opaque type Schema {
-  Schema(root: Json, definitions: List(#(String, Json)))
+  Schema(root: Node, definitions: List(#(String, Node)))
 }
 
 /// One error: where in the instance, and which rule of the schema.
 pub type ValidationError {
   ValidationError(instance_path: String, schema_path: String)
+}
+
+/// A schema node: its form and whether `null` is also accepted.
+type Node {
+  Node(nullable: Bool, form: Form)
+}
+
+/// The eight forms of RFC 8927 section 2.2. `Elements`, `Values` and the
+/// members hold nodes, so the type is recursive (Glust boxes those fields).
+type Form {
+  Empty
+  Ref(name: String)
+  Type(name: String)
+  Enum(values: List(String))
+  Elements(of: Node)
+  Values(of: Node)
+  /// `named_required` says the `properties` keyword is there (even `{}`),
+  /// which decides the schema path of a non-object instance.
+  Properties(
+    required: List(#(String, Node)),
+    optional: List(#(String, Node)),
+    additional: Bool,
+    named_required: Bool,
+  )
+  Discriminator(tag: String, mapping: List(#(String, Node)))
 }
 
 const types: List(String) = [
@@ -49,10 +74,13 @@ pub fn parse(json: Json) -> Result(Schema, String) {
         Ok(defs) -> {
           let names = list.map(defs, fn(d) { d.0 })
           let checked =
-            list.try_map(defs, fn(d) { node(d.1, "/definitions/" <> escape(d.0), names, False) })
+            list.try_map(defs, fn(d) {
+              node(d.1, "/definitions/" <> escape(d.0), names, False)
+              |> result.map(fn(n) { #(d.0, n) })
+            })
           case checked, node(json, "", names, True) {
             Error(e), _ | _, Error(e) -> Error(e)
-            Ok(_), Ok(Nil) -> Ok(Schema(root: json, definitions: defs))
+            Ok(nodes), Ok(root) -> Ok(Schema(root: root, definitions: nodes))
           }
         }
       }
@@ -61,12 +89,13 @@ pub fn parse(json: Json) -> Result(Schema, String) {
   }
 }
 
-fn node(json: Json, at: String, names: List(String), is_root: Bool) -> Result(Nil, String) {
+fn node(json: Json, at: String, names: List(String), is_root: Bool) -> Result(Node, String) {
   case json {
     glust_json.Object(fields) -> {
       let keys = list.map(fields, fn(f) { f.0 })
       let nullable = case lookup(fields, "nullable") {
-        Error(Nil) | Ok(glust_json.Bool(_)) -> Ok(Nil)
+        Error(Nil) -> Ok(False)
+        Ok(glust_json.Bool(b)) -> Ok(b)
         Ok(_) -> Error(at <> "/nullable: must be a boolean")
       }
       let metadata = case lookup(fields, "metadata") {
@@ -77,14 +106,16 @@ fn node(json: Json, at: String, names: List(String), is_root: Bool) -> Result(Ni
         Error(e), _, _ -> Error(e)
         _, Error(e), _ -> Error(e)
         _, _, True -> Error(at <> ": definitions are only allowed at the root")
-        Ok(Nil), Ok(Nil), False -> form(fields, keys, at, names)
+        Ok(nullable), Ok(Nil), False ->
+          form(fields, keys, at, names)
+          |> result.map(fn(f) { Node(nullable: nullable, form: f) })
       }
     }
     _ -> Error(at <> ": a schema must be a JSON object")
   }
 }
 
-fn form(fields: List(#(String, Json)), keys: List(String), at: String, names: List(String)) -> Result(Nil, String) {
+fn form(fields: List(#(String, Json)), keys: List(String), at: String, names: List(String)) -> Result(Form, String) {
   let has = fn(k) { list.contains(keys, k) }
   let forms =
     list.filter(
@@ -100,16 +131,16 @@ fn form(fields: List(#(String, Json)), keys: List(String), at: String, names: Li
       fn(f) { f.1 },
     )
   case forms {
-    [] -> only(keys, [], at)
+    [] -> only(keys, [], at, Empty)
     [#(name, _)] -> one_form(name, fields, keys, at, names)
     _ -> Error(at <> ": keywords of more than one form")
   }
 }
 
-/// Ok if no keyword outside `allowed` and the shared ones is there.
-fn only(keys: List(String), allowed: List(String), at: String) -> Result(Nil, String) {
+/// `Ok(form)` if no keyword outside `allowed` and the shared ones is there.
+fn only(keys: List(String), allowed: List(String), at: String, form: Form) -> Result(Form, String) {
   case list.filter(keys, fn(k) { !list.contains(allowed, k) && !list.contains(shared, k) }) {
-    [] -> Ok(Nil)
+    [] -> Ok(form)
     unknown -> Error(at <> ": unknown keywords " <> string.join(unknown, ", "))
   }
 }
@@ -120,14 +151,14 @@ fn one_form(
   keys: List(String),
   at: String,
   names: List(String),
-) -> Result(Nil, String) {
+) -> Result(Form, String) {
   let get = fn(k) { lookup(fields, k) }
   case name {
     "ref" ->
       case get("ref") {
         Ok(glust_json.String(r)) ->
           case list.contains(names, r) {
-            True -> only(keys, ["ref"], at)
+            True -> only(keys, ["ref"], at, Ref(r))
             False -> Error(at <> "/ref: no definition named " <> r)
           }
         _ -> Error(at <> "/ref: must be a string")
@@ -136,7 +167,7 @@ fn one_form(
       case get("type") {
         Ok(glust_json.String(t)) ->
           case list.contains(types, t) {
-            True -> only(keys, ["type"], at)
+            True -> only(keys, ["type"], at, Type(t))
             False -> Error(at <> "/type: unknown type " <> t)
           }
         _ -> Error(at <> "/type: must be a string")
@@ -147,7 +178,7 @@ fn one_form(
           let values = list.filter_map(items, glust_json.as_string)
           let count = list.length(items)
           case count > 0 && list.length(values) == count && list.length(list.unique(values)) == count {
-            True -> only(keys, ["enum"], at)
+            True -> only(keys, ["enum"], at, Enum(values))
             False -> Error(at <> "/enum: must be a non-empty list of different strings")
           }
         }
@@ -157,7 +188,8 @@ fn one_form(
       case get(name) {
         Ok(inner) ->
           case node(inner, at <> "/" <> name, names, False) {
-            Ok(Nil) -> only(keys, [name], at)
+            Ok(of) if name == "elements" -> only(keys, [name], at, Elements(of))
+            Ok(of) -> only(keys, [name], at, Values(of))
             Error(e) -> Error(e)
           }
         Error(Nil) -> Error(at <> ": no " <> name)
@@ -167,54 +199,64 @@ fn one_form(
   }
 }
 
-fn members(fields: List(#(String, Json)), key: String, at: String, names: List(String)) -> Result(List(String), String) {
+fn members(
+  fields: List(#(String, Json)),
+  key: String,
+  at: String,
+  names: List(String),
+) -> Result(List(#(String, Node)), String) {
   case lookup(fields, key) {
     Error(Nil) -> Ok([])
     Ok(glust_json.Object(entries)) ->
       list.try_map(entries, fn(e) {
-        case node(e.1, at <> "/" <> key <> "/" <> escape(e.0), names, False) {
-          Ok(Nil) -> Ok(e.0)
-          Error(err) -> Error(err)
-        }
+        node(e.1, at <> "/" <> key <> "/" <> escape(e.0), names, False)
+        |> result.map(fn(n) { #(e.0, n) })
       })
     Ok(_) -> Error(at <> "/" <> key <> ": must be an object")
   }
 }
 
-fn properties_form(fields: List(#(String, Json)), keys: List(String), at: String, names: List(String)) -> Result(Nil, String) {
+fn properties_form(fields: List(#(String, Json)), keys: List(String), at: String, names: List(String)) -> Result(Form, String) {
   let has = fn(k) { list.contains(keys, k) }
   let additional = case lookup(fields, "additionalProperties") {
-    Error(Nil) | Ok(glust_json.Bool(_)) -> Ok(Nil)
+    Error(Nil) -> Ok(False)
+    Ok(glust_json.Bool(b)) -> Ok(b)
     Ok(_) -> Error(at <> "/additionalProperties: must be a boolean")
   }
   case has("properties") || has("optionalProperties"), additional {
     False, _ -> Error(at <> ": additionalProperties needs properties or optionalProperties")
     _, Error(e) -> Error(e)
-    True, Ok(Nil) ->
+    True, Ok(additional) ->
       case members(fields, "properties", at, names), members(fields, "optionalProperties", at, names) {
         Error(e), _ | _, Error(e) -> Error(e)
         Ok(required), Ok(optional) ->
-          case list.find(required, fn(r) { list.contains(optional, r) }) {
-            Ok(both) -> Error(at <> ": " <> both <> " is both required and optional")
-            Error(Nil) -> only(keys, ["properties", "optionalProperties", "additionalProperties"], at)
+          case list.find(required, fn(r) { list.any(optional, fn(o) { o.0 == r.0 }) }) {
+            Ok(both) -> Error(at <> ": " <> both.0 <> " is both required and optional")
+            Error(Nil) ->
+              only(
+                keys,
+                ["properties", "optionalProperties", "additionalProperties"],
+                at,
+                Properties(required, optional, additional, has("properties")),
+              )
           }
       }
   }
 }
 
-fn discriminator_form(fields: List(#(String, Json)), keys: List(String), at: String, names: List(String)) -> Result(Nil, String) {
+fn discriminator_form(fields: List(#(String, Json)), keys: List(String), at: String, names: List(String)) -> Result(Form, String) {
   case lookup(fields, "discriminator"), lookup(fields, "mapping") {
-    Ok(glust_json.String(tag)), Ok(glust_json.Object(mapping)) ->
+    Ok(glust_json.String(tag)), Ok(glust_json.Object(_)) ->
       case members(fields, "mapping", at, names) {
         Error(e) -> Error(e)
-        Ok(_) ->
+        Ok(mapping) ->
           case list.find(mapping, fn(m) { !good_mapping(m.1, tag) }) {
             Ok(bad) ->
               Error(
                 at <> "/mapping/" <> escape(bad.0)
                 <> ": must be a properties form, not nullable, that does not name the tag",
               )
-            Error(Nil) -> only(keys, ["discriminator", "mapping"], at)
+            Error(Nil) -> only(keys, ["discriminator", "mapping"], at, Discriminator(tag, mapping))
           }
       }
     Ok(glust_json.String(_)), Ok(_) -> Error(at <> "/mapping: must be an object")
@@ -224,25 +266,15 @@ fn discriminator_form(fields: List(#(String, Json)), keys: List(String), at: Str
 }
 
 /// A mapping value: a properties form, not nullable, without the tag.
-fn good_mapping(json: Json, tag: String) -> Bool {
-  case json {
-    glust_json.Object(fields) -> {
-      let keys = list.map(fields, fn(f) { f.0 })
-      let names_tag = fn(key) { list.any(members_of(fields, key), fn(m) { m.0 == tag }) }
-      { list.contains(keys, "properties") || list.contains(keys, "optionalProperties") }
-      && lookup(fields, "nullable") != Ok(glust_json.Bool(True))
-      && !names_tag("properties")
-      && !names_tag("optionalProperties")
-    }
+fn good_mapping(n: Node, tag: String) -> Bool {
+  case n {
+    Node(nullable: False, form: Properties(required, optional, ..)) ->
+      !list.any(required, fn(r) { r.0 == tag }) && !list.any(optional, fn(o) { o.0 == tag })
     _ -> False
   }
 }
 
 // Validation (section 3.3) ---------------------------------------------------
-//
-// Validation walks the schema's own JSON, which `parse` has checked. (A tree
-// of Gleam types for the forms would be neater, but Glust cannot yet build
-// a custom type that contains itself: see Glust G0.40.)
 
 /// The errors of `instance` against `schema`; [] when it is valid. Errors
 /// come in the order the schema and the instance are walked.
@@ -255,17 +287,10 @@ pub fn is_valid(schema: Schema, instance: Json) -> Bool {
   validate(schema, instance) == []
 }
 
-fn members_of(fields: List(#(String, Json)), key: String) -> List(#(String, Json)) {
-  case lookup(fields, key) {
-    Ok(glust_json.Object(entries)) -> entries
-    _ -> []
-  }
-}
-
 // Errors are gathered in reverse, newest first, so each step is O(1).
 fn check(
-  definitions: List(#(String, Json)),
-  node: Json,
+  definitions: List(#(String, Node)),
+  node: Node,
   instance: Json,
   ipath: String,
   spath: String,
@@ -273,36 +298,31 @@ fn check(
   errors: List(ValidationError),
 ) -> List(ValidationError) {
   let fail = fn(i, s) { [ValidationError(i, s), ..errors] }
-  let fields = case node {
-    glust_json.Object(f) -> f
-    _ -> []
-  }
-  let get = fn(k) { lookup(fields, k) }
-  let has = fn(k) { result.is_ok(lookup(fields, k)) }
-  case get("nullable"), instance {
-    Ok(glust_json.Bool(True)), glust_json.Null -> errors
+  case node.nullable, instance {
+    True, glust_json.Null -> errors
     _, _ ->
-      case get("ref"), get("type"), get("enum"), get("elements"), get("values"), get("discriminator") {
-        Ok(glust_json.String(name)), _, _, _, _, _ ->
+      case node.form {
+        Empty -> errors
+        Ref(name) ->
           case lookup(definitions, name) {
             Ok(target) -> check(definitions, target, instance, ipath, "/definitions/" <> escape(name), "", errors)
             Error(Nil) -> errors
           }
-        _, Ok(glust_json.String(t)), _, _, _, _ ->
+        Type(t) ->
           case type_ok(t, instance) {
             True -> errors
             False -> fail(ipath, spath <> "/type")
           }
-        _, _, Ok(glust_json.Array(values)), _, _, _ ->
+        Enum(values) ->
           case instance {
-            glust_json.String(_) ->
-              case list.contains(values, instance) {
+            glust_json.String(s) ->
+              case list.contains(values, s) {
                 True -> errors
                 False -> fail(ipath, spath <> "/enum")
               }
             _ -> fail(ipath, spath <> "/enum")
           }
-        _, _, _, Ok(of), _, _ ->
+        Elements(of) ->
           case instance {
             glust_json.Array(items) ->
               list.index_fold(items, errors, fn(acc, item, i) {
@@ -310,7 +330,7 @@ fn check(
               })
             _ -> fail(ipath, spath <> "/elements")
           }
-        _, _, _, _, Ok(of), _ ->
+        Values(of) ->
           case instance {
             glust_json.Object(entries) ->
               list.fold(entries, errors, fn(acc, e) {
@@ -318,13 +338,13 @@ fn check(
               })
             _ -> fail(ipath, spath <> "/values")
           }
-        _, _, _, _, _, Ok(glust_json.String(name)) ->
+        Discriminator(name, mapping) ->
           case instance {
             glust_json.Object(entries) ->
               case lookup(entries, name) {
                 Error(Nil) -> fail(ipath, spath <> "/discriminator")
                 Ok(glust_json.String(value)) ->
-                  case lookup(members_of(fields, "mapping"), value) {
+                  case lookup(mapping, value) {
                     Ok(target) ->
                       check(definitions, target, instance, ipath, spath <> "/mapping/" <> escape(value), name, errors)
                     Error(Nil) -> fail(ipath <> "/" <> escape(name), spath <> "/mapping")
@@ -333,26 +353,24 @@ fn check(
               }
             _ -> fail(ipath, spath <> "/discriminator")
           }
-        _, _, _, _, _, _ ->
-          case has("properties") || has("optionalProperties") {
-            False -> errors
-            True -> check_properties(definitions, fields, instance, ipath, spath, tag, errors)
-          }
+        Properties(required, optional, additional, named_required) ->
+          check_properties(definitions, required, optional, additional, named_required, instance, ipath, spath, tag, errors)
       }
   }
 }
 
 fn check_properties(
-  definitions: List(#(String, Json)),
-  fields: List(#(String, Json)),
+  definitions: List(#(String, Node)),
+  required: List(#(String, Node)),
+  optional: List(#(String, Node)),
+  additional: Bool,
+  named_required: Bool,
   instance: Json,
   ipath: String,
   spath: String,
   tag: String,
   errors: List(ValidationError),
 ) -> List(ValidationError) {
-  let required = members_of(fields, "properties")
-  let optional = members_of(fields, "optionalProperties")
   case instance {
     glust_json.Object(entries) -> {
       let after_required =
@@ -379,9 +397,9 @@ fn check_properties(
             Error(Nil) -> acc
           }
         })
-      case lookup(fields, "additionalProperties") {
-        Ok(glust_json.Bool(True)) -> after_optional
-        _ ->
+      case additional {
+        True -> after_optional
+        False ->
           list.fold(entries, after_optional, fn(acc, e) {
             let known =
               e.0 == tag || list.any(required, fn(r) { r.0 == e.0 }) || list.any(optional, fn(o) { o.0 == e.0 })
@@ -393,7 +411,7 @@ fn check_properties(
       }
     }
     _ ->
-      case result.is_ok(lookup(fields, "properties")) {
+      case named_required {
         True -> [ValidationError(ipath, spath <> "/properties"), ..errors]
         False -> [ValidationError(ipath, spath <> "/optionalProperties"), ..errors]
       }

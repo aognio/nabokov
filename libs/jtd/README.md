@@ -33,8 +33,11 @@ book, many small schemas, and, with `JTD_SPEC_DIR` set, the official JSON
 Typedef test suite (`validation.json` and `invalid_schemas.json`). On
 2026-12-11: 1339 cases without the suite and 1704 with it, 0 differences.
 
-## Limits
+## How it works
 
-A schema is kept as JSON, not as a tree of Gleam types, because Glust cannot
-compile recursive custom types yet (G0.40). The public API does not show
-this, so it can change later.
+`parse` turns the schema into a tree: a `Node` (nullable or not) holds one of
+the eight forms of RFC 8927, and `Elements`, `Values`, the properties and the
+discriminator mapping hold nodes again. `validate` walks that tree. The type is
+recursive, so this library is also a test of Glust patch 0051, which boxes
+such fields in the Rust output (G0.40). Before that patch the schema was kept
+as JSON and read again at every step.
