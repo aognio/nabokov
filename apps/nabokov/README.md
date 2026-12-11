@@ -26,6 +26,8 @@ nabokov search letters
 nabokov list --tag theme:loss --canon approved
 nabokov revise 1 --content "A keeper who answers lost letters."
 nabokov history 1 && nabokov show 1 1
+nabokov diff 1 1 2           # what changed from revision 1 to 2
+nabokov revise 1 --restore 1 # revision 3 has revision 1's text again
 nabokov add --kind scene_draft --title "Harbour" --content "The ferry came in late."
 nabokov link 1 expands 2 --note "same evening"
 nabokov related 2 --depth 2
@@ -151,6 +153,21 @@ each piece as `SCN-000002@3`, and an HTML comment before each piece names
 its artifact and revision. Editing the file changes nothing in Nabokov; the
 artifacts stay the source. `--output` does not replace a file unless
 `--force` is given.
+
+## Comparing and restoring revisions
+
+`diff REF [FROM [TO]]` shows what changed between two revisions as a
+unified line diff, the same format `diff -u` prints, with a line first when
+the title changed. With no numbers it compares the last two revisions;
+`--context N` sets how many unchanged lines show around each change
+(default 3), and `--json` gives each line as `same`, `removed` or `added`
+with the counts. Texts over 20000 lines are not compared.
+
+`revise REF --restore N` brings back revision N's title and text as a new
+revision. History is never rewritten: after revision 3, restoring 1 makes
+revision 4, and its `ArtifactRevised` event has `restored_from: 1`. Restoring
+the current revision, or one with the same text and title as now, is
+refused.
 
 ## Context packages
 

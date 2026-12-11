@@ -246,6 +246,51 @@ pub fn revise(
   }
 }
 
+/// Bring back an earlier revision's title and text as a new revision
+/// (FR-REV-006). History is never rewritten: the restored text gets the
+/// next revision number, and the event names where it came from.
+pub fn restore(
+  ctx: Context,
+  artifact: Artifact,
+  from_revision: Int,
+  title: String,
+  content: String,
+  content_hash: String,
+  event_id: String,
+) -> Result(#(Artifact, DomainEvent), String) {
+  case from_revision >= 1 && from_revision < artifact.revision {
+    False ->
+      Error(
+        "restore takes an earlier revision, from 1 to "
+        <> int.to_string(artifact.revision - 1)
+        <> "; revision "
+        <> revision_text(artifact)
+        <> " is the current one",
+      )
+    True ->
+      case content_hash == artifact.content_hash && title == artifact.title {
+        True ->
+          Error(
+            "nothing changed: revision "
+            <> int.to_string(from_revision)
+            <> " has the same title and text as the current revision "
+            <> revision_text(artifact),
+          )
+        False ->
+          case revise(ctx, artifact, Some(title), content, content_hash, event_id) {
+            Error(e) -> Error(e)
+            Ok(#(restored, evt)) -> {
+              let payload = case evt.payload {
+                JObject(fields) -> JObject(list.append(fields, [#("restored_from", JInt(from_revision))]))
+                other -> other
+              }
+              Ok(#(restored, event.DomainEvent(..evt, payload: payload)))
+            }
+          }
+      }
+  }
+}
+
 fn revision_text(artifact: Artifact) -> String {
   int.to_string(artifact.revision)
 }

@@ -423,6 +423,40 @@ check "context kinds filter keeps the asked and the rules" "$("$n" "${ask[@]}" -
   "SCN-000002 NOT-000005 CST-000003 "
 check "context depth 0 follows no links" "$("$n" "${ask[@]}" --depth 0 | grep -c '^### NOT-000005')" 0
 
+# Revision diff and restore (M2 N5.7): FR-REV-005, FR-REV-006. The diff is
+# checked against `diff -u` on the same texts; a restore adds a revision.
+rev=(--db "$tmp/rev.db" --project Tide)
+"$n" project create Tide --db "$tmp/rev.db" >/dev/null
+v1=$'The lamp fails at dusk.\nThe keeper climbs.\nGulls wheel.'
+v2=$'The lamp fails at dusk.\nThe keeper waits below.\nGulls wheel.\nThe tide turns.'
+v3=$'Night.\nThe lamp fails at dusk.\nThe keeper waits below.\nGulls wheel.\nThe tide turns.'
+"$n" add --kind scene_draft --title Dusk --content "$v1" "${rev[@]}" >/dev/null
+"$n" revise 1 --content "$v2" "${rev[@]}" >/dev/null
+"$n" revise 1 --title "Dusk, waiting" --content "$v3" "${rev[@]}" >/dev/null
+printf '%s\n' "$v1" >"$tmp/v1.txt"; printf '%s\n' "$v3" >"$tmp/v3.txt"
+check "diff 1 3 matches diff -u" "$("$n" diff SCN-000001 1 3 "${rev[@]}" | tail -n +2)" \
+  "$(diff -u --label 'SCN-000001 revision 1' --label 'SCN-000001 revision 3' "$tmp/v1.txt" "$tmp/v3.txt")"
+check "diff names a title change" "$("$n" diff 1 1 3 "${rev[@]}" | head -1)" 'title: "Dusk" became "Dusk, waiting"'
+check "diff with no numbers compares the last two" "$("$n" diff 1 "${rev[@]}" | sed -n '2,3p')" \
+"--- SCN-000001 revision 2
++++ SCN-000001 revision 3"
+check "diff --context 0" "$("$n" diff 1 1 2 --context 0 "${rev[@]}" | grep -c '^ ')" 0
+check "diff JSON counts" "$("$n" diff 1 1 3 --json "${rev[@]}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["added"], d["removed"], len(d["lines"]))')" "3 1 6"
+check "diff of a missing revision is refused" "$("$n" diff 1 1 9 "${rev[@]}" 2>&1 >/dev/null | head -1)" \
+  "nabokov: SCN-000001 has no revision 9; it has revisions 1 to 3"
+check "restore revision 1" "$("$n" revise 1 --restore 1 "${rev[@]}" | sed -n '1p;2s/.*revision /revision /p')" \
+"SCN-000001  Dusk
+revision 4"
+check "restore keeps every revision" "$("$n" history 1 "${rev[@]}" | grep -c '^rev ')" 4
+check "restored text equals revision 1" "$("$n" diff 1 1 4 "${rev[@]}")" "revisions 1 and 4 have the same text"
+check "restore records where it came from" \
+  "$("$n" events "${rev[@]}" --json | python3 -c 'import json,sys; print([e["payload"].get("restored_from") for e in json.load(sys.stdin) if e["type"]=="ArtifactRevised"])')" \
+  "[None, None, 1]"
+check "restore of the same text is refused" "$(code "$n" revise 1 --restore 1 "${rev[@]}")" 1
+check "restore of the current revision is refused" "$(code "$n" revise 1 --restore 4 "${rev[@]}")" 1
+check "restore with new text is refused" "$(code "$n" revise 1 --restore 2 --content x "${rev[@]}")" 2
+check "doctor passes after a restore" "$(code "$n" doctor --db "$tmp/rev.db")" 0
+
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
 # without it).

@@ -1,7 +1,9 @@
 import gleam/option.{None, Some}
+import gleam/string
 import nabokov_core/details
 import nabokov_core/artifact.{type Artifact, NewArtifact, Tag}
 import nabokov_core/event.{Context}
+import nabokov_core/json
 import nabokov_core/kinds.{
   Agent, Approved, Author, Candidate, Exploratory, Idea, NotApplicable,
   Rejected, SceneDraft, Superseded, Unverified,
@@ -72,6 +74,24 @@ pub fn revise_test() {
   let assert 7 = b.number
   let assert "ArtifactRevised" = evt.event_type
   let assert Error(_) = artifact.revise(author(), a, None, "same", "h1", "e3")
+}
+
+pub fn restore_makes_a_new_revision_test() {
+  let a = captured()
+  let assert Ok(#(b, _)) = artifact.revise(author(), a, Some("Lighthouse letters"), "New text", "h2", "e2")
+  let assert Ok(#(c, evt)) = artifact.restore(author(), b, 1, a.title, a.content, a.content_hash, "e3")
+  let assert 3 = c.revision
+  let assert True = c.title == a.title && c.content == a.content && c.content_hash == a.content_hash
+  let assert "ArtifactRevised" = evt.event_type
+  let assert True = string.contains(json.to_string(evt.payload), "\"previous_revision\":2,")
+  let assert True = string.ends_with(json.to_string(evt.payload), "\"restored_from\":1}")
+  // The current revision, a later one and revision 0 are refused.
+  let assert Error(_) = artifact.restore(author(), c, 3, c.title, c.content, c.content_hash, "e4")
+  let assert Error(_) = artifact.restore(author(), c, 4, c.title, c.content, c.content_hash, "e4")
+  let assert Error(_) = artifact.restore(author(), c, 0, c.title, c.content, c.content_hash, "e4")
+  // Revision 1 now has the same text as revision 3.
+  let assert Error(message) = artifact.restore(author(), c, 1, a.title, a.content, a.content_hash, "e4")
+  let assert "nothing changed: revision 1 has the same title and text as the current revision 3" = message
 }
 
 pub fn classify_keeps_identity_test() {

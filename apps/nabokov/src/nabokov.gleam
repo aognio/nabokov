@@ -27,6 +27,7 @@ import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/manuscript
 import nabokov_core/context as context_package
+import nabokov_core/diff
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -101,6 +102,18 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { related(db, project, reference, a) })
     ["unlink", from, link_type, to] ->
       with_project(a, fn(db, project) { unlink_artifacts(db, project, from, link_type, to, a) })
+    ["diff", reference] -> with_project(a, fn(db, project) { diff_revisions(db, project, reference, None, None, a) })
+    ["diff", reference, from] ->
+      with_project(a, fn(db, project) {
+        use f <- usage_then(revision_word(from))
+        diff_revisions(db, project, reference, Some(f), None, a)
+      })
+    ["diff", reference, from, to] ->
+      with_project(a, fn(db, project) {
+        use f <- usage_then(revision_word(from))
+        use t <- usage_then(revision_word(to))
+        diff_revisions(db, project, reference, Some(f), Some(t), a)
+      })
     ["history", reference] ->
       with_project(a, fn(db, project) { history(db, project, reference, a) })
     ["show", reference, revision] ->
@@ -188,7 +201,10 @@ Commands:
                --canon STATUS --epistemic STATUS
                --historical DATE --fictional DATE (e.g. 2017, 2016..2018)
   revise REF [--title TITLE] [--content TEXT]
+  revise REF --restore N   bring back revision N as a new revision
   history REF      show REF REVISION      events [--artifact REF]
+  diff REF [FROM [TO]] [--context N]   line diff of two revisions
+      (default: the last two; --context lines around each change, 3)
   link FROM TYPE TO [--note TEXT] [--epistemic STATUS]    unlink FROM TYPE TO
   related REF [--type TYPE] [--depth N]   (both directions; depth 1 to 5)
       TYPE: derived_from inspired_by expands condenses contradicts supports
@@ -1017,9 +1033,10 @@ fn show_hits(found: List(store.Hit), options: Args) -> String {
 }
 
 fn revise(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
-  case find(db, project, reference) {
-    Error(f) -> Error(f)
-    Ok(current) -> {
+  case find(db, project, reference), args.flag(a, "restore") {
+    Error(f), _ -> Error(f)
+    Ok(_), Ok(_) -> restore_revision(db, project, reference, a)
+    Ok(current), _ -> {
       let title = case args.flag(a, "title") {
         Ok(t) -> Some(t)
         Error(_) -> None
@@ -1757,5 +1774,90 @@ fn result_then(outcome: Result(a, Failure), next: fn(a) -> Result(b, Failure)) -
   case outcome {
     Ok(value) -> next(value)
     Error(f) -> Error(f)
+  }
+}
+
+/// FR-REV-006: `revise REF --restore N` brings back revision N as a new
+/// revision.
+fn restore_revision(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  use number <- usage_then(case args.flag(a, "restore") {
+    Ok(word) -> revision_word(word)
+    Error(Nil) -> Error("--restore needs a revision number")
+  })
+  case args.flag(a, "title"), args.flag(a, "content") {
+    Error(Nil), Error(Nil) -> {
+      use found <- result_then(find(db, project, reference))
+      use restored <- result_then(service.restore_revision(db, found, number, context(a)))
+      Ok(show(restored, a))
+    }
+    _, _ -> Error(Usage("--restore brings back a whole revision; use it without --title or --content"))
+  }
+}
+
+fn revision_word(word: String) -> Result(Int, String) {
+  case int.parse(word) {
+    Ok(n) if n >= 1 -> Ok(n)
+    _ -> Error("a revision is a whole number from 1; got " <> word)
+  }
+}
+
+/// FR-REV-005: `diff REF [FROM [TO]]`, a line diff between two revisions.
+/// With no numbers, the latest revision against the one before it.
+fn diff_revisions(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  from: Option(Int),
+  to: Option(Int),
+  a: Args,
+) -> Result(String, Failure) {
+  use found <- result_then(find(db, project, reference))
+  use lines_of_context <- usage_then(case int.parse(args.flag_or(a, "context", "3")) {
+    Ok(n) if n >= 0 && n <= 1000 -> Ok(n)
+    _ -> Error("--context is a number of lines from 0 to 1000")
+  })
+  let to = option.unwrap(to, found.revision)
+  let from = option.unwrap(from, to - 1)
+  use #(old, new, lines) <- result_then(case from {
+    0 -> Error(Refused(artifact.alias(found) <> " has only revision 1; nothing to compare"))
+    _ -> service.compare_revisions(db, found, from, to)
+  })
+  let alias = artifact.alias(found)
+  let #(added, removed) = diff.counts(lines)
+  case args.has(a, "json") {
+    True ->
+      Ok(json.to_string(json.JObject([
+        #("alias", json.JString(alias)),
+        #("from", json.JInt(from)),
+        #("to", json.JInt(to)),
+        #("title_from", json.JString(old.title)),
+        #("title_to", json.JString(new.title)),
+        #("content_hash_from", json.JString(old.content_hash)),
+        #("content_hash_to", json.JString(new.content_hash)),
+        #("added", json.JInt(added)),
+        #("removed", json.JInt(removed)),
+        #("lines", diff.to_json(lines)),
+      ])))
+    False -> {
+      let title = case old.title == new.title {
+        True -> []
+        False -> ["title: \"" <> old.title <> "\" became \"" <> new.title <> "\""]
+      }
+      let body = case diff.changed(lines) {
+        False -> ["revisions " <> int.to_string(from) <> " and " <> int.to_string(to) <> " have the same text"]
+        True -> [
+          string.drop_end(
+            diff.unified(
+              lines,
+              alias <> " revision " <> int.to_string(from),
+              alias <> " revision " <> int.to_string(to),
+              lines_of_context,
+            ),
+            1,
+          ),
+        ]
+      }
+      Ok(string.join(list.append(title, body), "\n"))
+    }
   }
 }

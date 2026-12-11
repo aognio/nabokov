@@ -17,6 +17,7 @@ import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
+import nabokov_core/diff
 import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
@@ -1235,4 +1236,49 @@ fn result_map_failure(outcome: Result(a, Failure), f: fn(a) -> b) -> Result(b, F
     Ok(value) -> Ok(f(value))
     Error(e) -> Error(e)
   }
+}
+
+// Revision diff and restore (FR-REV-005, FR-REV-006) -------------------------
+
+/// One stored revision of an artifact.
+pub fn revision_of(db: Connection, found: Artifact, number: Int) -> Result(Revision, Failure) {
+  use all <- then(history(db, found))
+  case list.find(all, fn(r) { r.revision == number }) {
+    Ok(r) -> Ok(r)
+    Error(Nil) ->
+      Error(Refused(
+        artifact.alias(found)
+        <> " has no revision "
+        <> int.to_string(number)
+        <> case found.revision {
+          1 -> "; it has only revision 1"
+          n -> "; it has revisions 1 to " <> int.to_string(n)
+        },
+      ))
+  }
+}
+
+/// The line diff between two revisions, oldest side first as given.
+pub fn compare_revisions(
+  db: Connection,
+  found: Artifact,
+  from: Int,
+  to: Int,
+) -> Result(#(Revision, Revision, List(diff.Line)), Failure) {
+  use old <- then(revision_of(db, found, from))
+  use new <- then(revision_of(db, found, to))
+  case diff.compare(old.content, new.content) {
+    Ok(lines) -> Ok(#(old, new, lines))
+    Error(message) -> Error(Refused(message))
+  }
+}
+
+/// Bring back revision `number` as a new revision. Nothing is rewritten.
+pub fn restore_revision(db: Connection, found: Artifact, number: Int, ctx: Context) -> Result(Artifact, Failure) {
+  use old <- then(case number >= 1 && number < found.revision {
+    True -> revision_of(db, found, number)
+    // Let the core word the refusal for the current or a later number.
+    False -> Ok(store.Revision(number, found.title, found.content, found.content_hash, "", ""))
+  })
+  save(db, artifact.restore(ctx, found, number, old.title, old.content, old.content_hash, glust_uuid.v7()))
 }
