@@ -1,0 +1,33 @@
+{
+  "properties": {
+    "link_id": {
+      "type": "string"
+    },
+    "from_id": {
+      "type": "string"
+    },
+    "to_id": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "derived_from",
+        "inspired_by",
+        "expands",
+        "condenses",
+        "contradicts",
+        "supports",
+        "revises",
+        "supersedes",
+        "combines",
+        "splits",
+        "references",
+        "foreshadows",
+        "explains"
+      ]
+    }
+  },
+  "metadata": {
+    "description": "A link was closed. It stays in history."
+  }
+}

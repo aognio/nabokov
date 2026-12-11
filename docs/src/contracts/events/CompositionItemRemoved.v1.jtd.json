@@ -1,0 +1,47 @@
+{
+  "definitions": {
+    "item": {
+      "properties": {
+        "item_id": {
+          "type": "string"
+        },
+        "artifact_id": {
+          "type": "string"
+        },
+        "pinned_revision": {
+          "type": "int32",
+          "nullable": true,
+          "metadata": {
+            "description": "null: the item follows the latest revision"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {
+    "composition": {
+      "type": "string",
+      "metadata": {
+        "description": "the composition alias, CMP-000001"
+      }
+    },
+    "position": {
+      "type": "int32"
+    },
+    "item": {
+      "ref": "item"
+    },
+    "version": {
+      "type": "int32",
+      "metadata": {
+        "description": "the composition version after the change"
+      }
+    }
+  },
+  "metadata": {
+    "description": "An item removed; the artifact itself does not change."
+  }
+}

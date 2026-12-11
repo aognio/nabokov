@@ -595,4 +595,14 @@ FAIL mcp_check.py stopped: $(tail -1 "$mcp_db.err")"; }
     "$(python3 -I "$here/examples/mcp_tool_docs.py" "$n" 2>&1 | diff -q - "$page" >/dev/null && echo same || echo differs)" same
 fi
 
+# FR-CON-001: every event the runs above wrote matches its JTD contract
+# (docs/src/contracts/). The damaged copies made for doctor are left out.
+contract_dbs=()
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db; do
+  [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
+done
+contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
+  python3 -I "$here/../../tools/contracts/check_events.py" "$here/../../docs/src/contracts" "${contract_dbs[@]}")" || fail=1
+echo "$contracts_out"
+
 exit $fail

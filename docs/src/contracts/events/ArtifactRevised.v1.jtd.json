@@ -1,0 +1,30 @@
+{
+  "properties": {
+    "revision": {
+      "type": "int32"
+    },
+    "previous_revision": {
+      "type": "int32"
+    },
+    "title": {
+      "type": "string"
+    },
+    "content": {
+      "type": "string"
+    },
+    "content_hash": {
+      "type": "string"
+    }
+  },
+  "metadata": {
+    "description": "A new revision of the title and content, or a restore of an older revision as a new one."
+  },
+  "optionalProperties": {
+    "restored_from": {
+      "type": "int32",
+      "metadata": {
+        "description": "set when the revision restores an older one: that revision's number"
+      }
+    }
+  }
+}

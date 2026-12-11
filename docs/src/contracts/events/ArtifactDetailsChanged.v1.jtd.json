@@ -1,0 +1,45 @@
+{
+  "properties": {
+    "changed": {
+      "properties": {},
+      "optionalProperties": {
+        "subtype": {
+          "type": "string",
+          "nullable": true
+        },
+        "importance": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "essential"
+          ],
+          "nullable": true
+        },
+        "language": {
+          "type": "string",
+          "nullable": true
+        },
+        "editorial_status": {
+          "enum": [
+            "raw",
+            "drafted",
+            "revised",
+            "polished",
+            "final"
+          ],
+          "nullable": true
+        },
+        "metadata": {
+          "values": {},
+          "metadata": {
+            "description": "custom metadata: a JSON object of at most 4096 bytes"
+          }
+        }
+      }
+    }
+  },
+  "metadata": {
+    "description": "Only the descriptive fields that changed, with their new values."
+  }
+}

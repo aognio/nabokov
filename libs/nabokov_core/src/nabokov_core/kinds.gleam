@@ -180,10 +180,13 @@ pub fn actor_code(actor: Actor) -> String {
   }
 }
 
+/// The inverse of `actor_code`: `agent:researcher` is `Agent("researcher")`.
+/// A bare name is an agent too.
 pub fn parse_actor(code: String) -> Actor {
   case code {
     "author" -> Author
     "system" -> System
+    "agent:" <> name -> Agent(name)
     _ -> Agent(code)
   }
 }

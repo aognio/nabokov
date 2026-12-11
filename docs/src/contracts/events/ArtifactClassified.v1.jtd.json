@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "from": {
+      "enum": [
+        "idea",
+        "observation",
+        "research_note",
+        "autobiographical_memory",
+        "historical_hypothesis",
+        "narrative_hypothesis",
+        "dialogue_fragment",
+        "scene_draft",
+        "character_insight",
+        "philosophical_concept",
+        "creative_constraint",
+        "authorial_decision",
+        "unresolved_question",
+        "methodological_principle"
+      ]
+    },
+    "to": {
+      "enum": [
+        "idea",
+        "observation",
+        "research_note",
+        "autobiographical_memory",
+        "historical_hypothesis",
+        "narrative_hypothesis",
+        "dialogue_fragment",
+        "scene_draft",
+        "character_insight",
+        "philosophical_concept",
+        "creative_constraint",
+        "authorial_decision",
+        "unresolved_question",
+        "methodological_principle"
+      ]
+    }
+  },
+  "metadata": {
+    "description": "The artifact kind changed. The id and number stay."
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "definitions": {
+    "item": {
+      "properties": {
+        "item_id": {
+          "type": "string"
+        },
+        "artifact_id": {
+          "type": "string"
+        },
+        "pinned_revision": {
+          "type": "int32",
+          "nullable": true,
+          "metadata": {
+            "description": "null: the item follows the latest revision"
+          }
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {
+    "composition_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "form": {
+      "enum": [
+        "scene",
+        "sequence",
+        "chapter",
+        "act",
+        "subplot",
+        "character_arc",
+        "montage",
+        "manuscript",
+        "other"
+      ]
+    },
+    "notes": {
+      "type": "string"
+    },
+    "items": {
+      "elements": {
+        "ref": "item"
+      }
+    },
+    "version": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "updated_at": {
+      "type": "timestamp"
+    }
+  },
+  "metadata": {
+    "description": "A new composition, in full."
+  }
+}

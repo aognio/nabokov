@@ -49,6 +49,7 @@
   - [MCP tool reference](nabokov/mcp-tools.md)
 - [The database schema](nabokov/schema.md)
 - [The export format](nabokov/export-format.md)
+- [Event contracts](contracts/README.md)
 
 # Glust
 

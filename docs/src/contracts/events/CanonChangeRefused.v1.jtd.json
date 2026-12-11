@@ -1,0 +1,33 @@
+{
+  "properties": {
+    "from": {
+      "enum": [
+        "not_applicable",
+        "exploratory",
+        "candidate",
+        "approved",
+        "superseded",
+        "rejected"
+      ]
+    },
+    "to": {
+      "enum": [
+        "not_applicable",
+        "exploratory",
+        "candidate",
+        "approved",
+        "superseded",
+        "rejected"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "refusal": {
+      "type": "string"
+    }
+  },
+  "metadata": {
+    "description": "A canon change the actor was not allowed to make. The artifact did not change."
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "properties": {
+    "span_id": {
+      "type": "string"
+    },
+    "artifact_id": {
+      "type": "string"
+    },
+    "source_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "metadata": {
+        "description": "the source alias, SRC-000001"
+      }
+    },
+    "message_id": {
+      "type": "string",
+      "nullable": true
+    },
+    "message": {
+      "type": "int32",
+      "nullable": true,
+      "metadata": {
+        "description": "the message position, for a conversation"
+      }
+    },
+    "start": {
+      "type": "int32",
+      "nullable": true
+    },
+    "end": {
+      "type": "int32",
+      "nullable": true
+    },
+    "quote": {
+      "type": "string",
+      "nullable": true
+    },
+    "quote_hash": {
+      "type": "string",
+      "nullable": true
+    },
+    "locator": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "a free-text place, such as p. 12"
+      }
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    }
+  },
+  "metadata": {
+    "description": "A span of a source attached to an artifact as evidence."
+  }
+}

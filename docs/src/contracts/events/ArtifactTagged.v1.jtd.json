@@ -1,0 +1,15 @@
+{
+  "properties": {
+    "added": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "tag codes: facet:value, or a bare value"
+      }
+    }
+  },
+  "metadata": {
+    "description": "Tags added; tags the artifact already had are left out."
+  }
+}

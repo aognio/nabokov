@@ -1,0 +1,57 @@
+{
+  "properties": {
+    "link_id": {
+      "type": "string"
+    },
+    "from_id": {
+      "type": "string"
+    },
+    "to_id": {
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "derived_from",
+        "inspired_by",
+        "expands",
+        "condenses",
+        "contradicts",
+        "supports",
+        "revises",
+        "supersedes",
+        "combines",
+        "splits",
+        "references",
+        "foreshadows",
+        "explains"
+      ]
+    },
+    "note": {
+      "type": "string"
+    },
+    "epistemic": {
+      "enum": [
+        "unverified",
+        "hypothetical",
+        "supported",
+        "contested",
+        "contradicted",
+        "author_confirmed",
+        "fictionally_established"
+      ]
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "closed_at": {
+      "type": "timestamp",
+      "nullable": true
+    }
+  },
+  "metadata": {
+    "description": "A new link between two artifacts, in full."
+  }
+}

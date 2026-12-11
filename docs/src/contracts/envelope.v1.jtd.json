@@ -1,0 +1,69 @@
+{
+  "metadata": {
+    "description": "The envelope of every domain event, as stored in the domain_events table and shown by `nabokov events --json`. The payload has its own schema: events/<event_type>.v<schema_version>.jtd.json."
+  },
+  "properties": {
+    "id": {
+      "type": "string",
+      "metadata": {
+        "description": "a UUIDv7"
+      }
+    },
+    "event_type": {
+      "enum": [
+        "ArtifactCaptured",
+        "ArtifactClassified",
+        "ArtifactDetailsChanged",
+        "ArtifactLinked",
+        "ArtifactRevised",
+        "ArtifactTagged",
+        "ArtifactUnlinked",
+        "ArtifactUntagged",
+        "CanonChangeRefused",
+        "CanonDecisionRecorded",
+        "CompositionCreated",
+        "CompositionItemAdded",
+        "CompositionItemAnnotated",
+        "CompositionItemMoved",
+        "CompositionItemPinned",
+        "CompositionItemRemoved",
+        "ConversationImported",
+        "SourceRegistered",
+        "SourceSpanAttached"
+      ]
+    },
+    "project_id": {
+      "type": "string"
+    },
+    "aggregate_id": {
+      "type": "string",
+      "metadata": {
+        "description": "the id of the artifact, link source, source or composition that changed"
+      }
+    },
+    "actor": {
+      "type": "string",
+      "metadata": {
+        "description": "author, system or agent:<name>"
+      }
+    },
+    "occurred_at": {
+      "type": "timestamp"
+    },
+    "schema_version": {
+      "type": "int32"
+    },
+    "correlation_id": {
+      "type": "string"
+    },
+    "causation_id": {
+      "type": "string",
+      "nullable": true
+    },
+    "payload": {
+      "metadata": {
+        "description": "checked against the payload schema for event_type"
+      }
+    }
+  }
+}

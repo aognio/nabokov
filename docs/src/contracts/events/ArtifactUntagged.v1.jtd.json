@@ -1,0 +1,15 @@
+{
+  "properties": {
+    "removed": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "tag codes: facet:value, or a bare value"
+      }
+    }
+  },
+  "metadata": {
+    "description": "Tags removed."
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "properties": {
+    "from": {
+      "enum": [
+        "not_applicable",
+        "exploratory",
+        "candidate",
+        "approved",
+        "superseded",
+        "rejected"
+      ]
+    },
+    "to": {
+      "enum": [
+        "not_applicable",
+        "exploratory",
+        "candidate",
+        "approved",
+        "superseded",
+        "rejected"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "metadata": {
+    "description": "The canon status changed."
+  }
+}
