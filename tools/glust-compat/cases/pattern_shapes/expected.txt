@@ -1,0 +1,7 @@
+minus one, sixteen, thousand, three, eight, other
+one and a half, minus half, float, -0.5
+thin 9, square 4, circle, rect
+7/2/3, empty
+zero z, false, 5
+one then 2, starts 9, empty
+blank, a-word, b:ean, CAT

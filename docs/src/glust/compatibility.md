@@ -19,7 +19,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0027: **24 of 24 pass**.
+Result on 2026-12-11, with patches 0001 to 0028: **26 of 26 pass**.
 
 | Case | Covers |
 |---|---|
@@ -32,6 +32,7 @@ Result on 2026-12-11, with patches 0001 to 0027: **24 of 24 pass**.
 | `deep_recursion` | One million nested calls |
 | `dicts` | `gleam/dict` |
 | `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
+| `enum_fields` | A field of a type with several variants: shared by all variants, or narrowed by `Cat(..) as c` (patch 0028) |
 | `equality` | `==` and `!=` on custom, generic and record types |
 | `ffi_port` | A Rust port called through `@external` |
 | `generics` | Generic functions and types |
@@ -41,6 +42,7 @@ Result on 2026-12-11, with patches 0001 to 0027: **24 of 24 pass**.
 | `modules` | Imports between modules |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `option_result` | `Option`, `Result`, `result.try` |
+| `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
 | `strings` | Escapes and string functions |

@@ -33,6 +33,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0025 | Every alternative of a case clause (`[] \| ["help"] -> ...`) is rendered; before, all but the first were dropped without an error |
 | 0026 | Keyword names bound by a list pattern (`[_, ref] -> ref`) stay raw identifiers in the body and in guards |
 | 0027 | Generated Rust builds without style warnings (shorthand field patterns, lower-case constants, uses needed only for types, unused names in lifted list checks); 104 warnings before, 0 after |
+| 0028 | A field of a type with several variants (`pet.name`, or `c.lives` after `Cat(..) as c`) is read by matching on the variant |
 
 Apply them with:
 
