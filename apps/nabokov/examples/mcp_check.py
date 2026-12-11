@@ -51,7 +51,8 @@ async def main(program, db):
                 "artifact_create", "artifact_get", "artifact_search",
                 "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
                 "source_create", "source_get", "capture_creative_contributions", "artifact_set_canon",
-                "conversation_import", "composition_create", "composition_add_item", "composition_get"]))
+                "conversation_import", "composition_create", "composition_add_item", "composition_get",
+                "context_build"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -293,6 +294,16 @@ async def main(program, db):
             read = await session.read_resource(f"nabokov://compositions/{comp_id}")
             check("mcp read a composition resource", _json.loads(read.contents[0].text)["alias"] == "CMP-000001")
 
+            # Context packages (M2 N5.6): FR-CTX-001 to 007.
+            ask = {"project": "Lighthouse", "objective": "Draft the scene after the storm", "artifacts": [scene_alias]}
+            error, text, data = await call("context_build", ask)
+            check("mcp context_build", not error and text.startswith("# Context package")
+                  and data["objective"] == "Draft the scene after the storm"
+                  and any(i["alias"] == scene_alias for i in data["fragments"] + data["canon"]))
+            again = await call("context_build", ask)
+            check("mcp context_build is deterministic", again == (error, text, data))
+            check("mcp context_build stays in its budget", data["estimated_tokens"] <= data["max_tokens"])
+
             listed = await session.list_prompts()
             prompt_names = sorted(p.name for p in listed.prompts)
             check("mcp prompts/list has five prompts", prompt_names == sorted([
@@ -348,6 +359,13 @@ async def main(program, db):
                  "form must be one of scene, sequence"),
                 ("composition_add_item", {"project": "Lighthouse", "composition": "1", "artifact": "1",
                                           "position": "first"}, "position must be a whole number"),
+                ("context_build", {"project": "Lighthouse", "objective": "  "}, "needs an objective"),
+                ("context_build", {"project": "Lighthouse", "objective": "x", "artifacts": ["1"],
+                                   "max_context_tokens": 200}, "max tokens 200 is too small"),
+                ("context_build", {"project": "Lighthouse", "objective": "x", "depth": 9}, "depth is a number"),
+                ("context_build", {"project": "Lighthouse", "objective": "x", "include_private": "yes"},
+                 "include_private"),
+                ("context_build", {"project": "Lighthouse", "objective": "x", "kinds": ["poem"]}, "poem"),
                 ("no_such_tool", {}, "Unknown tool"),
             ]:
                 try:

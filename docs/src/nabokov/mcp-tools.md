@@ -1045,3 +1045,172 @@ Structured reply:
   ]
 }
 ```
+
+## `context_build`
+
+Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for, and every omission is listed with its reason. Returns the package as Markdown text and as JSON.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `objective` | string | yes | What the context is for, such as "draft the scene after the storm". |
+| `artifacts` | array | no | Artifacts to start from, by alias (SCN-000012), number or id. |
+| `tags` | array | no | Tags as dimension:value, such as theme:memory or character:vera. |
+| `kinds` | array | no | Only gather these kinds around the starting artifacts, such as research_note. Starting artifacts and the author's constraints always stay. |
+| `depth` | integer | no | How many link steps to follow from the starting artifacts, 0 to 5. Default 1. |
+| `max_context_tokens` | integer | no | The token budget, 200 to 200000. Default 4000. Tokens are estimated at four characters each. |
+| `include_private` | boolean | no | Include private and autobiographical items. Default false. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "objective": "Draft the scene after the storm",
+  "artifacts": [
+    "SCN-000002"
+  ],
+  "max_context_tokens": 1500
+}
+```
+
+Reply text:
+
+```text
+# Context package
+
+## Objective
+
+Draft the scene after the storm
+
+## Project
+
+Lighthouse: 3 of 3 artifacts, from 3 considered. Budget 1500 tokens, estimated at four characters per token. Only items marked [canon] are approved; [exploratory] items are not settled.
+
+## Approved canon
+
+none
+
+## Characters
+
+none
+
+## Relationships
+
+- QST-000003 references SCN-000002
+- QST-000003 references IDE-000001
+- SCN-000002 expands IDE-000001: The storm grows from the ledger.
+
+## Fragments
+
+### SCN-000002 Storm night [exploratory]
+
+scene_draft, revision 1, canon status candidate, asked for
+
+The lamp fails; the keeper reads the ledger aloud.
+
+### IDE-000001 The keeper's ledger [exploratory]
+
+idea, revision 2, canon status not_applicable, linked
+
+The keeper writes the weather in a ledger the sea reads.
+
+## Evidence
+
+none
+
+## Author constraints
+
+none
+
+## Decisions
+
+none
+
+## Open contradictions and questions
+
+### QST-000003 Who reads the ledger? [exploratory]
+
+unresolved_question, revision 1, canon status not_applicable, linked
+
+Does anyone ever read it?
+
+## Source references
+
+none
+
+## What was left out
+
+nothing
+
+```
+
+Structured reply:
+
+```json
+{
+  "objective": "Draft the scene after the storm",
+  "project": {
+    "name": "Lighthouse",
+    "artifacts": 3,
+    "considered": 3,
+    "included": 3
+  },
+  "max_tokens": 1500,
+  "estimated_tokens": 278,
+  "token_estimate": "characters of the Markdown package / 4, rounded up",
+  "canon": [],
+  "characters": [],
+  "relationships": [
+    "QST-000003 references SCN-000002",
+    "QST-000003 references IDE-000001",
+    "SCN-000002 expands IDE-000001: The storm grows from the ledger."
+  ],
+  "fragments": [
+    {
+      "alias": "SCN-000002",
+      "artifact_id": "<id>",
+      "kind": "scene_draft",
+      "title": "Storm night",
+      "revision": 1,
+      "canon_status": "candidate",
+      "standing": "exploratory",
+      "canon": false,
+      "why": "asked for",
+      "content": "The lamp fails; the keeper reads the ledger aloud."
+    },
+    {
+      "alias": "IDE-000001",
+      "artifact_id": "<id>",
+      "kind": "idea",
+      "title": "The keeper's ledger",
+      "revision": 2,
+      "canon_status": "not_applicable",
+      "standing": "exploratory",
+      "canon": false,
+      "why": "linked",
+      "content": "The keeper writes the weather in a ledger the sea reads."
+    }
+  ],
+  "evidence": [],
+  "constraints": [],
+  "decisions": [],
+  "contradictions": [],
+  "questions": [
+    {
+      "alias": "QST-000003",
+      "artifact_id": "<id>",
+      "kind": "unresolved_question",
+      "title": "Who reads the ledger?",
+      "revision": 1,
+      "canon_status": "not_applicable",
+      "standing": "exploratory",
+      "canon": false,
+      "why": "linked",
+      "content": "Does anyone ever read it?"
+    }
+  ],
+  "references": [],
+  "omissions": []
+}
+```

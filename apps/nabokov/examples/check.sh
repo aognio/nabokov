@@ -383,6 +383,46 @@ check "export --output keeps an existing file" "$(code "$n" composition export 2
 check "--pin-current takes no value" \
   "$("$n" composition add 2 1 --pin-current --note last "${cmp[@]}" | grep '^  4\.')" "  4. SCN-000001  Dusk  (pinned to revision 1)"
 
+# Context packages (M2 N5.6): FR-CTX-001 to 007. The acceptance test is a
+# later scene's context: approved canon and constraints in, the scene's
+# links and tags followed, private and rejected material left out and named,
+# the same package twice, and a small budget that lists what it dropped.
+ctx=(--db "$tmp/ctx.db" --project Lamp)
+"$n" project create Lamp --db "$tmp/ctx.db" >/dev/null
+"$n" add --kind character_insight --title "The keeper" --content "The keeper counts the gulls to stay awake." --canon approved --tag character:keeper "${ctx[@]}" >/dev/null
+"$n" add --kind scene_draft --title Dusk --content "The lamp fails at dusk and the keeper climbs." --tag character:keeper --tag place:tower "${ctx[@]}" >/dev/null
+"$n" add --kind creative_constraint --title "No said-bookisms" --content "Keep dialogue tags plain." --canon approved "${ctx[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "A boat" --content "A private memory of a boat." --tag character:keeper "${ctx[@]}" >/dev/null
+"$n" add --kind research_note --title "Lamp oil" --content "Lighthouses burned colza oil before kerosene." "${ctx[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Old dusk" --content "A rejected version." --canon rejected --tag character:keeper "${ctx[@]}" >/dev/null
+"$n" add --kind unresolved_question --title "Does the keeper leave?" --content "Open." --tag character:keeper "${ctx[@]}" >/dev/null
+"$n" link NOT-000005 supports SCN-000002 "${ctx[@]}" >/dev/null
+ask=(context build --objective "Write the scene after dusk" --from SCN-000002 "${ctx[@]}")
+package="$("$n" "${ask[@]}")"
+check "context items in rank order" "$(grep '^### ' <<<"$package")" \
+"### CHR-000001 The keeper [canon]
+### SCN-000002 Dusk [exploratory]
+### NOT-000005 Lamp oil [exploratory]
+### CST-000003 No said-bookisms [canon]
+### QST-000007 Does the keeper leave? [exploratory]"
+check "context names its reasons" "$(grep -c 'asked for\|linked\|tagged character:keeper\|project rule' <<<"$package")" 5
+check "context lists the relationship" "$(grep '^- NOT' <<<"$package")" "- NOT-000005 supports SCN-000002"
+check "context leaves out private and rejected items, and says so" "$(sed -n '/^## What was left out/,$p' <<<"$package" | tail -2)" \
+"- MEM-000004: private (allow with include private)
+- SCN-000006 \"Old dusk\": rejected"
+check "context never shows a private title" "$(grep -c 'A boat' <<<"$package")" 0
+check "context is the same twice" "$("$n" "${ask[@]}" --json | sha256sum)" "$("$n" "${ask[@]}" --json | sha256sum)"
+check "context with private items allowed" "$("$n" "${ask[@]}" --include-private | grep -c '^### MEM-000004 A boat')" 1
+small="$("$n" "${ask[@]}" --max-tokens 300)"
+check "context small budget keeps the asked scene" "$(grep -c '^### SCN-000002' <<<"$small")" 1
+check "context small budget names what it dropped" "$(grep -c 'over the token budget' <<<"$small")" 3
+check "context JSON stays in its budget" "$("$n" "${ask[@]}" --max-tokens 300 --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["estimated_tokens"] <= d["max_tokens"])')" True
+check "context refuses a budget below the headings" "$(code "$n" "${ask[@]}" --max-tokens 200)" 2
+check "context needs an objective" "$(code "$n" context build --from 2 "${ctx[@]}")" 2
+check "context kinds filter keeps the asked and the rules" "$("$n" "${ask[@]}" --kind research_note | grep '^### ' | cut -d' ' -f2 | tr '\n' ' ')" \
+  "SCN-000002 NOT-000005 CST-000003 "
+check "context depth 0 follows no links" "$("$n" "${ask[@]}" --depth 0 | grep -c '^### NOT-000005')" 0
+
 # The MCP server (M2). Raw JSON-RPC lines first, then a real client: the
 # official MCP Python SDK, when it is installed (mcp_check.py prints `skip`
 # without it).

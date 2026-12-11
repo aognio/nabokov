@@ -151,3 +151,39 @@ each piece as `SCN-000002@3`, and an HTML comment before each piece names
 its artifact and revision. Editing the file changes nothing in Nabokov; the
 artifacts stay the source. `--output` does not replace a file unless
 `--force` is given.
+
+## Context packages
+
+Before you ask a model to draft or review, `context build` gathers what it
+needs for one task and nothing more (FR-CTX-001 to 007):
+
+```sh
+nabokov context build --objective "Write the scene after dusk" --from SCN-000002
+```
+
+It starts from the artifacts given with `--from` (repeat it), follows their
+links for `--depth` steps (default 1, up to 5; 0 follows none), adds what
+shares the tags given with `--tag`, or else the starting artifacts' own
+tags, and always adds the author's constraints and principles. `--kind`
+narrows what is found around the starting artifacts. It reads only what it
+needs, never the whole project.
+
+The order is fixed: what you asked for, then approved canon, decisions,
+project rules, linked items (nearer first), then tagged ones; ties go to
+higher importance, then the lower number. So the same request on the same
+data gives the same package, byte for byte.
+
+The package is Markdown (or `--json`, the same content) with twelve
+sections: objective, project, approved canon, characters, relationships,
+fragments, evidence, author constraints, decisions, open contradictions and
+questions, source references, and what was left out. An empty section says
+"none". Each item is marked `[canon]` (approved) or `[exploratory]` and says
+why it is there.
+
+It stays within `--max-tokens` (default 4000, from 200 to 200000), counting
+four characters as one token. Items that do not fit are dropped from the
+bottom and listed under "What was left out" with their size. Rejected and
+superseded items are left out unless you asked for them by name. Private
+items (autobiographical memories, or anything tagged `privacy:private`) are
+left out, without their titles, unless you add `--include-private`. Read
+the package before you send it to any outside model.

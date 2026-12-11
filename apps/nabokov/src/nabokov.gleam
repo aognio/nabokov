@@ -26,6 +26,7 @@ import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/manuscript
+import nabokov_core/context as context_package
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -165,6 +166,7 @@ fn run(a: Args) -> Result(String, Failure) {
         use pin <- usage_then(pin_word(which))
         change(db, project, reference, service.PinItem(p, pin), a)
       })
+    ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
   }
 }
@@ -223,6 +225,9 @@ Commands:
       items are named by position, from 1; artifacts are never changed
   composition export CMP [--headings] [--breaks] [--output FILE [--force]]
       the composition as a Markdown manuscript, marked as derived
+  context build --objective TEXT [--from REF]... [--tag F:V]... [--kind K]...
+                [--depth N] [--max-tokens N] [--include-private]
+      a context package for one writing task, within a token budget
   mcp              serve the database to an AI client over MCP (stdio)
   doctor           check the database (integrity, numbers, events, links)
   backup PATH      write a consistent copy, then check it
@@ -1714,5 +1719,43 @@ fn list_conversations(db: Connection, project: store.Project, a: Args) -> Result
         False, _ -> Ok(string.join(list.map(conversations, fn(s) { source.alias(s) <> "  " <> s.title }), "\n"))
       }
     }
+  }
+}
+
+/// FR-CTX-001..007: a context package for one writing objective.
+fn build_context(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  use tags <- result_then(parse_tags(args.all(a, "tag")))
+  use kinds_wanted <- result_then(
+    list.try_map(args.all(a, "kind"), fn(code) { result_usage(kinds.parse_kind(code)) }),
+  )
+  use depth <- usage_then(case int.parse(args.flag_or(a, "depth", "1")) {
+    Ok(n) -> Ok(n)
+    Error(Nil) -> Error("--depth needs a whole number from 0 to 5")
+  })
+  use max_tokens <- usage_then(case int.parse(args.flag_or(a, "max-tokens", int.to_string(context_package.default_max_tokens))) {
+    Ok(n) -> Ok(n)
+    Error(Nil) -> Error("--max-tokens needs a whole number")
+  })
+  let ask =
+    service.ContextAsk(
+      objective: args.flag_or(a, "objective", ""),
+      artifacts: args.all(a, "from"),
+      tags: tags,
+      kinds: kinds_wanted,
+      depth: depth,
+      max_tokens: max_tokens,
+      include_private: args.has(a, "include-private"),
+    )
+  use package <- result_then(service.build_context(db, project, ask))
+  case args.has(a, "json") {
+    True -> Ok(json.to_string(context_package.to_json(package)))
+    False -> Ok(string.drop_end(context_package.markdown(package), 1))
+  }
+}
+
+fn result_then(outcome: Result(a, Failure), next: fn(a) -> Result(b, Failure)) -> Result(b, Failure) {
+  case outcome {
+    Ok(value) -> next(value)
+    Error(f) -> Error(f)
   }
 }

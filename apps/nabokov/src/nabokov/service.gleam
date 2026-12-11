@@ -16,6 +16,7 @@ import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
+import nabokov_core/context
 import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
@@ -1117,5 +1118,121 @@ pub fn materialize(
         }),
         options,
       ))
+  }
+}
+
+// Context builder ------------------------------------------------------------
+
+/// What to build a context package from (FR-CTX-001).
+pub type ContextAsk {
+  ContextAsk(
+    objective: String,
+    artifacts: List(String),
+    tags: List(Tag),
+    kinds: List(ArtifactKind),
+    depth: Int,
+    max_tokens: Int,
+    include_private: Bool,
+  )
+}
+
+/// Find the candidates with a few queries (the asked artifacts, what they
+/// link to within `depth`, what shares the asked tags, or the asked
+/// artifacts' own tags when none are given, and the project's constraints
+/// and principles), then let the core choose and render.
+pub fn build_context(db: Connection, project: Project, ask: ContextAsk) -> Result(context.Package, Failure) {
+  use _ <- then(context.check_request(ask.objective, ask.max_tokens) |> as_usage)
+  use _ <- then(case ask.depth >= 0 && ask.depth <= 5 {
+    True -> Ok(Nil)
+    False -> Error(Usage("depth is a number from 0 to 5"))
+  })
+  use asked <- then(list.try_map(ask.artifacts, fn(r) { find(db, project, r) }))
+  use linked <- then(case ask.depth {
+    0 -> Ok([])
+    d ->
+      list.try_map(asked, fn(a) { related(db, project, a, None, d) })
+      |> result_map_failure(list.flatten)
+  })
+  let tag_codes = case ask.tags {
+    [] ->
+      list.flatten(list.map(asked, fn(a) { a.tags }))
+      |> list.filter(fn(t) { t.facet != "privacy" })
+      |> list.map(artifact.tag_code)
+      |> list.unique
+    given -> list.map(given, artifact.tag_code)
+  }
+  use tagged <- then(
+    list.try_map(tag_codes, fn(code) {
+      case store.with_tag(db, project.id, code) {
+        Ok(found) -> Ok(list.map(found, fn(a) { context.Candidate(a, context.Tagged(code)) }))
+        Error(message) -> Error(Storage(message))
+      }
+    })
+    |> result_map_failure(list.flatten),
+  )
+  use rules <- then(
+    list.try_map([kinds.CreativeConstraint, kinds.MethodologicalPrinciple], fn(k) {
+      case store.list_artifacts(db, project.id, kinds.kind_code(k)) {
+        Ok(found) -> Ok(list.map(found, fn(a) { context.Candidate(a, context.ProjectRule) }))
+        Error(message) -> Error(Storage(message))
+      }
+    })
+    |> result_map_failure(list.flatten),
+  )
+  let candidates =
+    list.flatten([
+      list.map(asked, fn(a) { context.Candidate(a, context.Asked) }),
+      list.map(linked, fn(pair) { context.Candidate(pair.0, context.Linked(pair.1)) }),
+      tagged,
+      rules,
+    ])
+    |> list.filter(fn(c) {
+      // The kinds filter narrows what is found around the asked artifacts;
+      // what was asked for and the author's own rules always stay.
+      c.reason == context.Asked
+      || c.reason == context.ProjectRule
+      || ask.kinds == []
+      || list.contains(ask.kinds, c.artifact.kind)
+    })
+  use size <- then(store.count_artifacts(db, project.id) |> storage)
+  use links <- then(store.project_links(db, project.id) |> storage)
+  use references <- then(
+    list.try_map(candidates, fn(c) {
+      case store.spans_of(db, c.artifact.id) {
+        Ok(spans) -> Ok(list.map(spans, fn(sp) { #(c.artifact.id, span.describe(sp)) }))
+        Error(message) -> Error(Storage(message))
+      }
+    })
+    |> result_map_failure(list.flatten),
+  )
+  context.build(
+    context.Request(ask.objective, ask.max_tokens, ask.include_private),
+    project.name,
+    size,
+    candidates,
+    links,
+    list.unique(references),
+  )
+  |> as_usage
+}
+
+fn as_usage(outcome: Result(a, String)) -> Result(a, Failure) {
+  case outcome {
+    Ok(value) -> Ok(value)
+    Error(message) -> Error(Usage(message))
+  }
+}
+
+fn storage(outcome: Result(a, String)) -> Result(a, Failure) {
+  case outcome {
+    Ok(value) -> Ok(value)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+fn result_map_failure(outcome: Result(a, Failure), f: fn(a) -> b) -> Result(b, Failure) {
+  case outcome {
+    Ok(value) -> Ok(f(value))
+    Error(e) -> Error(e)
   }
 }

@@ -1894,3 +1894,28 @@ fn items_of(db: Connection, composition_id: String) -> Result(List(composition.I
       })
   }
 }
+
+// Context builder ------------------------------------------------------------
+
+/// Artifacts with one tag (`facet:value`), found by SQL, not by loading
+/// the project.
+pub fn with_tag(db: Connection, project_id: String, tag_code: String) -> Result(List(Artifact), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> columns <> " FROM artifacts WHERE project_id = ? AND EXISTS (SELECT 1 FROM json_each(artifacts.tags) WHERE json_each.value = ?) ORDER BY number",
+      [Text(project_id), Text(tag_code)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_artifacts(rows, [])
+  }
+}
+
+pub fn count_artifacts(db: Connection, project_id: String) -> Result(Int, String) {
+  case glust_sqlite.query(db, "SELECT count(*) FROM artifacts WHERE project_id = ?", [Text(project_id)]) {
+    Ok([[Int(n)]]) -> Ok(n)
+    Ok(_) -> Error("unexpected count")
+    Error(SqlError(message)) -> Error(message)
+  }
+}

@@ -47,6 +47,8 @@ EXAMPLES = [
     ("composition_add_item", {"project": "Lighthouse", "composition": "CMP-000001", "artifact": "SCN-000002",
                               "note": "Opens the chapter."}),
     ("composition_get", {"project": "Lighthouse", "composition": "CMP-000001"}),
+    ("context_build", {"project": "Lighthouse", "objective": "Draft the scene after the storm",
+                       "artifacts": ["SCN-000002"], "max_context_tokens": 1500}),
 ]
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")

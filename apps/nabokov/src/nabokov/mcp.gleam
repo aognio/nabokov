@@ -29,6 +29,7 @@ import nabokov/prompts
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
+import nabokov_core/context as context_package
 import nabokov_core/composition
 import nabokov_core/conversation
 import nabokov_core/details
@@ -349,6 +350,23 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
         ["project"],
       ),
     ),
+    ToolSpec(
+      name: "context_build",
+      description: "Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for, and every omission is listed with its reason. Returns the package as Markdown text and as JSON.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("objective", string_schema("What the context is for, such as \"draft the scene after the storm\".")),
+          #("artifacts", string_array_schema("Artifacts to start from, by alias (SCN-000012), number or id.")),
+          #("tags", tags_schema()),
+          #("kinds", string_array_schema("Only gather these kinds around the starting artifacts, such as research_note. Starting artifacts and the author's constraints always stay.")),
+          #("depth", integer_schema("How many link steps to follow from the starting artifacts, 0 to 5. Default 1.")),
+          #("max_context_tokens", integer_schema("The token budget, 200 to 200000. Default 4000. Tokens are estimated at four characters each.")),
+          #("include_private", boolean_schema("Include private and autobiographical items. Default false.")),
+        ],
+        ["project", "objective"],
+      ),
+    ),
   ]
 }
 
@@ -507,6 +525,7 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
     "composition_add_item" ->
       with_project(db, arguments, fn(project) { composition_add_item(db, session, project, arguments) })
     "composition_get" -> with_project(db, arguments, fn(project) { composition_get(db, project, arguments) })
+    "context_build" -> with_project(db, arguments, fn(project) { context_build(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -910,6 +929,40 @@ fn composition_get(db: Connection, project: Project, arguments: Json) -> ToolOut
   }
 }
 
+fn context_build(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use ask <- argument(context_ask(arguments))
+  use package <- done(service.build_context(db, project, ask))
+  structured(context_package.markdown(package), json_bridge.to_glue(context_package.to_json(package)))
+}
+
+fn context_ask(arguments: Json) -> Result(service.ContextAsk, String) {
+  use objective <- result.try(required_string(arguments, "objective"))
+  use artifacts <- result.try(string_list(arguments, "artifacts", fn(r) { Ok(r) }))
+  use wanted_tags <- result.try(tags(arguments))
+  use wanted_kinds <- result.try(string_list(arguments, "kinds", kinds.parse_kind))
+  use depth <- result.try(optional_int(arguments, "depth"))
+  use max_tokens <- result.try(optional_int(arguments, "max_context_tokens"))
+  use include_private <- result.try(optional_bool(arguments, "include_private"))
+  Ok(service.ContextAsk(
+    objective: objective,
+    artifacts: artifacts,
+    tags: wanted_tags,
+    kinds: wanted_kinds,
+    depth: option.unwrap(depth, 1),
+    max_tokens: option.unwrap(max_tokens, context_package.default_max_tokens),
+    include_private: option.unwrap(include_private, False),
+  ))
+}
+
+fn optional_bool(arguments: Json, name: String) -> Result(Option(Bool), String) {
+  case glust_json.field(arguments, name) {
+    Ok(glust_json.Bool(value)) -> Ok(Some(value))
+    Ok(glust_json.Null) -> Ok(None)
+    Ok(_) -> Error(name <> " must be true or false")
+    Error(Nil) -> Ok(None)
+  }
+}
+
 fn composition_result(db: Connection, project: Project, headline: String, c: composition.Composition) -> ToolOutcome {
   use views <- done(service.view_composition(db, project, c))
   let lines =
@@ -1278,6 +1331,18 @@ fn epistemic_codes() -> List(String) {
 
 fn integer_schema(description: String) -> Json {
   glust_json.Object([#("type", glust_json.String("integer")), #("description", glust_json.String(description))])
+}
+
+fn string_array_schema(description: String) -> Json {
+  glust_json.Object([
+    #("type", glust_json.String("array")),
+    #("description", glust_json.String(description)),
+    #("items", glust_json.Object([#("type", glust_json.String("string"))])),
+  ])
+}
+
+fn boolean_schema(description: String) -> Json {
+  glust_json.Object([#("type", glust_json.String("boolean")), #("description", glust_json.String(description))])
 }
 
 fn tags_schema() -> Json {
