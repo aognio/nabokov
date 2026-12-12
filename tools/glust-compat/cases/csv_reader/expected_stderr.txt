@@ -1,0 +1,10 @@
+[90msrc/csv_reader.gleam:77[39m
+Ok(["title", "chapter", "words", "note"])
+[90msrc/csv_reader.gleam:96[39m
+#(4, 2)
+[90msrc/csv_reader.gleam:101[39m
+1551
+[90msrc/csv_reader.gleam:108[39m
+[#("L", 1), #("M", 1), #("T", 1), #("Ñ", 1)]
+[90msrc/csv_reader.gleam:109[39m
+[209]

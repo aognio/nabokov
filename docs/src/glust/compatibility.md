@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0107, see
 
 ## Summary
 
-- Everything Nabokov uses works: 110 of 110 suite cases pass, and all 196
+- Everything Nabokov uses works: 111 of 111 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0107: **110 of 110 pass**.
+Result on 2026-12-12, with patches 0001 to 0107: **111 of 111 pass**.
 
 | Case | Covers |
 |---|---|
@@ -147,6 +147,7 @@ Result on 2026-12-12, with patches 0001 to 0107: **110 of 110 pass**.
 | `chapter_timeline` | A fifth small program: chapters with word, sentence and longest-word counts, padded report rows, point-of-view groups with `dict.upsert`, gaps between days with `list.window_by_2`, `list.reduce`, and a sort with `order.break_tie` |
 | `expr_parser` | A sixth small program: a tokenizer and a recursive-descent parser that evaluates integer expressions, with `use` over `result.try`, alternative list patterns with `as`, a guard in a `case` on strings, labelled shorthand in a constructor pattern, `string.inspect` of error values, and a `main` that returns a `Result` (patch 0106) |
 | `text_bytes` | Bit array patterns that read text: `utf8_codepoint` at the front, in the middle and twice in a row, with guards, on bad UTF-8 (a lone lead byte, a surrogate); `bytes-size(2)` and `bytes-size(3)` pieces; building with `utf8_codepoint`; `echo` and `string.inspect` of bit arrays that are or are not valid UTF-8 (patch 0107) |
+| `csv_reader` | A seventh small program: a CSV reader with quoted fields and doubled quotes, a state machine over `string.pop_grapheme` with a two-subject `case`, alternatives and a guard, `string.split_once`, `list.index_map` with `use` over `result.try`, records with an `Option` field matched by label shorthand, `result.partition`, `list.group`, errors printed with `string.inspect`, non-ASCII text and an emoji |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
