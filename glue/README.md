@@ -13,7 +13,7 @@ never call a crate themselves.
 | `glust_fs` | Files, stdin, arguments, environment, exit codes | Rust std | done, 9 tests + 6 checks |
 | `glust_time` | Current time, RFC 3339 text | Rust std | done, 6 tests |
 | `glust_uuid` | UUIDv7 ids that sort by time | uuid | done, 4 tests |
-| `glust_hash` | SHA-256 of text and bytes | sha2 | done, 3 tests |
+| `glust_hash` | SHA-256 of text and bytes; random keys | sha2, Rust std | done, 4 tests |
 | `glust_http` | A small HTTP/1.1 server on localhost (spike for the web interface) | Rust std | spike, 8 tests + 8 checks |
 
 Each package has its own `gleam.toml`, `glust.toml`, `src/`, `ports/`,
