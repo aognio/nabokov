@@ -1,0 +1,9 @@
+fragments: 5
+line 6: bad day x
+line 7: unknown kind q
+line 8: expected 3 parts, got 2
+day 1 [Ana Harbor] Ana waits at the harbor.
+day 1 [Ana Bo] They meet.
+day 2 [Lighthouse] The light goes out.
+day 2 [Bo Harbor #loss] Bo at the harbor.
+day 3 [Bo #loss] Bo reads the letter.

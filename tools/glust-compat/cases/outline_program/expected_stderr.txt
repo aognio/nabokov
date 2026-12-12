@@ -1,0 +1,4 @@
+[90msrc/outline_program.gleam:40[39m
+[2, 4]
+[90msrc/outline_program.gleam:56[39m
+[#("character", 5), #("place", 3), #("theme", 2)]
