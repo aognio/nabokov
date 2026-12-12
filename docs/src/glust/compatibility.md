@@ -2,13 +2,13 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0114, see
+against the suite run of 2026-12-12 (Glust at patch 0115, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 125 of 125 suite cases pass, and all 225
-  package tests (glue packages, libraries, app) and 426 end-to-end
+- Everything Nabokov uses works: 125 of 125 suite cases pass, and all 231
+  package tests (glue packages, libraries, app) and 446 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
   did not compile (a value used after it was moved, Rust keywords, some
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0114: **125 of 125 pass**.
+Result on 2026-12-12, with patches 0001 to 0115: **125 of 125 pass**.
 
 | Case | Covers |
 |---|---|
@@ -213,7 +213,7 @@ Result on 2026-12-12, with patches 0001 to 0114: **125 of 125 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0114. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0115. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -245,7 +245,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 114 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 115 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
