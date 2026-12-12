@@ -1,0 +1,28 @@
+[90msrc/text_bytes.gleam:63[39m
+[97, 233, 8364, 128512]
+[90msrc/text_bytes.gleam:67[39m
+[#(1, 2), #(3, 4), #(-1, -1)]
+[90msrc/text_bytes.gleam:69[39m
+<<97, 98, 0, 255, 99>>
+[90msrc/text_bytes.gleam:70[39m
+5
+[90msrc/text_bytes.gleam:71[39m
+"\u{0001}\u{0002}\u{0003}"
+[90msrc/text_bytes.gleam:72[39m
+True
+[90msrc/text_bytes.gleam:73[39m
+False
+[90msrc/text_bytes.gleam:74[39m
+Ok("ell")
+[90msrc/text_bytes.gleam:74[39m
+Ok("ell")
+[90msrc/text_bytes.gleam:75[39m
+"€"
+[90msrc/text_bytes.gleam:83[39m
+True
+[90msrc/text_bytes.gleam:84[39m
+False
+[90msrc/text_bytes.gleam:86[39m
+"é!"
+[90msrc/text_bytes.gleam:87[39m
+2

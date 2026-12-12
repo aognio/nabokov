@@ -1,0 +1,12 @@
+ñ
+?
+tag Ok("ab"), 5 bytes left
+unknown "XYZ"
+too short
+?
+?
+?
+one é
+two a€
+skip, "x"
+no match

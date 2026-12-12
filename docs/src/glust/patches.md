@@ -112,6 +112,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0104 | `float.round` and `float.truncate` stop past the `Int` limit instead of quietly giving it (`float.truncate(1.0e20)` gave `9223372036854775807`; Gleam gives `100000000000000000000`). Stdlib unit tests (fail before) |
 | 0105 | The stdlib's `Float` functions stop on a result too large to represent, as the operators do since 0103: `float.add`, `subtract`, `multiply`, `divide`, `sum`, `product`, `power`, `modulo`, `exponential`, `to_precision` and `int.power`. `float.to_precision` now rounds as a `Float`, so it works past the `Int` limit as Gleam's does instead of stopping in `float.round` (0104). Stdlib unit tests (fail before) |
 | 0106 | The generated `main.rs` drops what Gleam's `main` returns with `let _ =`. A `main` that returned a `Result` gave rustc's unused-result warning, where Gleam is silent. Found by probe round 63. |
+| 0107 | Bit array patterns read one UTF-8 character with a `utf8_codepoint` segment (invalid UTF-8 does not match, as on Erlang), and take a fixed `bytes-size(n)` or `bits-size(8n)` piece; `utf8_codepoint` also works when building a bit array. Found by probe round 64. Compat case `text_bytes` |
 
 Apply them with:
 
