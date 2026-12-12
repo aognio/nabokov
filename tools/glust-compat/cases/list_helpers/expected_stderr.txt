@@ -1,0 +1,90 @@
+[90msrc/list_helpers.gleam:9[39m
+[[1, 2, 3], [2, 3, 4], [3, 4, 5]]
+[90msrc/list_helpers.gleam:10[39m
+[#(1, 2), #(2, 3), #(3, 4)]
+[90msrc/list_helpers.gleam:11[39m
+[[1, 1], [2], [3, 3, 3], [1]]
+[90msrc/list_helpers.gleam:12[39m
+[[1, 2, 3], [4, 5, 6], [7]]
+[90msrc/list_helpers.gleam:13[39m
+[1, 3, 6, 10]
+[90msrc/list_helpers.gleam:14[39m
+[[1, 4, 6], [2, 5], [3]]
+[90msrc/list_helpers.gleam:15[39m
+[1, 10, 100, 2, 20, 30]
+[90msrc/list_helpers.gleam:16[39m
+Ok(2)
+[90msrc/list_helpers.gleam:17[39m
+Ok(#(1, [#("b", 2), #("a", 3)]))
+[90msrc/list_helpers.gleam:18[39m
+[#("a", 9), #("b", 2)]
+[90msrc/list_helpers.gleam:19[39m
+[1, 3]
+[90msrc/list_helpers.gleam:20[39m
+#([1, 2], ["x", "y"])
+[90msrc/list_helpers.gleam:21[39m
+Error(Nil)
+[90msrc/list_helpers.gleam:22[39m
+#([1, 2], [5, 1])
+[90msrc/list_helpers.gleam:23[39m
+[5, 1]
+[90msrc/list_helpers.gleam:24[39m
+[1, 2]
+[90msrc/list_helpers.gleam:25[39m
+Ok(20)
+[90msrc/list_helpers.gleam:26[39m
+Error("big")
+[90msrc/list_helpers.gleam:27[39m
+Ok(6)
+[90msrc/list_helpers.gleam:28[39m
+3
+[90msrc/list_helpers.gleam:29[39m
+[#(0, "a"), #(1, "b")]
+[90msrc/list_helpers.gleam:30[39m
+"0a1b"
+[90msrc/list_helpers.gleam:31[39m
+Nil
+[90msrc/list_helpers.gleam:32[39m
+["z", "z", "z"]
+[90msrc/list_helpers.gleam:33[39m
+[1, 1, 2, 2]
+[90msrc/list_helpers.gleam:34[39m
+[1, 2, 3]
+[90msrc/list_helpers.gleam:35[39m
+["C", "a", "b"]
+[90msrc/list_helpers.gleam:36[39m
+Ok(9)
+[90msrc/list_helpers.gleam:37[39m
+Ok(3)
+[90msrc/list_helpers.gleam:38[39m
+Error(Nil)
+[90msrc/list_helpers.gleam:39[39m
+Ok(3)
+[90msrc/list_helpers.gleam:40[39m
+[11, 22]
+[90msrc/list_helpers.gleam:41[39m
+#(6, [2, 4, 6])
+[90msrc/list_helpers.gleam:42[39m
+#([2, 4], [1, 3])
+[90msrc/list_helpers.gleam:43[39m
+True
+[90msrc/list_helpers.gleam:44[39m
+True
+[90msrc/list_helpers.gleam:45[39m
+[1, 3]
+[90msrc/list_helpers.gleam:46[39m
+True
+[90msrc/list_helpers.gleam:47[39m
+True
+[90msrc/list_helpers.gleam:48[39m
+[1, 2]
+[90msrc/list_helpers.gleam:49[39m
+[1, 3]
+[90msrc/list_helpers.gleam:50[39m
+Some([1, 2])
+[90msrc/list_helpers.gleam:51[39m
+[1]
+[90msrc/list_helpers.gleam:52[39m
+#([2, 1], ["a"])
+[90msrc/list_helpers.gleam:53[39m
+Gt
