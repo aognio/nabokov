@@ -47,6 +47,7 @@
 - [The core library](nabokov/core.md)
 - [The MCP server](nabokov/mcp.md)
   - [MCP tool reference](nabokov/mcp-tools.md)
+- [The web pages](nabokov/web.md)
 - [The database schema](nabokov/schema.md)
 - [The export format](nabokov/export-format.md)
 - [Contracts (JTD)](contracts/README.md)
