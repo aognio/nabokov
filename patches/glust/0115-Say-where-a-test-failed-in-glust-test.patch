@@ -1,0 +1,91 @@
+From e5dd5bea0cb22a694e07395dbb2106c7aeed7d5c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 23:02:17 +0000
+Subject: [PATCH] Say where a test failed in glust test
+
+A failing test printed only the crash message, such as "Pattern match
+failed, no pattern matched the value.", with no file, line or value, so
+finding the failing `let assert` in a long test meant guessing. The
+crash details were already kept for `gleam run`-style reports; the test
+runner now takes them and prints the Gleam file and line, and for
+`let assert` the value that did not match, under the FAIL line.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs             |  9 +++++++++
+ crates/glust-cli/tests/glust_test.rs     | 12 ++++++++++--
+ crates/glust-stdlib/src/gleam_inspect.rs |  7 +++++++
+ 3 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index e6477f0..7b84df6 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -712,6 +712,7 @@ fn run() -> i32 {{
+     std::panic::set_hook(Box::new(|_| {{}}));
+     let mut failed = 0;
+     for (name, test) in &tests {{
++        let _ = {crate_name}::gleam_inspect::take_crash();
+         match std::panic::catch_unwind(*test) {{
+             Ok(()) => println!("ok   {{name}}"),
+             Err(payload) => {{
+@@ -722,6 +723,14 @@ fn run() -> i32 {{
+                     .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                     .unwrap_or_default();
+                 println!("FAIL {{name}}: {{message}}");
++                // A Gleam crash (panic, todo, assert, let assert) also
++                // says where, and what a `let assert` did not match.
++                if let Some(crash) = {crate_name}::gleam_inspect::take_crash() {{
++                    println!("  at {{}}:{{}}", crash.file, crash.line);
++                    if let Some(value) = crash.value {{
++                        println!("  unmatched value: {{value}}");
++                    }}
++                }}
+             }}
+         }}
+     }}
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index 1f13ee2..6e8ea5d 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -26,9 +26,17 @@ fn runs_tests_reports_failures_and_exit_code() {
+     );
+     assert!(stdout.contains("ok   calc_test.add_test"), "{stdout}");
+     assert!(stdout.contains("ok   calc_test.add_zero_test"), "{stdout}");
+-    assert!(stdout.contains("FAIL calc_test.wrong_sum_test"), "{stdout}");
++    // A failure names the Gleam file and line, and for `let assert` the
++    // value that did not match, as `gleam test` does.
+     assert!(
+-        stdout.contains("FAIL calc_test.panics_with_message_test: boom"),
++        stdout.contains(
++            "FAIL calc_test.wrong_sum_test: Pattern match failed, no pattern matched the value.\n  \
++             at test/calc_test.gleam:12\n  unmatched value: 5\n"
++        ),
++        "{stdout}"
++    );
++    assert!(
++        stdout.contains("FAIL calc_test.panics_with_message_test: boom\n  at test/calc_test.gleam:16\n"),
+         "{stdout}"
+     );
+     assert!(!stdout.contains("helper_test"), "{stdout}");
+diff --git a/crates/glust-stdlib/src/gleam_inspect.rs b/crates/glust-stdlib/src/gleam_inspect.rs
+index 41d45db..ac6ce10 100644
+--- a/crates/glust-stdlib/src/gleam_inspect.rs
++++ b/crates/glust-stdlib/src/gleam_inspect.rs
+@@ -56,6 +56,13 @@ pub fn crash(
+     std::panic::panic_any(message)
+ }
+ 
++/// The details of the last Gleam crash on this thread, taken (so the
++/// next crash starts clean). `glust test` uses this to say where a test
++/// failed and, for `let assert`, the value that did not match.
++pub fn take_crash() -> Option<Crash> {
++    LAST_CRASH.with(|last| last.borrow_mut().take())
++}
++
+ /// The message Gleam gives a crash that has no `as "..."` of its own
+ /// (`compiler-core/src/erlang.rs`).
+ pub fn default_message(kind: &str) -> &'static str {
+-- 
+2.43.0
+

@@ -27,11 +27,25 @@ Linux namespace with no network. It calls no AI provider and stores no API
 keys.
 
 **`nabokov serve` listens on 127.0.0.1 only.** It is the one piece of network
-code (Rust std, no crate). It opens the database read-only, answers only GET,
-and escapes all author text in its pages. It has no login: while it runs,
-any program or person on the same computer can read the projects at that
-port. Stop it when you are done. There is no option to listen on other
-addresses.
+code (Rust std, no crate), and there is no option to listen on other
+addresses. It escapes all author text in its pages. It has no login for
+reading: while it runs, any program or person on the same computer can read
+the projects at that port. Stop it when you are done.
+
+Two pages can change the repository (an artifact from a selection, moving a
+composition item). A change needs a secret key: 32 random bytes from the
+operating system, made when the server starts, printed once in the address,
+never stored. The browser keeps it in an `HttpOnly`, `SameSite=Strict` cookie
+for that port, and each form carries it too; both must match. So another
+web site cannot make a change (it can send neither), and the forms are shown
+only to a browser that already has the cookie, so a program that reads the
+pages does not learn the key. Every request must name `127.0.0.1:PORT` or
+`localhost:PORT` as its host (against DNS rebinding), a browser `POST` must
+come from the same origin, and every answer forbids framing and outside
+scripts. Anyone who can read the printed address (the terminal, the
+browser's history) can make changes while that server runs. `nabokov serve
+--read-only` opens the database read-only, answers only GET and has no key.
+Details: [The web pages](../nabokov/web.md).
 
 **The person at the command line is the author.** Commands run from the
 command line are recorded with the actor `author`. There is no login,
@@ -110,9 +124,9 @@ private and autobiographical artifacts and lists what it left out.
 
 From the spec (§19, §29.5, §33), for later milestones:
 
-- Pages that change the repository, and remote access only with explicit
-  configuration and authentication (M3). The read-only pages are built
-  (`nabokov serve`, above).
+- Remote access to the web pages, only with explicit configuration and
+  authentication (M3). The local pages, including the two that change the
+  repository, are built (`nabokov serve`, above).
 - Authorization for agents scoped by project, action type, artifact kind,
   provider, budget, time, data sensitivity and depth, and revocable by the
   author (M5). See [Agent autonomy](autonomy.md).

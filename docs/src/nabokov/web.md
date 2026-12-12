@@ -1,15 +1,21 @@
 # The web pages
 
-`nabokov serve` shows a repository in the browser. It is read-only: it opens
-the database file read-only and answers only `GET`, so no page can change
-anything. Built in milestone M3 (stories N7.1 to N7.6; see the
-[roadmap](../guide/roadmap.md)).
+`nabokov serve` shows a repository in the browser. Two pages can also change
+it: you can make an artifact from part of a message in an imported
+conversation, and move the items of a composition up and down. Built in
+milestone M3 (stories N7.1 to N7.6; see the [roadmap](../guide/roadmap.md)).
 
 ```sh
-nabokov serve --db novel.db            # http://127.0.0.1:8080/
-nabokov serve --db novel.db --port 0   # any free port; the first line says which
-nabokov serve --db novel.db --requests 3   # stop after three requests (scripts)
+nabokov serve --db novel.db              # prints http://127.0.0.1:8080/?key=...
+nabokov serve --db novel.db --port 0     # any free port; the first line says which
+nabokov serve --db novel.db --read-only  # opens the file read-only; no page can change it
+nabokov serve --db novel.db --requests 3 # stop after three requests (scripts)
 ```
+
+Open the address that it prints, key included. The key is new each time the
+server starts. Your browser keeps it in a cookie for that port, and the
+address bar drops it. In a browser that has not opened the key address, the
+pages can still be read, but the forms that change data are not shown.
 
 ## Pages
 
@@ -27,14 +33,51 @@ nabokov serve --db novel.db --requests 3   # stop after three requests (scripts)
 `REF` is what the command line takes: a number, an alias or a machine id.
 `NAME` is the project name, percent-encoded (`The%20Saffron%20Table`).
 
-Answers: 400 for a broken address or a bad choice (with the reason), 404 for
-something that is not there, 405 for anything but `GET`.
+## Pages that change data
+
+| Where | What it does |
+|---|---|
+| Under each message of a conversation (`/projects/NAME/sources/REF`) | "Make an artifact from part of this message": select some text in the message and the form opens with it, or paste it. Give a title and a kind and press **Make artifact**. The new artifact's text is the selected part, and its "where it came from" points to that message (N7.4). The part must appear exactly once in that message; otherwise nothing is made and the page says why. |
+| Next to each item of a composition (`/projects/NAME/compositions/REF`) | Up and down arrows move the item one place (N7.5). If the composition changed since the page was shown (in another tab, or from the command line), nothing moves and the answer is 409: reload the page and try again. |
+
+Both are plain HTML forms that send a `POST`; after a change the browser is
+sent to the new artifact, or back to the composition. Changes are recorded
+with the actor `author`, as on the command line, so `history`, `doctor
+--replay` and the event log see them.
+
+Answers: 400 for a broken address, a bad choice or a bad form (with the
+reason), 403 for a request without the key or from another site or host
+name, 404 for something that is not there, 405 for a method that is not
+answered (anything but `GET` and `POST`; with `--read-only`, anything but
+`GET`), 409 for a move from an out-of-date page, 415 for a form that is not
+sent as a normal HTML form.
 
 ## Safety
 
 - It listens on 127.0.0.1 only, and there is no option to change that.
-- There is no login. While it runs, any program or person on the same
-  computer can read the projects. Stop it with Ctrl-C when you are done.
+- There is no login for reading. While it runs, any program or person on
+  the same computer can read the projects. Stop it with Ctrl-C when you are
+  done.
+- A change needs the key. The server makes 32 random bytes from the
+  operating system when it starts, prints them once in the address, and
+  never stores them. A browser that opens that address gets the key in a
+  cookie (`HttpOnly`, `SameSite=Strict`, named for the port), and the forms
+  carry it too. A change is made only when both match, so a page on
+  another web site cannot make one: it can send neither. The forms are only
+  shown to a browser that already has the cookie, so another program that
+  reads the pages does not learn the key.
+- Every request must name the server's own host and port (`127.0.0.1:PORT`
+  or `localhost:PORT`). This stops a web site that points its own name at
+  127.0.0.1 (DNS rebinding) from reading the pages. A `POST` from a browser
+  must also come from the same origin.
+- Every answer tells the browser not to show the page inside another site
+  (so the buttons cannot be hidden under something else), to load no
+  scripts or styles from elsewhere, and to send forms only back to this
+  server.
+- The address with the key stays in the terminal and in the browser's
+  history. Anyone who can read those can change the repository while this
+  server runs; the next start makes a new key. Use `--read-only` when you
+  only want to read.
 - Every piece of author text is HTML-escaped. Links are built from aliases
   and percent-encoded names, never from author text.
 - The context inspector never includes private artifacts.
@@ -45,19 +88,25 @@ something that is not there, 405 for anything but `GET`.
 `apps/nabokov/src/nabokov/web.gleam` has a pure part (`route`, and a
 function per page that turns data into HTML) and a thin part, `handle`, that
 reads the database through the same `service` functions as the command line
-and the MCP server. The server is the `glust_http` glue package (Rust std, no
+and the MCP server. `serve_request` wraps it for the server: the host check,
+the key, and the two `POST` changes, which call `service.capture_with_spans`
+and `service.change_composition`. The key comes from `glust_hash.random_hex`,
+which reads `/dev/urandom` (Rust std has no stable random API), so the pages
+that write work on Linux, macOS and the BSDs; elsewhere `serve` says so and
+`--read-only` still works. The server is the `glust_http` glue package (Rust std, no
 crate, one request at a time); its `glust_http/url` module does percent
 encoding and HTML escaping, because Glust has no `gleam/uri` yet.
 
-Tests: `apps/nabokov/test/web_test.gleam` calls `handle` with requests and
-checks the pages; `apps/nabokov/examples/check.sh` starts the server on the
-demo project and asks it for pages with curl, and checks that the database
-file is the same afterwards.
+Tests: `apps/nabokov/test/web_test.gleam` calls `handle` and `serve_request`
+with requests and checks the pages, the key, the refusals and both changes.
+`apps/nabokov/examples/check.sh` starts the server twice on the demo project
+and uses curl: once with `--read-only`, checking that the database file is
+the same afterwards, and once with the key, with a cookie jar as a browser
+would, checking each refusal, a new artifact from a selection, a move, a
+move from an out-of-date page, and that `doctor --replay` passes afterwards.
 
 ## Not built yet
 
-Pages that change the repository: create an artifact from a selection in a
-conversation (N7.4) and reorder a composition (N7.5). They need a way to make
-sure a change really comes from the author's own browser tab (for example a
-token printed when the server starts, or a check of where the request came
-from). That choice is still open.
+Other changes from the browser (editing text, tags, links, adding to a
+composition) and remote access. Those are later stories; remote access needs
+real authentication first (see the security model).
