@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0090, see
 
 ## Summary
 
-- Everything Nabokov uses works: 78 of 78 suite cases pass, and all 196
+- Everything Nabokov uses works: 80 of 80 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0090: **78 of 78 pass**.
+Result on 2026-12-12, with patches 0001 to 0090: **80 of 80 pass**.
 
 | Case | Covers |
 |---|---|
@@ -101,6 +101,7 @@ Result on 2026-12-12, with patches 0001 to 0090: **78 of 78 pass**.
 | `curried_functions` | Functions that return functions that return functions (`fn(Int) -> fn() -> Int`, three levels), from named functions, closures and `case` arms; a curried named function passed as a value; a returned function passed to a function parameter (patch 0064) |
 | `dicts` | `gleam/dict` |
 | `dynamic_messages` | `assert`, `let assert`, `echo` and `todo` with a message built at run time, not a literal (patch 0047) |
+| `function_values` | Mutual recursion, a generic record tree whose fields are functions, functions composed and returned, a block as a value, a `case` that returns functions |
 | `fold_until` | `list.fold_until` with `Continue` and `Stop`, qualified and imported by name, with labels (patch 0062) |
 | `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
 | `float_rounding` | `float.floor` and `float.ceiling` return a `Float`; `float.round` and `float.truncate` return an `Int` (patch 0049) |
@@ -155,6 +156,7 @@ Result on 2026-12-12, with patches 0001 to 0090: **78 of 78 pass**.
 | `stdlib_wide` | About 60 less common stdlib functions: constructor and labelled captures, `string.split_once`, `pad_start`, `capitalise`, `int.digits`, `to_base16`, `list.interleave`, `key_set`, `sized_chunk`, `scan`, `combination_pairs`, `order.reverse`, `dict.upsert`, `merge`, `drop`, `take`; nine `echo` lines of `Result` values build with no rustc warning (patch 0086) |
 | `stdlib_lists` | `gleam/list`, `gleam/int` and `gleam/option` functions added in patch 0033, called with Gleam's labels, on custom types too; a `None` whose type nothing fixes (patch 0034) |
 | `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
+| `order_validation` | `use` with `result.try` and with a callback that guards, labelled arguments in any order, label shorthand in a constructor and a pattern, `result.partition`, function captures `add(3, _)` and `int.subtract(_, 1)`, `let assert` |
 | `rust_names` | Gleam names that Rust also uses: types named `Option`, `Default`, `Iterator`, `Debug`, `Rc` and `Clone` (patch 0089), a type's own constructors `Some` and `Ok` (patch 0090), functions named `drop`, `clone`, `vec` and `println`, and locals named `string`, `list` and `option` beside those modules |
 | `strings` | Escapes and string functions |
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
@@ -179,7 +181,7 @@ of them.
 | Mutual recursion | A function calling itself in tail position runs as a loop, also as the last pipeline step (patch 0072). `even` calling `odd` calling `even` still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
-| Functions kept in lists, tuples or records | A record field holding a named function or a closure that captures nothing works (patches 0080, 0081). Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. See the open design question on function values |
+| Functions kept in lists, tuples or records | A record field holding a named function or a closure that captures nothing works (patches 0080, 0081). Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. A record of closures made by a function (`Counter(step: fn(n) { n + by })`) fails the same way See the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2`, `pair.map_both`, `pair.fold`, `pair.from`, `pair.inspect`, and `dict.update` with a `Result` callback (Gleam has `dict.upsert` with an `Option`) | Work under Glust but not in Gleam; avoid them in portable code |
 
 ## Risks
