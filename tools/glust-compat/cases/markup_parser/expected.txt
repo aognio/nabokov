@@ -1,0 +1,14 @@
+ada: She opened the <b>sealed <a>letter</a></b> at dawn.
+-: Rain on the glass.
+ben: He read <a>ada</a>'s note <b>twice</b>.
+ada: <b>Silence.</b>
+solo: 
+ada -> 0,3
+ben -> 2
+solo -> 4
+Ok(2)
+True True
+3
+["10", "20", "30"]
+b 1
+Ok([Text("She opened the "), Bold([Text("sealed "), Ref("letter")]), Text(" at dawn.")])
