@@ -20,11 +20,18 @@ not encrypt the file and has no users or passwords. Keep the file where
 only you can read it, and back it up (`nabokov backup PATH`; `nabokov
 restore` checks a backup before it replaces the database).
 
-**No network.** The program contains no network code. Its only Rust crates
-are `rusqlite` (SQLite, built in), `serde_json`, `sha2` and `uuid`. The
+**No outgoing network.** The program never connects anywhere. Its only Rust
+crates are `rusqlite` (SQLite, built in), `serde_json`, `sha2` and `uuid`. The
 [R1 release check](../validation/release-check.md) runs every step in a
 Linux namespace with no network. It calls no AI provider and stores no API
 keys.
+
+**`nabokov serve` listens on 127.0.0.1 only.** It is the one piece of network
+code (Rust std, no crate). It opens the database read-only, answers only GET,
+and escapes all author text in its pages. It has no login: while it runs,
+any program or person on the same computer can read the projects at that
+port. Stop it when you are done. There is no option to listen on other
+addresses.
 
 **The person at the command line is the author.** Commands run from the
 command line are recorded with the actor `author`. There is no login,
@@ -103,8 +110,9 @@ private and autobiographical artifacts and lists what it left out.
 
 From the spec (§19, §29.5, §33), for later milestones:
 
-- A local web interface that binds to `localhost` by default; remote access
-  only with explicit configuration and authentication (M3).
+- Pages that change the repository, and remote access only with explicit
+  configuration and authentication (M3). The read-only pages are built
+  (`nabokov serve`, above).
 - Authorization for agents scoped by project, action type, artifact kind,
   provider, budget, time, data sensitivity and depth, and revocable by the
   author (M5). See [Agent autonomy](autonomy.md).

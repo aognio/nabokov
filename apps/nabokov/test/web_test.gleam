@@ -1,0 +1,104 @@
+import gleam/bit_array
+import gleam/string
+import glust_http
+import glust_sqlite
+import nabokov/service
+import nabokov/store
+import nabokov/web
+import nabokov_core/artifact.{NewArtifact}
+import nabokov_core/details
+import nabokov_core/kinds
+import nabokov_core/link
+
+fn get(db, path: String, query: String) -> #(Int, String) {
+  let response = web.handle(db, glust_http.Request("GET", path, query, [], <<>>))
+  let assert Ok(body) = bit_array.to_string(response.body)
+  #(response.status, body)
+}
+
+fn sample() {
+  let assert Ok(db) = store.open(":memory:")
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.create_project(db, "Sea & Sky")
+  let assert Ok(#(dusk, _)) =
+    service.capture(
+      db,
+      project,
+      NewArtifact(kinds.SceneDraft, "Dusk <draft>", "The lamp fails.\n\nVera waits.", kinds.Unverified, kinds.NotApplicable, [], [], details.none()),
+      ctx,
+    )
+  let assert Ok(#(idea, _)) =
+    service.capture(
+      db,
+      project,
+      NewArtifact(kinds.Idea, "Lamp as clock", "The keeper's lamp marks time.", kinds.Unverified, kinds.NotApplicable, [], [], details.none()),
+      ctx,
+    )
+  let assert Ok(_) = service.link(db, dusk, link.InspiredBy, idea, "", kinds.Unverified, ctx)
+  db
+}
+
+pub fn routes_test() {
+  let assert web.Home = web.route("GET", "/")
+  let assert web.ProjectPage("Sea & Sky") = web.route("GET", "/projects/Sea%20%26%20Sky")
+  let assert web.ArtifactPage("Book", "SCN-000001") = web.route("GET", "/projects/Book/artifacts/SCN-000001")
+  let assert web.NotFound = web.route("GET", "/projects")
+  let assert web.MethodNotAllowed = web.route("POST", "/")
+  let assert web.BadPath = web.route("GET", "/projects/%ZZ")
+}
+
+pub fn home_lists_projects_with_encoded_links_test() {
+  let db = sample()
+  let assert #(200, body) = get(db, "/", "")
+  let assert True = string.contains(body, "<a href=\"/projects/Sea%20%26%20Sky\">Sea &amp; Sky</a>")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn project_page_lists_and_filters_test() {
+  let db = sample()
+  let assert #(200, all) = get(db, "/projects/Sea%20%26%20Sky", "")
+  let assert True = string.contains(all, "2 artifacts.")
+  let assert True = string.contains(all, "Dusk &lt;draft&gt;")
+  let assert False = string.contains(all, "<draft>")
+  let assert #(200, ideas) = get(db, "/projects/Sea%20%26%20Sky", "kind=idea")
+  let assert True = string.contains(ideas, "1 artifact of kind idea.")
+  let assert False = string.contains(ideas, "Dusk")
+  let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky", "kind=poem")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn search_shows_hits_test() {
+  let db = sample()
+  let assert #(200, body) = get(db, "/projects/Sea%20%26%20Sky", "q=keeper%27s+lamp")
+  let assert True = string.contains(body, "IDE-000002")
+  let assert True = string.contains(body, "value=\"keeper&#39;s lamp\"")
+  let assert False = string.contains(body, "SCN-000001")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn artifact_page_shows_text_and_links_test() {
+  let db = sample()
+  let assert #(200, body) = get(db, "/projects/Sea%20%26%20Sky/artifacts/SCN-000001", "")
+  let assert True = string.contains(body, "<p>The lamp fails.</p><p>Vera waits.</p>")
+  let assert True = string.contains(body, "inspired_by <a href=\"/projects/Sea%20%26%20Sky/artifacts/IDE-000002\">IDE-000002</a>")
+  let assert #(200, other) = get(db, "/projects/Sea%20%26%20Sky/artifacts/2", "")
+  let assert True = string.contains(other, "inspired_by (from)")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn missing_things_are_404_test() {
+  let db = sample()
+  let assert #(404, _) = get(db, "/projects/Nowhere", "")
+  let assert #(404, _) = get(db, "/projects/Sea%20%26%20Sky/artifacts/SCN-000009", "")
+  let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky/artifacts/XYZ-1", "")
+  let assert #(404, _) = get(db, "/elsewhere", "")
+  let response = web.handle(db, glust_http.Request("POST", "/", "", [], <<"x">>))
+  let assert 405 = response.status
+  let assert Ok("GET") = glust_http.header(glust_http.Request("", "", "", response.headers, <<>>), "allow")
+  let _ = glust_sqlite.close(db)
+  Nil
+}

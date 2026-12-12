@@ -18,6 +18,8 @@ import nabokov/json_bridge
 import nabokov/mcp
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store
+import nabokov/web
+import glust_http
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
@@ -131,6 +133,7 @@ fn run(a: Args) -> Result(String, Failure) {
         mcp.serve(db, version)
         Ok("")
       })
+    ["serve"] -> with_db_read_only(a, fn(db) { serve(db, a) })
     ["doctor"] -> with_db_read_only(a, fn(db) { doctor(db, args.has(a, "replay"), args.has(a, "json")) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
@@ -249,6 +252,9 @@ Commands:
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
+  serve [--port N] [--requests N]
+                   read-only web pages on 127.0.0.1 (default port 8080;
+                   0 picks a free one; --requests stops after N requests)
   doctor [--replay]   check the database (integrity, numbers, events, links);
                    --replay also rebuilds artifacts and links from the events
   backup PATH      write a consistent copy, then check it
@@ -259,6 +265,54 @@ Commands:
 Options: --db FILE (or NABOKOV_DB; default nabokov.db),
          --project NAME (or NABOKOV_PROJECT), --as author|agent:NAME, --json
 REF is a number (184), an alias (SCN-000184) or a machine id."
+}
+
+// Web pages -------------------------------------------------------------------
+
+/// `nabokov serve`: read-only pages until stopped, or until `--requests`
+/// requests have been answered (for scripts and tests).
+fn serve(db: Connection, a: Args) -> Result(String, Failure) {
+  use port <- usage_then(whole_number(args.flag_or(a, "port", "8080"), "--port", 0, 65_535))
+  use requests <- usage_then(case args.flag(a, "requests") {
+    Ok(text) -> result.map(whole_number(text, "--requests", 1, 1_000_000), Some)
+    Error(Nil) -> Ok(None)
+  })
+  case glust_http.listen(port) {
+    Error(glust_http.HttpError(message)) -> Error(Storage("cannot listen on port " <> int.to_string(port) <> ": " <> message))
+    Ok(listener) -> {
+      let assert Ok(bound) = glust_http.port(listener)
+      io.println("serving http://127.0.0.1:" <> int.to_string(bound) <> "/ (read-only)")
+      let handler = fn(request) { web.handle(db, request) }
+      case requests {
+        Some(n) -> answer(listener, handler, n)
+        None -> {
+          let glust_http.HttpError(message) = glust_http.serve(listener, handler)
+          Error(Storage("the server stopped: " <> message))
+        }
+      }
+    }
+  }
+}
+
+fn answer(listener: glust_http.Listener, handler: fn(glust_http.Request) -> glust_http.Response, left: Int) -> Result(String, Failure) {
+  case left {
+    0 -> {
+      let _ = glust_http.close(listener)
+      Ok("")
+    }
+    _ ->
+      case glust_http.handle_one(listener, handler) {
+        Ok(Nil) -> answer(listener, handler, left - 1)
+        Error(glust_http.HttpError(message)) -> Error(Storage("the server stopped: " <> message))
+      }
+  }
+}
+
+fn whole_number(text: String, name: String, low: Int, high: Int) -> Result(Int, String) {
+  case int.parse(text) {
+    Ok(n) if n >= low && n <= high -> Ok(n)
+    _ -> Error(name <> " is a number from " <> int.to_string(low) <> " to " <> int.to_string(high))
+  }
 }
 
 // Setup ---------------------------------------------------------------------

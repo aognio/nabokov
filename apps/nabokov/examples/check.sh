@@ -563,6 +563,30 @@ check "demo loads with one command" "$(bash "$here/examples/demo/load.sh" "$tmp/
 check "demo refuses to load twice" "$(bash "$here/examples/demo/load.sh" "$tmp/saffron.db" "$n" >/dev/null 2>&1; echo $?)" 1
 check "demo content" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron.db")" "demo ok: 19 artifacts, 4 sources"
 check "demo passes doctor --replay" "$(code "$n" doctor --replay "${demo[@]}")" 0
+
+# nabokov serve (N7.1): read-only pages over the demo. --requests 5 makes it
+# stop by itself; the database file must be the same afterwards.
+before="$(cksum < "$tmp/saffron.db")"
+"$n" serve --db "$tmp/saffron.db" --port 0 --requests 5 >"$tmp/serve.out" 2>"$tmp/serve.err" & spid=$!
+for _ in $(seq 50); do grep -q '^serving' "$tmp/serve.out" && break; sleep 0.1; done
+port="$(sed -n 's|^serving http://127.0.0.1:\([0-9]*\)/ (read-only)$|\1|p' "$tmp/serve.out")"
+check "serve prints its address" "$([ -n "$port" ] && echo yes)" yes
+web() { curl -s --max-time 5 "$@"; }
+first_ref="$("$n" list "${demo[@]}" | head -1 | cut -d' ' -f1)"
+check "serve home links the project" "$(web "http://127.0.0.1:$port/" | grep -o 'href="/projects/The%20Saffron%20Table">The Saffron Table<')" \
+  'href="/projects/The%20Saffron%20Table">The Saffron Table<'
+check "serve project page lists the demo" "$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table" | grep -o '[0-9]* artifacts\.')" "19 artifacts."
+check "serve artifact page" "$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table/artifacts/$first_ref" | grep -o "<h1>$first_ref ")" "<h1>$first_ref "
+srch="$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table?q=Varga+Osei")"
+check "serve search keeps the words" "$(echo "$srch" | grep -o 'value="Varga Osei"')" 'value="Varga Osei"'
+check "serve search finds hits" "$(echo "$srch" | grep -c '<li><a href="/projects/The%20Saffron%20Table/artifacts/' | sed 's/^[1-9][0-9]*$/some/')" some
+check "serve refuses POST" "$(web -o /dev/null -w '%{http_code}' -X POST -d x "http://127.0.0.1:$port/")" 405
+wait "$spid"; check "serve stops after --requests" "$?" 0
+check "serve leaves the database as it was" "$(cksum < "$tmp/saffron.db")" "$before"
+check "serve says nothing on stderr" "$(cat "$tmp/serve.err")" ""
+check "serve bad port is a usage error" "$(code "$n" serve --db "$tmp/saffron.db" --port 70000)" 2
+check "serve without a database is a storage error" "$(code "$n" serve --db "$tmp/none.db" --port 0 --requests 1)" 3
+check "serve creates no database" "$([ -e "$tmp/none.db" ] && echo made || echo none)" none
 cp "$tmp/saffron.db" "$tmp/saffron-bad.db"
 "$n" --db "$tmp/saffron-bad.db" --project "The Saffron Table" add --kind scene_draft --title "Made up" --content "An invented scene." --epistemic supported >/dev/null
 check "demo check catches invention marked supported" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron-bad.db" | sort)" \

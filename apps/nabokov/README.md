@@ -200,6 +200,22 @@ spans and compositions are not replayed yet.
 database is an error (exit 3), not a new empty database. `backup` and
 `restore` check the backup the same way.
 
+## Web pages
+
+`nabokov serve` shows the repository in a browser, read-only:
+
+```sh
+nabokov serve --db novel.db            # http://127.0.0.1:8080/
+nabokov serve --db novel.db --port 0   # any free port; the first line says which
+```
+
+The pages are the project list, a project's artifacts (with a search box and
+a link on each kind to show only that kind), and an artifact with its facts,
+text and links. It listens on 127.0.0.1 only, opens the database read-only,
+and answers only GET, so a page can never change the repository. There is no
+login: anyone on the same computer can read it while it runs. Stop it with
+Ctrl-C. `--requests N` stops it after N requests, for scripts.
+
 ## Exporting a project
 
 `export DIR` writes the whole project to a new folder as plain files: each
