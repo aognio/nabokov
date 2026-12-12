@@ -1,0 +1,192 @@
+From 6c4e453f52da7d17551dc02f22b3db3dfa874bd1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 02:02:26 +0000
+Subject: [PATCH] Let a module's own Ok, Error, Some or None shadow the
+ prelude's
+
+Gleam lets a module define constructors named Ok, Error, Some or None
+(pub type Answer { Yes No Some Ok }); in that module they mean the
+module's own. Glust chose the prelude's by name alone and wrote Some
+and Ok, so the match arms had the wrong types and patterns failed
+(E0530, E0308). A prelude constructor is now recognised by the type
+it builds, and a module's own constructor wins over the prelude's name.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs               |  8 +--
+ crates/glust-codegen/src/typed.rs             | 49 +++++++++++++++++--
+ .../typed_named_prelude_constructors.gleam    | 48 ++++++++++++++++++
+ 3 files changed, 99 insertions(+), 6 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_named_prelude_constructors.gleam
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index af03cfc..95d7b1a 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -1283,9 +1283,8 @@ fn is_string_type(ty: &TypeAst) -> bool {
+ /// `Var` expressions: prelude constructors become Rust values, constructors of
+ /// local types become qualified (`Color::Red`), anything else is a variable.
+ fn var_to_rust(name: &str, ctx: &Context) -> String {
+-    if let Some(prelude) = prelude_constructor(name) {
+-        return prelude.to_string();
+-    }
++    // A module's own constructor shadows the prelude's of the same name
++    // (`pub type Answer { Yes No Some Ok }`), as in Gleam.
+     if let Some(ref_) = ctx.constructors.get(name) {
+         return match ref_ {
+             ConstructorRef::Struct { type_name, .. } => type_name.clone(),
+@@ -1294,6 +1293,9 @@ fn var_to_rust(name: &str, ctx: &Context) -> String {
+             } => format!("{type_name}::{variant}"),
+         };
+     }
++    if let Some(prelude) = prelude_constructor(name) {
++        return prelude.to_string();
++    }
+     rust_ident(name)
+ }
+ 
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 5a6d511..7e02f5f 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -1663,7 +1663,7 @@ fn render_call(
+     }
+     // Constructor calls: `User(id: 5)`, `Green(5)`, `Ok(value)`.
+     if let TypedExpr::Var { name, .. } = fun {
+-        if let Some(prelude) = prelude_constructor(name) {
++        if let Some(prelude) = typed_prelude_constructor(name, call_type) {
+             let args = arguments
+                 .iter()
+                 .map(|arg| render_arg(arg, generics, ctx))
+@@ -3714,7 +3714,7 @@ impl<'a> PatternRender<'a> {
+                 type_,
+                 ..
+             } => {
+-                if let Some(prelude) = prelude_constructor(name.as_str()) {
++                if let Some(prelude) = typed_prelude_constructor(name.as_str(), type_) {
+                     if arguments.is_empty() {
+                         return Ok(prelude.to_string());
+                     }
+@@ -4150,6 +4150,34 @@ fn constant_to_rust_as(
+     }
+ }
+ 
++/// The prelude constructor that `name` is, checked against the type it
++/// builds: Gleam lets a module define its own `Ok`, `Some` or `None`
++/// (`pub type Answer { Yes No Some Ok }`), which shadows the prelude's.
++fn typed_prelude_constructor(name: &str, type_: &Type) -> Option<&'static str> {
++    let built = match type_ {
++        Type::Var { type_: var } => match &*var.borrow() {
++            TypeVar::Link { type_ } => return typed_prelude_constructor(name, type_),
++            _ => return None,
++        },
++        _ => constructed_type(type_),
++    };
++    let Type::Named { module, name: type_name, .. } = built else {
++        return None;
++    };
++    let expected = match name {
++        "True" | "False" => ("gleam", "Bool"),
++        "Nil" => ("gleam", "Nil"),
++        "Ok" | "Error" => ("gleam", "Result"),
++        "Some" | "None" => ("gleam/option", "Option"),
++        _ => return None,
++    };
++    if (module.as_str(), type_name.as_str()) == expected {
++        prelude_constructor(name)
++    } else {
++        None
++    }
++}
++
+ /// Prelude constructors that map to Rust's std types directly.
+ fn prelude_constructor(name: &str) -> Option<&'static str> {
+     match name {
+@@ -5419,6 +5447,19 @@ mod tests {
+         assert!(code.contains("f: impl std::clone::Clone + std::ops::Fn(i64) -> i64"), "{code}");
+     }
+ 
++    #[test]
++    fn a_constructor_named_like_the_preludes_is_the_modules_own() {
++        let code = compile(
++            "pub type Answer {\n  Yes\n  Some\n  Ok\n}\n\npub type Wrapped {\n  None\n  Error(String)\n}\n\npub fn answer(n: Int) -> Answer {\n  case n {\n    0 -> Yes\n    1 -> Some\n    _ -> Ok\n  }\n}\n\npub fn unwrap(w: Wrapped) -> String {\n  case w {\n    Error(text) -> text\n    None -> \"\"\n  }\n}\n\npub fn wrap(text: String) -> Wrapped {\n  Error(text)\n}\n",
++        );
++        assert!(code.contains("1i64 => Answer::Some,"), "{code}");
++        assert!(code.contains("_ => Answer::Ok,"), "{code}");
++        assert!(code.contains("Wrapped::Error(text) =>"), "{code}");
++        assert!(code.contains("Wrapped::None =>"), "{code}");
++        assert!(code.contains("Wrapped::Error(text"), "{code}");
++        assert!(!code.contains("Err("), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+@@ -5652,7 +5693,9 @@ fn imported_record_path(
+     let ValueConstructorVariant::Record { module, .. } = &constructor.variant else {
+         return None;
+     };
+-    if module.as_str() == ctx.current_module || prelude_constructor(name).is_some() {
++    // The prelude's own constructors (module `gleam`) are left to
++    // `var_to_rust`; another module may define its own `Ok` or `Some`.
++    if module.as_str() == ctx.current_module || module.as_str() == "gleam" {
+         return None;
+     }
+     record_info(name, constructed_type(&constructor.type_), ctx).map(|info| constructor_value(&info))
+diff --git a/crates/glust-codegen/tests/fixtures/typed_named_prelude_constructors.gleam b/crates/glust-codegen/tests/fixtures/typed_named_prelude_constructors.gleam
+new file mode 100644
+index 0000000..bcf430e
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_named_prelude_constructors.gleam
+@@ -0,0 +1,48 @@
++// A module may define constructors named like the prelude's. In Gleam
++// they shadow `Ok`, `Error`, `Some` and `None` in that module.
++pub type Answer {
++  Yes
++  No
++  Some
++  Ok
++}
++
++pub type Wrapped {
++  None
++  Error(String)
++}
++
++pub fn answer(n: Int) -> Answer {
++  case n {
++    0 -> No
++    1 -> Yes
++    2 -> Some
++    _ -> Ok
++  }
++}
++
++pub fn name(a: Answer) -> String {
++  case a {
++    Some -> "some"
++    Ok -> "ok"
++    _ -> "other"
++  }
++}
++
++pub fn wrap(text: String) -> Wrapped {
++  case text {
++    "" -> None
++    _ -> Error(text)
++  }
++}
++
++pub fn unwrap(w: Wrapped) -> String {
++  case w {
++    Error(text) -> text
++    None -> ""
++  }
++}
++
++pub fn all() -> List(Answer) {
++  [Yes, No, Some, Ok]
++}
+-- 
+2.43.0
+

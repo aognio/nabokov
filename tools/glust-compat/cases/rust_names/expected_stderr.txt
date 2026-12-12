@@ -1,0 +1,20 @@
+[90msrc/rust_names.gleam:73[39m
+[Option("tea", True)]
+[90msrc/rust_names.gleam:74[39m
+[Default, Custom("x")]
+[90msrc/rust_names.gleam:79[39m
+#(Some(10), Some(20), None)
+[90msrc/rust_names.gleam:80[39m
+3
+[90msrc/rust_names.gleam:81[39m
+Rc(2)
+[90msrc/rust_names.gleam:82[39m
+[No, Yes, Some, Ok]
+[90msrc/rust_names.gleam:83[39m
+Clone("x''")
+[90msrc/rust_names.gleam:84[39m
+[2, 3, 4]
+[90msrc/rust_names.gleam:88[39m
+["shadow", "SHADOW"]
+[90msrc/rust_names.gleam:90[39m
+1
