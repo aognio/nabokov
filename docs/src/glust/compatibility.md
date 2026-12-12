@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0112, see
+against the suite run of 2026-12-12 (Glust at patch 0113, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 124 of 124 suite cases pass, and all 196
+- Everything Nabokov uses works: 125 of 125 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0112: **124 of 124 pass**.
+Result on 2026-12-12, with patches 0001 to 0113: **125 of 125 pass**.
 
 | Case | Covers |
 |---|---|
@@ -161,6 +161,7 @@ Result on 2026-12-12, with patches 0001 to 0112: **124 of 124 pass**.
 | `crash_reports` | A program that ends with a failed `let assert` (patch 0110): the report on standard error matches `gleam run` byte for byte, and the exit status is 1 (the case's `expected_exit.txt`). `let assert` on a list pattern with a message, `assert`, `todo as` and `panic as` sit in branches that do not run |
 | `length_prefixed` | Length-prefixed strings packed into a bit array and read back with `<<len:8, text:bytes-size(len), rest:bytes>>` (patch 0111); a size too large for what is left does not match; sizes written as `n + a - 5` and `{ 2 * 2 }` |
 | `float_segments` | A record with an Int and a Float packed as `<<sensor:16, value:float>>` and read back (patch 0112); 32-bit little-endian floats, a bare `<<1.5>>`, `<<-0.25:32>>`; bytes holding an infinity or NaN do not match a float segment, as on Erlang |
+| `utf16_utf32` | A string with a non-BMP character written as `utf16` and `utf32`, big and little (surrogate pairs in UTF-16), a code point as `utf16_codepoint` and `utf32_codepoint` (patch 0113); `utf16` and `utf32` string literals in patterns |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
@@ -212,12 +213,12 @@ Result on 2026-12-12, with patches 0001 to 0112: **124 of 124 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0112. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0113. Nabokov uses none
 of them.
 
 | Gap | What happens |
 |---|---|
-| Bit array segments whose bit size is not a whole number of bytes or is held in a variable (such as `size(12)` or `int-size(n)`), 16-bit floats, float literals in patterns, `utf16`, `utf32` and `native` | Glust stops with "not supported yet". Integer segments of 8 to 64 bits, big or little, signed or not, work since patch 0071; `utf8_codepoint` and a constant `bytes-size(n)` in patterns since patch 0107; in patterns, `bytes-size` held in an earlier variable, or `+ - *` of variables and numbers, since patch 0111; `float` segments of 64 and 32 bits since patch 0112. A 32-bit float that does not fit stops the program with a Rust panic, where Erlang raises `badarg` |
+| Bit array segments whose bit size is not a whole number of bytes or is held in a variable (such as `size(12)` or `int-size(n)`), 16-bit floats, float literals in patterns, `utf16_codepoint` and `utf32_codepoint` in patterns, and `native` | Glust stops with "not supported yet". Integer segments of 8 to 64 bits, big or little, signed or not, work since patch 0071; `utf8_codepoint` and a constant `bytes-size(n)` in patterns since patch 0107; in patterns, `bytes-size` held in an earlier variable, or `+ - *` of variables and numbers, since patch 0111; `float` segments of 64 and 32 bits since patch 0112; `utf16` and `utf32` strings and code points, and `utf16`/`utf32` string literals in patterns, since patch 0113. A 32-bit float that does not fit stops the program with a Rust panic, where Erlang raises `badarg` |
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | When a float is written with an exponent | Glust follows Erlang's `io_lib_format:fwrite_g` from memory (patch 0076). The exponent forms match a Gleam compiler snapshot; the switch point (`1000.0` is `1.0e3`, `1024.0` stays) is not checked against a real Erlang |
 | `dict.group`, `list.shuffle`, `list.sample`, `int.random`, `float.random` | Not in Glust's stdlib yet. The random ones need a random source, and Glust adds no crate without its owner |
@@ -244,7 +245,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 112 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 113 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

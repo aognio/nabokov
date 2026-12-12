@@ -1,0 +1,4 @@
+utf16 hi
+utf16 little hi
+utf32 e acute
+other
