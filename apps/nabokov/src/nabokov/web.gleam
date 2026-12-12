@@ -19,6 +19,7 @@ import nabokov_core/filter
 import nabokov_core/ids
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/span.{type Span}
 
 /// The pages the server knows.
 pub type Route {
@@ -55,6 +56,23 @@ pub type Listing {
 
 const search_limit = 50
 
+/// What an artifact page shows besides the artifact itself.
+pub type Detail {
+  Detail(
+    /// Each open link as its type (with " (from)" when it points here) and
+    /// the artifact at the other end.
+    links: List(#(String, Artifact)),
+    /// Where it came from: the parts of sources it was taken from.
+    spans: List(Span),
+    /// Compositions that hold it: alias, title, item position.
+    compositions: List(#(String, String, Int)),
+    /// Every revision, oldest first.
+    revisions: List(store.Revision),
+    /// The revision being shown, when it is not the current one.
+    showing: option.Option(store.Revision),
+  )
+}
+
 /// Answer one request from the database.
 pub fn handle(db: Connection, request: Request) -> Response {
   case route(request.method, request.path) {
@@ -81,16 +99,16 @@ pub fn handle(db: Connection, request: Request) -> Response {
           }
       }
     ArtifactPage(name, reference) ->
-      case service.find_project(db, name) {
-        Error(failure) -> failure_page(failure)
-        Ok(project) ->
+      case service.find_project(db, name), url.parse_query(request.query) {
+        Error(failure), _ -> failure_page(failure)
+        _, Error(Nil) -> error_page(400, "The query has a broken %-escape.")
+        Ok(project), Ok(query) ->
           case service.find(db, project, reference) {
             Error(failure) -> failure_page(failure)
             Ok(found) ->
-              case service.links_of(db, found) {
+              case detail(db, project, found, first(query, "revision")) {
+                Ok(more) -> glust_http.html(200, artifact_page(project, found, more))
                 Error(failure) -> failure_page(failure)
-                Ok(links) ->
-                  glust_http.html(200, artifact_page(project, found, linked(db, project, found, links)))
               }
           }
       }
@@ -117,6 +135,26 @@ fn listing(db: Connection, project: Project, query: List(#(String, String))) -> 
       case service.list_artifacts(db, project, filter.everything()) {
         Ok(found) -> Ok(All(found))
         Error(failure) -> Error(failure)
+      }
+  }
+}
+
+fn detail(db: Connection, project: Project, found: Artifact, wanted: Result(String, Nil)) -> Result(Detail, Failure) {
+  case service.links_of(db, found), service.spans_of(db, found), service.compositions_with(db, found), service.history(db, found) {
+    Error(f), _, _, _ | _, Error(f), _, _ | _, _, Error(f), _ | _, _, _, Error(f) -> Error(f)
+    Ok(links), Ok(spans), Ok(places), Ok(revisions) ->
+      case wanted {
+        Error(Nil) | Ok("") -> Ok(Detail(linked(db, project, found, links), spans, places, revisions, option.None))
+        Ok(text) ->
+          case int.parse(text) {
+            Ok(n) if n == found.revision -> Ok(Detail(linked(db, project, found, links), spans, places, revisions, option.None))
+            Ok(n) ->
+              case list.find(revisions, fn(r) { r.revision == n }) {
+                Ok(r) -> Ok(Detail(linked(db, project, found, links), spans, places, revisions, Some(r)))
+                Error(Nil) -> Error(Refused("no revision " <> text <> " of " <> artifact.alias(found)))
+              }
+            Error(Nil) -> Error(Usage("revision is a number: " <> text))
+          }
       }
   }
 }
@@ -261,8 +299,23 @@ fn hit_list(project: Project, hits: List(store.Hit), total: Int) -> String {
   }
 }
 
-pub fn artifact_page(project: Project, a: Artifact, links: List(#(String, Artifact))) -> String {
+pub fn artifact_page(project: Project, a: Artifact, more: Detail) -> String {
   let alias = artifact.alias(a)
+  let here = artifact_href(project.name, a)
+  let #(title, content, note) = case more.showing {
+    option.None -> #(a.title, a.content, "")
+    Some(r) -> #(
+      r.title,
+      r.content,
+      "<p><strong>This is revision "
+        <> int.to_string(r.revision)
+        <> " of "
+        <> int.to_string(a.revision)
+        <> ".</strong> <a href=\""
+        <> here
+        <> "\">Show the current text</a></p>",
+    )
+  }
   let tags = case a.tags {
     [] -> "none"
     _ -> url.escape_html(string.join(list.map(a.tags, artifact.tag_code), ", "))
@@ -278,28 +331,51 @@ pub fn artifact_page(project: Project, a: Artifact, links: List(#(String, Artifa
     <> int.to_string(a.revision)
     <> "</dd><dt>Tags</dt><dd>"
     <> tags
+    <> "</dd><dt>Made by</dt><dd>"
+    <> url.escape_html(a.created_by)
+    <> ", "
+    <> url.escape_html(a.created_at)
     <> "</dd></dl>"
-  let related = case links {
-    [] -> ""
-    _ ->
-      "<h2>Links</h2><ul>"
+  let related =
+    section("Links", more.links, fn(pair) {
+      url.escape_html(pair.0)
+      <> " <a href=\""
+      <> artifact_href(project.name, pair.1)
+      <> "\">"
+      <> artifact.alias(pair.1)
+      <> "</a> "
+      <> url.escape_html(pair.1.title)
+    })
+  let came_from = section("Where it came from", more.spans, fn(s) { url.escape_html(span.describe(s)) })
+  let held_in =
+    section("In compositions", more.compositions, fn(p) {
+      p.0 <> " item " <> int.to_string(p.2) <> " " <> url.escape_html(p.1)
+    })
+  let history = case more.revisions {
+    [] | [_] -> ""
+    revisions ->
+      "<h2>Revisions</h2><table><tr><th>Rev</th><th>When</th><th>By</th><th>Title</th></tr>"
       <> string.concat(
-        list.map(links, fn(pair) {
-          "<li>"
-          <> url.escape_html(pair.0)
-          <> " <a href=\""
-          <> artifact_href(project.name, pair.1)
+        list.map(list.reverse(revisions), fn(r) {
+          "<tr><td><a href=\""
+          <> here
+          <> "?"
+          <> url.query_to_string([#("revision", int.to_string(r.revision))])
           <> "\">"
-          <> artifact.alias(pair.1)
-          <> "</a> "
-          <> url.escape_html(pair.1.title)
-          <> "</li>"
+          <> int.to_string(r.revision)
+          <> "</a></td><td>"
+          <> url.escape_html(r.created_at)
+          <> "</td><td>"
+          <> url.escape_html(r.created_by)
+          <> "</td><td>"
+          <> url.escape_html(r.title)
+          <> "</td></tr>"
         }),
       )
-      <> "</ul>"
+      <> "</table>"
   }
   layout(
-    alias <> " " <> a.title,
+    alias <> " " <> title,
     "<p><a href=\""
       <> project_href(project.name)
       <> "\">"
@@ -307,12 +383,24 @@ pub fn artifact_page(project: Project, a: Artifact, links: List(#(String, Artifa
       <> "</a></p><h1>"
       <> alias
       <> " "
-      <> url.escape_html(a.title)
+      <> url.escape_html(title)
       <> "</h1>"
+      <> note
       <> facts
-      <> paragraphs(a.content)
-      <> related,
+      <> paragraphs(content)
+      <> related
+      <> came_from
+      <> held_in
+      <> history,
   )
+}
+
+/// A heading and a list, or nothing when there are no items.
+fn section(heading: String, items: List(a), line: fn(a) -> String) -> String {
+  case items {
+    [] -> ""
+    _ -> "<h2>" <> heading <> "</h2><ul>" <> string.concat(list.map(items, fn(item) { "<li>" <> line(item) <> "</li>" })) <> "</ul>"
+  }
 }
 
 /// The text, a paragraph for each block between blank lines, with its line

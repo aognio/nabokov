@@ -1,4 +1,5 @@
 import gleam/bit_array
+import gleam/option.{None, Some}
 import gleam/string
 import glust_http
 import glust_sqlite
@@ -35,6 +36,8 @@ fn sample() {
       ctx,
     )
   let assert Ok(_) = service.link(db, dusk, link.InspiredBy, idea, "", kinds.Unverified, ctx)
+  let assert Ok(_) =
+    service.update(db, dusk, service.Changes(Some("Dusk"), Some("The lamp holds."), None, [], []), ctx)
   db
 }
 
@@ -59,8 +62,8 @@ pub fn project_page_lists_and_filters_test() {
   let db = sample()
   let assert #(200, all) = get(db, "/projects/Sea%20%26%20Sky", "")
   let assert True = string.contains(all, "2 artifacts.")
-  let assert True = string.contains(all, "Dusk &lt;draft&gt;")
-  let assert False = string.contains(all, "<draft>")
+  let assert True = string.contains(all, "<td>Dusk</td>")
+  let assert True = string.contains(all, "<td>Lamp as clock</td>")
   let assert #(200, ideas) = get(db, "/projects/Sea%20%26%20Sky", "kind=idea")
   let assert True = string.contains(ideas, "1 artifact of kind idea.")
   let assert False = string.contains(ideas, "Dusk")
@@ -82,7 +85,8 @@ pub fn search_shows_hits_test() {
 pub fn artifact_page_shows_text_and_links_test() {
   let db = sample()
   let assert #(200, body) = get(db, "/projects/Sea%20%26%20Sky/artifacts/SCN-000001", "")
-  let assert True = string.contains(body, "<p>The lamp fails.</p><p>Vera waits.</p>")
+  let assert True = string.contains(body, "<h1>SCN-000001 Dusk</h1>")
+  let assert True = string.contains(body, "<p>The lamp holds.</p>")
   let assert True = string.contains(body, "inspired_by <a href=\"/projects/Sea%20%26%20Sky/artifacts/IDE-000002\">IDE-000002</a>")
   let assert #(200, other) = get(db, "/projects/Sea%20%26%20Sky/artifacts/2", "")
   let assert True = string.contains(other, "inspired_by (from)")
@@ -99,6 +103,24 @@ pub fn missing_things_are_404_test() {
   let response = web.handle(db, glust_http.Request("POST", "/", "", [], <<"x">>))
   let assert 405 = response.status
   let assert Ok("GET") = glust_http.header(glust_http.Request("", "", "", response.headers, <<>>), "allow")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn old_revisions_can_be_shown_test() {
+  let db = sample()
+  let page = "/projects/Sea%20%26%20Sky/artifacts/SCN-000001"
+  let assert #(200, current) = get(db, page, "")
+  let assert True = string.contains(current, "<h2>Revisions</h2>")
+  let assert True = string.contains(current, "<a href=\"" <> page <> "?revision=1\">1</a>")
+  let assert #(200, old) = get(db, page, "revision=1")
+  let assert True = string.contains(old, "<h1>SCN-000001 Dusk &lt;draft&gt;</h1>")
+  let assert True = string.contains(old, "<p>The lamp fails.</p><p>Vera waits.</p>")
+  let assert True = string.contains(old, "This is revision 1 of 2.")
+  let assert #(404, _) = get(db, page, "revision=7")
+  let assert #(400, _) = get(db, page, "revision=two")
+  let assert #(200, two) = get(db, page, "revision=2")
+  let assert False = string.contains(two, "This is revision")
   let _ = glust_sqlite.close(db)
   Nil
 }

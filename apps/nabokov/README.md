@@ -211,7 +211,8 @@ nabokov serve --db novel.db --port 0   # any free port; the first line says whic
 
 The pages are the project list, a project's artifacts (with a search box and
 a link on each kind to show only that kind), and an artifact with its facts,
-text and links. It listens on 127.0.0.1 only, opens the database read-only,
+text, links, where it came from, the compositions that hold it, and its
+revisions (each one can be opened to read its old text). It listens on 127.0.0.1 only, opens the database read-only,
 and answers only GET, so a page can never change the repository. There is no
 login: anyone on the same computer can read it while it runs. Stop it with
 Ctrl-C. `--requests N` stops it after N requests, for scripts.
