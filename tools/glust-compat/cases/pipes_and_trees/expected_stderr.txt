@@ -1,0 +1,34 @@
+[90msrc/pipes_and_trees.gleam:23[39m
+15
+[90msrc/pipes_and_trees.gleam:24[39m
+11
+[90msrc/pipes_and_trees.gleam:25[39m
+16
+[90msrc/pipes_and_trees.gleam:26[39m
+30
+[90msrc/pipes_and_trees.gleam:27[39m
+"cab"
+[90msrc/pipes_and_trees.gleam:28[39m
+11
+[90msrc/pipes_and_trees.gleam:29[39m
+"2-3-4"
+[90msrc/pipes_and_trees.gleam:31[39m
+[4, 5]
+[90msrc/pipes_and_trees.gleam:32[39m
+30
+[90msrc/pipes_and_trees.gleam:34[39m
+"HI"
+[90msrc/pipes_and_trees.gleam:35[39m
+"<abc>"
+[90msrc/pipes_and_trees.gleam:41[39m
+"cba"
+[90msrc/pipes_and_trees.gleam:42[39m
+3
+[90msrc/pipes_and_trees.gleam:43[39m
+"x, y"
+[90msrc/pipes_and_trees.gleam:44[39m
+["a", "b"]
+[90msrc/pipes_and_trees.gleam:45[39m
+True
+[90msrc/pipes_and_trees.gleam:46[39m
+"abc"
