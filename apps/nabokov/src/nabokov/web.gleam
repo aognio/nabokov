@@ -24,6 +24,7 @@ import nabokov_core/link.{type Link}
 import nabokov_core/source.{type Source}
 import nabokov_core/span.{type Span}
 import nabokov_core/composition.{type Composition}
+import nabokov_core/context
 import nabokov_core/dates
 
 /// The pages the server knows.
@@ -34,6 +35,7 @@ pub type Route {
   SourcesPage(project: String)
   SourcePage(project: String, reference: String)
   CompositionsPage(project: String)
+  ContextPage(project: String)
   CompositionPage(project: String, reference: String)
   NotFound
   MethodNotAllowed
@@ -53,6 +55,7 @@ pub fn route(method: String, path: String) -> Route {
         Ok(["projects", name, "sources"]) -> SourcesPage(name)
         Ok(["projects", name, "sources", reference]) -> SourcePage(name, reference)
         Ok(["projects", name, "compositions"]) -> CompositionsPage(name)
+        Ok(["projects", name, "context"]) -> ContextPage(name)
         Ok(["projects", name, "compositions", reference]) -> CompositionPage(name, reference)
         Ok(_) -> NotFound
       }
@@ -161,6 +164,22 @@ pub fn handle(db: Connection, request: Request) -> Response {
             Ok(found) -> glust_http.html(200, compositions_page(project, found))
             Error(failure) -> failure_page(failure)
           }
+      }
+    ContextPage(name) ->
+      case service.find_project(db, name), url.parse_query(request.query) {
+        Error(failure), _ -> failure_page(failure)
+        _, Error(Nil) -> error_page(400, "The query has a broken %-escape.")
+        Ok(project), Ok(query) -> {
+          let ask = context_ask_of(query)
+          case ask.objective {
+            "" -> glust_http.html(200, context_page(project, ask, option.None))
+            _ ->
+              case service.build_context(db, project, ask) {
+                Ok(package) -> glust_http.html(200, context_page(project, ask, Some(package)))
+                Error(failure) -> failure_page(failure)
+              }
+          }
+        }
       }
     CompositionPage(name, reference) ->
       case service.find_project(db, name) {
@@ -370,7 +389,9 @@ pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String
       <> project_href(project.name)
       <> "/sources\">Sources and conversations</a> · <a href=\""
       <> project_href(project.name)
-      <> "/compositions\">Compositions</a></p>"
+      <> "/compositions\">Compositions</a> · <a href=\""
+      <> project_href(project.name)
+      <> "/context\">Context inspector</a></p>"
       <> controls(project, choices)
       <> body
       <> home_link(),
@@ -804,6 +825,101 @@ pub fn composition_page(project: Project, c: Composition, views: List(service.It
   )
 }
 
+/// The context request from the query: `objective`, `artifacts` (aliases
+/// separated by commas or spaces), `depth` and `max_tokens`. Private
+/// artifacts are never included from the web pages. A number that does not
+/// parse is passed on as -1, so the core's own check refuses it.
+pub fn context_ask_of(query: List(#(String, String))) -> service.ContextAsk {
+  let get = fn(key, default) {
+    case first(query, key) {
+      Ok(value) ->
+        case string.trim(value) {
+          "" -> default
+          v -> v
+        }
+      Error(Nil) -> default
+    }
+  }
+  let number = fn(key, default) {
+    case int.parse(get(key, int.to_string(default))) {
+      Ok(n) -> n
+      Error(Nil) -> -1
+    }
+  }
+  let artifacts =
+    get("artifacts", "")
+    |> string.replace(",", " ")
+    |> string.split(" ")
+    |> list.filter(fn(word) { word != "" })
+  service.ContextAsk(
+    objective: get("objective", ""),
+    artifacts: artifacts,
+    tags: [],
+    kinds: [],
+    depth: number("depth", 1),
+    max_tokens: number("max_tokens", context.default_max_tokens),
+    include_private: False,
+  )
+}
+
+/// The context inspector: a form, and for a filled-in request the package an
+/// agent would get, with why each item is in it and what was left out.
+pub fn context_page(project: Project, ask: service.ContextAsk, built: option.Option(context.Package)) -> String {
+  let form =
+    "<form method=\"get\" action=\""
+    <> project_href(project.name)
+    <> "/context\"><p><input name=\"objective\" size=\"40\" aria-label=\"Objective\" placeholder=\"What the agent should do\" value=\""
+    <> url.escape_html(ask.objective)
+    <> "\"></p><p><input name=\"artifacts\" aria-label=\"Artifacts\" placeholder=\"SCN-000001, IDE-000002\" value=\""
+    <> url.escape_html(string.join(ask.artifacts, ", "))
+    <> "\"> depth <input name=\"depth\" size=\"2\" value=\""
+    <> int.to_string(ask.depth)
+    <> "\"> tokens <input name=\"max_tokens\" size=\"6\" value=\""
+    <> int.to_string(ask.max_tokens)
+    <> "\"> <button>Build</button></p></form><p><small>Private artifacts are never included here.</small></p>"
+  let result = case built {
+    option.None -> ""
+    Some(p) -> {
+      let items = case p.items {
+        [] -> "<p>Nothing was included.</p>"
+        _ ->
+          "<table><tr><th>Ref</th><th>Title</th><th>Why</th></tr>"
+          <> string.concat(
+            list.map(p.items, fn(i) {
+              "<tr><td><a href=\""
+              <> artifact_href(project.name, i.artifact)
+              <> "\">"
+              <> artifact.alias(i.artifact)
+              <> "</a></td><td>"
+              <> url.escape_html(i.artifact.title)
+              <> "</td><td>"
+              <> url.escape_html(context.reason_text(i.reason))
+              <> "</td></tr>"
+            }),
+          )
+          <> "</table>"
+      }
+      let left_out =
+        section("Left out", p.omissions, fn(o) {
+          o.alias <> " " <> url.escape_html(option.unwrap(o.title, "(private)")) <> ": " <> url.escape_html(o.why)
+        })
+      "<h2>Included</h2><p>"
+      <> int.to_string(list.length(p.items))
+      <> " of "
+      <> plural(p.project_size, "artifact")
+      <> ", from "
+      <> int.to_string(p.considered)
+      <> " considered.</p>"
+      <> items
+      <> left_out
+      <> "<h2>The package as an agent gets it</h2><pre>"
+      <> url.escape_html(context.markdown(p))
+      <> "</pre>"
+    }
+  }
+  layout(project.name <> " context", back_to(project) <> "<h1>Context inspector</h1>" <> form <> result)
+}
+
 fn back_to(project: Project) -> String {
   "<p><a href=\"" <> project_href(project.name) <> "\">" <> url.escape_html(project.name) <> "</a></p>"
 }
@@ -837,7 +953,7 @@ fn layout(title: String, body: String) -> String {
   <> " - Nabokov</title><style>body{font-family:Georgia,serif;max-width:44em;margin:2em auto;padding:0 1em;line-height:1.5}"
   <> "table{border-collapse:collapse}td,th{padding:.2em .6em;text-align:left;border-bottom:1px solid #ddd}"
   <> "dl{display:grid;grid-template-columns:auto 1fr;gap:0 1em}dd{margin:0}small{color:#555}"
-  <> ".card{border:1px solid #ddd;border-radius:6px;padding:0 1em;margin:1em 0}.card h2{font-size:1.1em}</style></head><body>"
+  <> ".card{border:1px solid #ddd;border-radius:6px;padding:0 1em;margin:1em 0}.card h2{font-size:1.1em}pre{white-space:pre-wrap;background:#f6f6f6;padding:1em}</style></head><body>"
   <> body
   <> "</body></html>"
 }

@@ -396,7 +396,8 @@ pub fn standing(a: Artifact) -> String {
   }
 }
 
-fn reason_text(r: Reason) -> String {
+/// Why an item is in a package, in a few words.
+pub fn reason_text(r: Reason) -> String {
   case r {
     Asked -> "asked for"
     ProjectRule -> "project rule"

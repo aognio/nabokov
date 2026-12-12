@@ -564,10 +564,10 @@ check "demo refuses to load twice" "$(bash "$here/examples/demo/load.sh" "$tmp/s
 check "demo content" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron.db")" "demo ok: 19 artifacts, 4 sources"
 check "demo passes doctor --replay" "$(code "$n" doctor --replay "${demo[@]}")" 0
 
-# nabokov serve (N7.1): read-only pages over the demo. --requests 10 makes it
+# nabokov serve (N7.1): read-only pages over the demo. --requests 11 makes it
 # stop by itself; the database file must be the same afterwards.
 before="$(cksum < "$tmp/saffron.db")"
-"$n" serve --db "$tmp/saffron.db" --port 0 --requests 10 >"$tmp/serve.out" 2>"$tmp/serve.err" & spid=$!
+"$n" serve --db "$tmp/saffron.db" --port 0 --requests 11 >"$tmp/serve.out" 2>"$tmp/serve.err" & spid=$!
 for _ in $(seq 50); do grep -q '^serving' "$tmp/serve.out" && break; sleep 0.1; done
 port="$(sed -n 's|^serving http://127.0.0.1:\([0-9]*\)/ (read-only)$|\1|p' "$tmp/serve.out")"
 check "serve prints its address" "$([ -n "$port" ] && echo yes)" yes
@@ -588,6 +588,8 @@ check "serve lists the demo sources" "$(web "http://127.0.0.1:$port/projects/The
 check "serve shows an imported conversation" "$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table/sources/SRC-000004" | grep -o '<h2>Conversation</h2><section id="m1">')" '<h2>Conversation</h2><section id="m1">'
 check "serve reads a composition in order" "$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table/compositions/CMP-000001" | grep -o '<section id="i[0-9]*">' | tr -d '\n')" \
   '<section id="i1"><section id="i2"><section id="i3">'
+check "serve context inspector" "$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table/context?objective=Draft+the+dinner+scene&artifacts=HYP-000004" | grep -o '<td>asked for</td>\|<pre># Context package' | tr -d '\n')" \
+  '<td>asked for</td><pre># Context package'
 check "serve refuses POST" "$(web -o /dev/null -w '%{http_code}' -X POST -d x "http://127.0.0.1:$port/")" 405
 wait "$spid"; check "serve stops after --requests" "$?" 0
 check "serve leaves the database as it was" "$(cksum < "$tmp/saffron.db")" "$before"

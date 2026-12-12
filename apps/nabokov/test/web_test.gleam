@@ -207,3 +207,19 @@ pub fn compositions_read_in_order_test() {
   let _ = glust_sqlite.close(db)
   Nil
 }
+
+pub fn context_inspector_test() {
+  let db = sample()
+  let assert #(200, empty) = get(db, "/projects/Sea%20%26%20Sky/context", "")
+  let assert True = string.contains(empty, "<h1>Context inspector</h1>")
+  let assert False = string.contains(empty, "<h2>Included</h2>")
+  let assert #(200, built) = get(db, "/projects/Sea%20%26%20Sky/context", "objective=Write+the+dusk+scene&artifacts=SCN-000001")
+  let assert True = string.contains(built, "IDE-000002</a></td><td>Lamp as clock</td><td>linked</td>")
+  let assert True = string.contains(built, "SCN-000001</a></td><td>Dusk</td><td>asked for</td>")
+  let assert True = string.contains(built, "<pre># Context package")
+  let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky/context", "objective=x&depth=9")
+  let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky/context", "objective=x&max_tokens=lots")
+  let assert #(404, _) = get(db, "/projects/Sea%20%26%20Sky/context", "objective=x&artifacts=SCN-000009")
+  let _ = glust_sqlite.close(db)
+  Nil
+}

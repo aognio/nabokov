@@ -33,7 +33,7 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N5 Import, compositions, context and export | M2 | 9 of 9 |
 | N6 Demo project and R1 release | M2 | 6 of 7 |
 | G1 Glust for networking (HTTP) | M3 | 1 of 3 |
-| N7 Web interface | M3 | 3 of 6, and N7.4 started |
+| N7 Web interface | M3 | 4 of 6; N7.4 and N7.5 have their reading part, writing waits on a design |
 | N8 to N12 | M4 to M7 | not started |
 
 ## Left before R1
