@@ -1,0 +1,38 @@
+[90msrc/sort_and_group.gleam:36[39m
+["1:Arrival/Cy/900", "1:Dawn/Bo/400", "2:Harbor/Ana/400", "2:Storm/Ana/900", "3:End/Bo/120"]
+[90msrc/sort_and_group.gleam:37[39m
+["2:Storm/Ana/900", "1:Arrival/Cy/900", "2:Harbor/Ana/400", "1:Dawn/Bo/400", "3:End/Bo/120"]
+[90msrc/sort_and_group.gleam:41[39m
+["End", "Storm", "Harbor", "Dawn", "Arrival"]
+[90msrc/sort_and_group.gleam:42[39m
+Gt
+[90msrc/sort_and_group.gleam:43[39m
+1
+[90msrc/sort_and_group.gleam:44[39m
+True
+[90msrc/sort_and_group.gleam:51[39m
+[#("Ana", ["Harbor", "Storm"]), #("Bo", ["End", "Dawn"]), #("Cy", ["Arrival"])]
+[90msrc/sort_and_group.gleam:62[39m
+Ok(1300)
+[90msrc/sort_and_group.gleam:63[39m
+Error(Nil)
+[90msrc/sort_and_group.gleam:69[39m
+["Ana=1300", "Bo=520", "Cy=900"]
+[90msrc/sort_and_group.gleam:70[39m
+2720
+[90msrc/sort_and_group.gleam:72[39m
+Ok(1)
+[90msrc/sort_and_group.gleam:73[39m
+4
+[90msrc/sort_and_group.gleam:74[39m
+["Cy", "Dee"]
+[90msrc/sort_and_group.gleam:75[39m
+[3, 1, 2]
+[90msrc/sort_and_group.gleam:76[39m
+[3, 2, 1]
+[90msrc/sort_and_group.gleam:79[39m
+[[1, 1], [2], [3, 3, 3]]
+[90msrc/sort_and_group.gleam:80[39m
+[[1, 2], [3, 4], [5]]
+[90msrc/sort_and_group.gleam:81[39m
+[#(1, 2), #(2, 3)]

@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0108, see
 
 ## Summary
 
-- Everything Nabokov uses works: 118 of 118 suite cases pass, and all 196
+- Everything Nabokov uses works: 119 of 119 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0108: **118 of 118 pass**.
+Result on 2026-12-12, with patches 0001 to 0108: **119 of 119 pass**.
 
 | Case | Covers |
 |---|---|
@@ -155,6 +155,7 @@ Result on 2026-12-12, with patches 0001 to 0108: **118 of 118 pass**.
 | `label_shorthand` | Label shorthand (`f(title:)`, `Scene(title:, chapter:)`) in calls, constructors, `let` and `case` patterns; labelled arguments given out of order; captures with labels (`between(low: 2, high: 5, value: _)`); piping into a labelled function |
 | `number_formatting` | A small text report built with `string_tree` (padding, bars, percentages); `float.round` of halves, `truncate`, `floor`, `ceiling`, `to_precision`; `int.to_base16/2/36`, `digits`, `undigits`, `clamp`; parsing `-042`, `4_2`, `1.5e3` and `3`; printing `1.5e3`, `1.0e10` and `0.1 +. 0.2` |
 | `use_early_returns` | `use <- bool.guard` and `bool.lazy_guard`, then `use x <- result.try` twice with `result.map_error` and `replace_error`; `use total, item <- list.fold`; closures that capture a list and a dict which are used again afterwards; returned and composed closures; record update keeps the original unchanged |
+| `sort_and_group` | Sorting records with `order.break_tie`, `lazy_break_tie` and `order.reverse`; `list.group`, `dict.upsert`, `filter`, `map_values`, `fold`, `merge`, `drop`; `list.unique`, `list.max` with ties, `chunk`, `sized_chunk`, `window_by_2` |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
