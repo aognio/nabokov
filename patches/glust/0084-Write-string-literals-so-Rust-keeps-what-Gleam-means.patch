@@ -1,0 +1,135 @@
+From a1adbc79dad2f3a82921f5058f32a20cae83f1b4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 01:06:13 +0000
+Subject: [PATCH] Write string literals so Rust keeps what Gleam means
+
+Three problems with string literals:
+- A line break typed inside a literal was copied as is, and the emitter
+  indents every line it writes, so the string gained spaces.
+- Gleam's \f escape has no Rust form (unknown character escape).
+- A let assert message went into the panic! format string, so {n} in it
+  was read as a placeholder (E0425, or a wrong message).
+
+escape_string now writes a typed line break as \n (and \r), and \f as
+\u{0C}; other escapes are the same in both languages. The assertion
+message is passed as an argument to panic!("assertion failed: {}", ..).
+
+Test: string_literals_keep_line_breaks_form_feeds_and_braces; fixture
+typed_string_literals.gleam (3 rustc errors without the fix).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs               | 30 ++++++++++++++-----
+ crates/glust-codegen/src/typed.rs             | 15 +++++++++-
+ .../fixtures/typed_string_literals.gleam      | 25 ++++++++++++++++
+ 3 files changed, 61 insertions(+), 9 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_string_literals.gleam
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index f350c73..499b4df 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -1314,14 +1314,28 @@ pub(crate) fn rust_ident(name: &str) -> String {
+ 
+ /// Escape a Gleam string literal body as a Rust string literal body.
+ pub(crate) fn escape_string(value: &str) -> String {
+-    let escaped = value
+-        .chars()
+-        .flat_map(|c| match c {
+-            // gleam-core keeps escapes raw (`\n` stays two chars); Gleam's
+-            // escapes match Rust's, so pass them through unchanged.
+-            _ => vec![c],
+-        })
+-        .collect::<String>();
++    // gleam-core keeps escapes raw (`\n` stays two chars). Gleam's escapes
++    // are Rust's (`\n`, `\r`, `\t`, `\"`, `\\`, `\u{..}`) but for `\f`,
++    // which Rust lacks and is written `\u{0C}`. A line break typed inside
++    // the literal is written `\n` (and `\r`), because the emitter indents
++    // every line it writes, which would add spaces to the string.
++    let mut escaped = String::with_capacity(value.len());
++    let mut chars = value.chars();
++    while let Some(c) = chars.next() {
++        match c {
++            '\\' => match chars.next() {
++                Some('f') => escaped.push_str("\\u{0C}"),
++                Some(next) => {
++                    escaped.push('\\');
++                    escaped.push(next);
++                }
++                None => escaped.push_str("\\\\"),
++            },
++            '\n' => escaped.push_str("\\n"),
++            '\r' => escaped.push_str("\\r"),
++            _ => escaped.push(c),
++        }
++    }
+     format!("\"{escaped}\"")
+ }
+ 
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index c862f92..91004a1 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -984,7 +984,11 @@ fn assert_panic(
+     ctx: &Context,
+ ) -> Result<String> {
+     Ok(match message {
+-        Some(TypedExpr::String { value, .. }) => format!("panic!(\"assertion failed: {value}\")"),
++        // The message goes in as an argument, never into the format string,
++        // where `{` or `}` in it would be read as a placeholder.
++        Some(TypedExpr::String { value, .. }) => {
++            format!("panic!(\"assertion failed: {{}}\", {})", escape_string(value))
++        }
+         Some(message) => format!(
+             "panic!(\"assertion failed: {{}}\", {})",
+             expr_to_rust(message, generics, ctx)?
+@@ -5279,6 +5283,15 @@ mod tests {
+         assert!(code.contains("pub struct Swapped<T, U> {"), "{code}");
+     }
+ 
++    #[test]
++    fn string_literals_keep_line_breaks_form_feeds_and_braces() {
++        let code = compile(
++            "pub fn text() -> String {\n  \"one\ntwo\\f\"\n}\n\npub fn get(r: Result(Int, Nil)) -> Int {\n  let assert Ok(n) = r as \"need {n} 100%\"\n  n\n}\n",
++        );
++        assert!(code.contains(r#""one\ntwo\u{0C}".to_string()"#), "{code}");
++        assert!(code.contains(r#"panic!("assertion failed: {}", "need {n} 100%")"#), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+diff --git a/crates/glust-codegen/tests/fixtures/typed_string_literals.gleam b/crates/glust-codegen/tests/fixtures/typed_string_literals.gleam
+new file mode 100644
+index 0000000..acefab2
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_string_literals.gleam
+@@ -0,0 +1,25 @@
++//// String literals with a line break typed inside them, `\f`, and
++//// braces in an assertion message (patch 0084).
++pub const heading = "Chapter
++One"
++
++pub fn poem() -> String {
++  "roses
++    are red\f"
++}
++
++pub fn kind(text: String) -> Int {
++  case text {
++    "a
++b" -> 1
++    "\f" -> 2
++    "x
++y" <> rest -> 3 + case rest { "" -> 0 _ -> 1 }
++    _ -> 0
++  }
++}
++
++pub fn need(r: Result(Int, Nil)) -> Int {
++  let assert Ok(n) = r as "need {n} and {{}} 100%"
++  n
++}
+-- 
+2.43.0
+

@@ -1,0 +1,54 @@
+[90msrc/everyday_literals.gleam:19[39m
+[1000000, 255, 15, 10, -42]
+[90msrc/everyday_literals.gleam:20[39m
+[1.5e3, 0.02, 0.5, -1.25, 1000.5]
+[90msrc/everyday_literals.gleam:21[39m
+"tab\there"
+[90msrc/everyday_literals.gleam:22[39m
+"quote \" and backslash \\"
+[90msrc/everyday_literals.gleam:23[39m
+"smile 😀 é"
+[90msrc/everyday_literals.gleam:24[39m
+"form\ffeed"
+[90msrc/everyday_literals.gleam:25[39m
+"line one\nline two"
+[90msrc/everyday_literals.gleam:27[39m
+Span(2, 5, "x")
+[90msrc/everyday_literals.gleam:28[39m
+Span(1, 9, "y")
+[90msrc/everyday_literals.gleam:29[39m
+Span(10, 13, "z")
+[90msrc/everyday_literals.gleam:31[39m
+[Span(5, 6, "a")]
+[90msrc/everyday_literals.gleam:32[39m
+16
+[90msrc/everyday_literals.gleam:33[39m
+"007"
+[90msrc/everyday_literals.gleam:34[39m
+Ok("FF")
+[90msrc/everyday_literals.gleam:35[39m
+"101"
+[90msrc/everyday_literals.gleam:36[39m
+"FF"
+[90msrc/everyday_literals.gleam:37[39m
+"Z"
+[90msrc/everyday_literals.gleam:38[39m
+0
+[90msrc/everyday_literals.gleam:39[39m
+0
+[90msrc/everyday_literals.gleam:40[39m
+-3
+[90msrc/everyday_literals.gleam:41[39m
+-1
+[90msrc/everyday_literals.gleam:42[39m
+0.0
+[90msrc/everyday_literals.gleam:43[39m
+Ok(-1)
+[90msrc/everyday_literals.gleam:44[39m
+Ok(1)
+[90msrc/everyday_literals.gleam:45[39m
+Ok(-4)
+[90msrc/everyday_literals.gleam:46[39m
+Error(Nil)
+[90msrc/everyday_literals.gleam:48[39m
+12
