@@ -1,0 +1,6 @@
+[90msrc/pretty_printer.gleam:109[39m
+["{", "  \"title\": \"The \\\"Gift\\\"\",", "  \"chapters\": [ 1, 2, 3 ],", "  \"draft\": true,", "  \"notes\": [],", "  \"meta\": { \"author\": null, \"tags\": [ \"a\", \"b\" ] }", "}"]
+[90msrc/pretty_printer.gleam:109[39m
+["{", "  \"title\": \"The \\\"Gift\\\"\",", "  \"chapters\": [ 1, 2, 3 ],", "  \"draft\": true,", "  \"notes\": [],", "  \"meta\": {", "    \"author\": null,", "    \"tags\": [ \"a\", \"b\" ]", "  }", "}"]
+[90msrc/pretty_printer.gleam:104[39m
+"[\n  1,\n  22\n]"
