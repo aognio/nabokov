@@ -1,0 +1,17 @@
+newline
+tab
+quote
+backslash
+e-acute
+two lines
+other
+tab then x
+quote then y
+backslash-n then z
+book then w
+crlf then v
+no prefix
+starts with newline
+starts with e-acute
+quoted q
+other bytes

@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0107, see
+against the suite run of 2026-12-12 (Glust at patch 0108, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 113 of 113 suite cases pass, and all 196
+- Everything Nabokov uses works: 114 of 114 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0107: **113 of 113 pass**.
+Result on 2026-12-12, with patches 0001 to 0108: **114 of 114 pass**.
 
 | Case | Covers |
 |---|---|
@@ -150,6 +150,7 @@ Result on 2026-12-12, with patches 0001 to 0107: **113 of 113 pass**.
 | `csv_reader` | A seventh small program: a CSV reader with quoted fields and doubled quotes, a state machine over `string.pop_grapheme` with a two-subject `case`, alternatives and a guard, `string.split_once`, `list.index_map` with `use` over `result.try`, records with an `Option` field matched by label shorthand, `result.partition`, `list.group`, errors printed with `string.inspect`, non-ASCII text and an emoji |
 | `shared_fields` | Fields shared by every variant of a type (`s.name`, `f.words`), variant inference after a `case` (`Circle(..) as c -> c.radius`, `s.radius` in a `Circle(..)` arm), record update of a multi-variant type once narrowed, label shorthand in an update (`Scene(..f, title:)`), and Gleam's own unreachable-pattern warning |
 | `recursive_data` | A generic binary search tree (insert with guards, an in-order fold with a function argument, depth with label shorthand and `..`), two mutually recursive types (`Block` and `Item`, through lists and an `Option`), and a JSON-like type holding a `Dict` of itself, encoded to text and printed with `echo` |
+| `escape_patterns` | Escapes (`\n`, `\t`, `\"`, `\\`, `\r\n`, `\u{..}`) in string patterns, string prefix patterns, module constants and `utf8` segments of bit array patterns (patch 0108); `string.inspect` of a string full of escapes, printed again by `echo` |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
@@ -201,7 +202,7 @@ Result on 2026-12-12, with patches 0001 to 0107: **113 of 113 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0107. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0108. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -233,7 +234,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 107 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 108 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

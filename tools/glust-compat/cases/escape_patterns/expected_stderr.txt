@@ -1,0 +1,8 @@
+[90msrc/escape_patterns.gleam:50[39m
+True
+[90msrc/escape_patterns.gleam:51[39m
+2
+[90msrc/escape_patterns.gleam:52[39m
+"\"\\t\\\"\\\\é\\r\\n\""
+[90msrc/escape_patterns.gleam:53[39m
+"😀\u{0007}"
