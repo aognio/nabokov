@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 11"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 12"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -189,7 +189,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "18"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "21"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -247,7 +247,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 11"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 12"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -683,10 +683,45 @@ FAIL mcp_check.py stopped: $(tail -1 "$mcp_db.err")"; }
     "$(python3 -I "$here/examples/mcp_tool_docs.py" "$n" 2>&1 | diff -q - "$page" >/dev/null && echo same || echo differs)" same
 fi
 
+# FR-ENT-001 to FR-ENT-004: entities with other names, real and fictional
+# kept apart, tags promoted with every tagged artifact attached.
+ent=(--db "$tmp/ent.db" --project Codex)
+"$n" init --db "$tmp/ent.db" >/dev/null; "$n" project create Codex --db "$tmp/ent.db" >/dev/null
+"$n" add --kind idea --title "At the station" --content "She waits." --tag character:Ilse --tag place:Casa-Alvor "${ent[@]}" >/dev/null
+"$n" add --kind idea --title "Leaving" --content "She goes." --tag character:Ilse "${ent[@]}" >/dev/null
+"$n" add --kind idea --title "Bruno" --content "He stays." --tag character:Bruno "${ent[@]}" >/dev/null
+check "promote a character tag" "$("$n" entity promote character:Ilse "${ent[@]}")" "CHR-000001 Ilse: attached 2 artifacts with the tag character:Ilse"
+check "promoted artifacts listed with how" "$("$n" entity get CHR-000001 "${ent[@]}" | grep -c '(tag:character:Ilse)')" 2
+check "the tags stay after promotion" "$("$n" list --tag character:Ilse "${ent[@]}" | wc -l | tr -d ' ')" 2
+check "promoting the same name again is refused" "$(code "$n" entity promote character:Ilse "${ent[@]}")" 1
+check "a place needs its reality" "$(code "$n" entity promote place:Casa-Alvor "${ent[@]}")" 2
+check "promote a place, tag value kept as alias" "$("$n" entity promote place:Casa-Alvor --reality fictional "${ent[@]}" >/dev/null; "$n" entity get LOC-000002 "${ent[@]}" | sed -n 2p)" "also: Casa-Alvor (alias)"
+check "promote into an existing entity" "$("$n" entity promote character:Bruno --into CHR-000001 "${ent[@]}")" "CHR-000001 Ilse: attached 1 artifact with the tag character:Bruno"
+check "--into with --kind is bad usage" "$(code "$n" entity promote character:Bruno --into 1 --kind person "${ent[@]}")" 2
+check "add a real person with other names" "$("$n" entity add --kind person --name "Ilse  Weber" --reality real --alias "I. Weber" --historical "Ilse Kaufmann" --external-id Q12345 "${ent[@]}" | head -1)" "PER-000003  person  real  Ilse Weber"
+check "a fictional entity based on a real one" "$("$n" entity add --kind character --name "Ilse W." --reality fictional --based-on PER-000003 "${ent[@]}" | grep '^based on')" "based on: PER-000003 Ilse Weber (real)"
+check "a real entity is not based on another" "$(code "$n" entity add --kind person --name X --reality real --based-on 3 "${ent[@]}")" 2
+check "entity add without --reality is bad usage" "$(code "$n" entity add --kind person --name X "${ent[@]}")" 2
+check "entities are never merged" "$(code "$n" entity merge 3 4 "${ent[@]}")" 1
+check "search finds a historical name" "$("$n" entity search kaufmann "${ent[@]}")" "PER-000003  person  real  Ilse Weber  (as Ilse Kaufmann)"
+check "search finds an external id" "$("$n" entity search q12345 "${ent[@]}" | cut -c1-10)" "PER-000003"
+check "search finds a promoted tag value" "$("$n" entity search casa-alvor "${ent[@]}" | cut -c1-10)" "LOC-000002"
+check "list by kind" "$("$n" entity list --kind character "${ent[@]}" | cut -c1-10 | tr '\n' ' ')" "CHR-000001 CHR-000004 "
+check "remove and add other names" "$("$n" entity names PER-3 --remove "i. weber" --alias "Ilse W." "${ent[@]}" | grep -c '^also:')" 3
+check "removing a name it lacks is refused" "$(code "$n" entity names 3 --remove nobody "${ent[@]}")" 1
+check "mention by hand" "$("$n" entity mention CHR-000004 3 "${ent[@]}")" "IDE-000003 now mentions CHR-000004 Ilse W."
+check "mention twice is refused" "$(code "$n" entity mention 4 3 "${ent[@]}")" 1
+check "unmention" "$("$n" entity unmention 4 3 "${ent[@]}")" "IDE-000003 no longer mentions CHR-000004 Ilse W."
+check "entity events" "$("$n" events "${ent[@]}" | awk '$4 ~ /^Entity/ {print $4}' | sort | uniq -c | awk '{print $2"="$1}' | tr '\n' ' ')" "EntityCreated=4 EntityMentioned=5 EntityNamesChanged=1 EntityUnmentioned=1 "
+check "doctor checks entities" "$("$n" doctor --db "$tmp/ent.db" | grep -c '^ok    \(entity numbers\|entities match\|mentions match\)')" 3
+cp "$tmp/ent.db" "$tmp/ent-broken.db"
+python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('DELETE FROM entity_mentions WHERE rowid = (SELECT min(rowid) FROM entity_mentions)'); c.commit()" "$tmp/ent-broken.db"
+check "doctor finds a lost mention" "$("$n" doctor --db "$tmp/ent-broken.db" | grep '^FAIL')" "FAIL  mentions match events: 1 mentions that differ from the last EntityMentioned or EntityUnmentioned event"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \

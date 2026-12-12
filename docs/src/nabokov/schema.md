@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 11. The migrations, in order:
+Schema version 12. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -27,6 +27,7 @@ Schema version 11. The migrations, in order:
 | 9 | compositions |
 | 10 | indexes for large projects |
 | 11 | where each artifact is in the search index |
+| 12 | entities |
 
 ## Tables
 
@@ -58,7 +59,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -311,6 +312,62 @@ CREATE TABLE artifact_search_rows (
   artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id),
   search_rowid INTEGER NOT NULL UNIQUE
 );
+```
+
+### `entities`
+
+Entities of the codex: people, characters, places, organizations and ideas, each real or fictional, numbered per project in their own series (FR-ENT-001, FR-ENT-002). `based_on` links a fictional entity to the real one it is based on; the two are never merged. `folded` is the name as compared: lower case, spaces squashed.
+
+```sql
+CREATE TABLE entities (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('person', 'character', 'organization', 'location', 'event',
+    'technology', 'concept', 'object', 'institution')),
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  folded TEXT NOT NULL,
+  reality TEXT NOT NULL CHECK (reality IN ('real', 'fictional')),
+  based_on TEXT REFERENCES entities(id),
+  notes TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX entities_folded ON entities(project_id, folded);
+```
+
+### `entity_names`
+
+Other names of an entity: aliases, historical names and external ids, in the order they were added, all searchable (FR-ENT-003).
+
+```sql
+CREATE TABLE entity_names (
+  entity_id TEXT NOT NULL REFERENCES entities(id),
+  position INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('alias', 'historical', 'external_id')),
+  value TEXT NOT NULL CHECK (length(trim(value)) > 0),
+  folded TEXT NOT NULL,
+  PRIMARY KEY (entity_id, position),
+  UNIQUE (entity_id, folded)
+);
+CREATE INDEX entity_names_folded ON entity_names(folded);
+```
+
+### `entity_mentions`
+
+Which artifacts mention which entities (FR-ENT-004). `via` says how: `author`, or `tag:<facet>:<value>` for a promoted tag.
+
+```sql
+CREATE TABLE entity_mentions (
+  entity_id TEXT NOT NULL REFERENCES entities(id),
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  via TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (entity_id, artifact_id)
+);
+CREATE INDEX entity_mentions_artifact ON entity_mentions(artifact_id);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the
