@@ -1,0 +1,22 @@
+[90msrc/returned_closures.gleam:28[39m
+15
+[90msrc/returned_closures.gleam:29[39m
+3
+[90msrc/returned_closures.gleam:31[39m
+10
+[90msrc/returned_closures.gleam:32[39m
+6
+[90msrc/returned_closures.gleam:33[39m
+"abab!"
+[90msrc/returned_closures.gleam:34[39m
+charlist.from_string("efg")
+[90msrc/returned_closures.gleam:36[39m
+2
+[90msrc/returned_closures.gleam:37[39m
+0
+[90msrc/returned_closures.gleam:39[39m
+">> HI"
+[90msrc/returned_closures.gleam:40[39m
+3
+[90msrc/returned_closures.gleam:43[39m
+15
