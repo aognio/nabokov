@@ -1,0 +1,186 @@
+From b2cbdf726af3139a5796e727aba535da5f735dfa Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 00:32:05 +0000
+Subject: [PATCH] Keep a constant a constant after a pattern matches it
+
+After `let Scene(title: t, ..) = opening`, or a `case` on `opening`,
+Gleam's variant inference puts `opening` back in scope as a local
+variable with a generated origin (type_/pattern.rs,
+set_subject_variable_variant), so later uses can read variant fields.
+Glust then wrote the bare name, but a constant holding heap values is a
+Rust function (`fn opening() -> Scene`), so `opening.words` failed with
+E0609 "no field on type fn() -> Scene".
+
+A local with a generated origin whose name is a module constant, of this
+module or imported by name (`import m.{opening as o}`), is now rendered
+as the constant again (`opening()`).
+
+Regression tests: unit test
+a_constant_matched_by_a_pattern_is_still_the_constant and fixture
+typed_narrowed_constants.gleam both fail without this change (E0609).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs               | 13 +++++
+ crates/glust-codegen/src/typed.rs             | 47 +++++++++++++++++++
+ .../fixtures/typed_narrowed_constants.gleam   | 32 +++++++++++++
+ 3 files changed, 92 insertions(+)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_narrowed_constants.gleam
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index b0b4353..f350c73 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -82,6 +82,11 @@ pub(crate) struct Context {
+     /// (`src/app.gleam`) and the byte offset where each of its lines starts.
+     pub(crate) echo_file: String,
+     pub(crate) line_starts: Vec<u32>,
++    /// Values imported by name (`import config.{limit as max}`): the name
++    /// used here, mapped to the module and the value's own name. Used to
++    /// find a constant again after Gleam's variant inference has turned it
++    /// into a local variable (see `typed::narrowed_constant`).
++    pub(crate) unqualified_values: HashMap<String, (String, String)>,
+ }
+ 
+ /// How a constructor must be rendered in expressions and patterns.
+@@ -118,6 +123,7 @@ impl Context {
+             tail_calls: std::cell::RefCell::new(HashSet::new()),
+             echo_file: String::new(),
+             line_starts: Vec::new(),
++            unqualified_values: HashMap::new(),
+         };
+ 
+         for targeted in &module.definitions {
+@@ -163,12 +169,19 @@ impl Context {
+             tail_calls: std::cell::RefCell::new(HashSet::new()),
+             echo_file: String::new(),
+             line_starts: Vec::new(),
++            unqualified_values: HashMap::new(),
+         };
+ 
+         for import in imports {
+             if let Some(name) = import.used_name() {
+                 ctx.modules.insert(name.to_string());
+             }
++            for value in &import.unqualified_values {
++                ctx.unqualified_values.insert(
++                    value.used_name().to_string(),
++                    (import.module.to_string(), value.name.to_string()),
++                );
++            }
+         }
+ 
+         for ty in custom_types {
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 5536149..b8c523a 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -1115,6 +1115,8 @@ fn expr_code(
+                     format!("crate::{}::{}", rust_module_name(module), crate::rust_ident(constant))
+                 };
+                 Ok(constant_use(path, literal))
++            } else if let Some(code) = narrowed_constant(name, constructor, ctx) {
++                Ok(code)
+             } else if ctx.captured_bindings.borrow().contains(name.as_str())
+                 && !type_is_copy(&constructor.type_)
+             {
+@@ -5049,6 +5051,16 @@ mod tests {
+         assert!(code.contains("std::convert::identity::<Result<(), ()>>(fresh())"), "{code}");
+     }
+ 
++    #[test]
++    fn a_constant_matched_by_a_pattern_is_still_the_constant() {
++        let code = compile(
++            "pub type Scene {\n  Scene(title: String, words: Int)\n}\n\nconst opening = Scene(title: \"Dawn\", words: 120)\n\npub fn f() -> Int {\n  let Scene(title: _, ..) = opening\n  opening.words\n}\n\npub fn g() -> String {\n  case opening {\n    Scene(words:, ..) if words > 0 -> opening.title\n    _ -> \"\"\n  }\n}\n",
++        );
++        assert!(code.contains("opening().words"), "{code}");
++        assert!(code.contains("opening().title"), "{code}");
++        assert!(!code.contains("opening.words") && !code.contains("opening.title"), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+@@ -5232,6 +5244,41 @@ fn render_bit_array(parts: &[(String, BitSegment)]) -> String {
+     out
+ }
+ 
++/// A module constant that Gleam's variant inference turned into a local
++/// variable. After `let Scene(title:, ..) = opening` (or a `case` on
++/// `opening`), the Gleam typer puts `opening` back in scope as a local with
++/// a generated origin, so that later uses know its variant. Rust still has
++/// the constant (`fn opening() -> Scene` for one holding heap values), so
++/// such a use is rendered as the constant again: `opening()`.
++fn narrowed_constant(
++    name: &str,
++    constructor: &gleam_core::type_::ValueConstructor,
++    ctx: &Context,
++) -> Option<String> {
++    use gleam_core::type_::error::VariableSyntax;
++    use gleam_core::type_::ValueConstructorVariant;
++    let ValueConstructorVariant::LocalVariable { origin, .. } = &constructor.variant else {
++        return None;
++    };
++    if origin.syntax != VariableSyntax::Generated {
++        return None;
++    }
++    let (module, value) = match ctx.unqualified_values.get(name) {
++        Some((module, value)) => (module.as_str(), value.as_str()),
++        None => (ctx.current_module.as_str(), name),
++    };
++    let found = ctx.interfaces.get(module)?.values.get(value)?;
++    let ValueConstructorVariant::ModuleConstant { literal, .. } = &found.variant else {
++        return None;
++    };
++    let path = if module == ctx.current_module {
++        var_to_rust(name, ctx)
++    } else {
++        format!("crate::{}::{}", rust_module_name(module), crate::rust_ident(value))
++    };
++    Some(constant_use(path, literal))
++}
++
+ /// The Rust path of a record constructor used by its bare name, such as
+ /// `Null` after `import glust_json.{Null}`. Local constructors and the
+ /// prelude's are left to `var_to_rust`.
+diff --git a/crates/glust-codegen/tests/fixtures/typed_narrowed_constants.gleam b/crates/glust-codegen/tests/fixtures/typed_narrowed_constants.gleam
+new file mode 100644
+index 0000000..6ba7366
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_narrowed_constants.gleam
+@@ -0,0 +1,32 @@
++//// A module constant used again after a pattern matched it (patch 0077).
++pub type Mood {
++  Calm
++  Tense(level: Int)
++}
++
++pub type Scene {
++  Scene(title: String, mood: Mood, words: Int)
++}
++
++const opening = Scene(title: "Dawn", mood: Calm, words: 120)
++
++const limit = 3
++
++pub fn title_and_words() -> #(String, Int) {
++  let Scene(title: t, ..) = opening
++  #(t, opening.words)
++}
++
++pub fn calmer() -> Scene {
++  case opening {
++    Scene(mood: Calm, ..) -> Scene(..opening, words: opening.words + 1)
++    Scene(..) -> opening
++  }
++}
++
++pub fn small() -> Int {
++  case limit {
++    3 -> limit + 1
++    _ -> limit
++  }
++}
+-- 
+2.43.0
+

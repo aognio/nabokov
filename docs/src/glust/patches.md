@@ -82,6 +82,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0074 | A call whose result type has a part nothing fixes (`dict.new()` passed straight to `dict.is_empty`) is named with `std::convert::identity::<T>`, free parts as `()`. Unit test, fixture `dicts_and_sets.gleam`, compat case `everyday_collections` |
 | 0075 | `float.divide(a, by: b)` returns `Result(Float, Nil)`, an error for zero, as in Gleam. Adds `float.to_precision`, `logarithm`, `exponential`, `loosely_compare` and the six bitwise `int` functions. Signatures from memory. Fixture `numbers.gleam`, compat case `everyday_numbers` |
 | 0076 | Floats are written as Gleam on Erlang writes them (`io_lib_format:fwrite_g`): `1000.0` is `1.0e3`, `0.00001` is `1.0e-5`, and `float.to_string(1.0e300)` is `1.0e300`, not `1e300`. The switch rule is from memory of OTP. Unit test, compat case `everyday_numbers` |
+| 0077 | A module constant used again after a pattern matched it (`let Scene(..) = opening`, then `opening.words`) stays the constant (`opening()`). Gleam's variant inference turns it into a local variable, which Glust wrote as a bare name. Unit test, fixture `typed_narrowed_constants.gleam`, compat case `everyday_constants` |
+| 0078 | Adds `bool.and`, `or`, `nor`, `nand`, `exclusive_or`, `exclusive_nor`. Signatures from memory. Fixture `bools.gleam`, compat case `everyday_constants` |
 
 Apply them with:
 

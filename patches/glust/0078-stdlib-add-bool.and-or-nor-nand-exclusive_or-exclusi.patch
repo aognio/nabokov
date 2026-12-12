@@ -1,0 +1,110 @@
+From 65fe76ac64d426874835c124f6da9b0df0eb8e28 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 00:32:57 +0000
+Subject: [PATCH] stdlib: add bool.and, or, nor, nand, exclusive_or,
+ exclusive_nor
+
+These gleam/bool functions were missing, so Gleam code that passes
+bool.and or bool.or to a fold did not build. Signatures from memory of
+gleam_stdlib (repo.hex.pm is not reachable here).
+
+Regression test: fixtures_stdlib/src/bools.gleam fails without this
+change (6 unknown values).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tests/fixtures_stdlib/src/bools.gleam     | 13 ++++++++++
+ crates/glust-stdlib/src/gleam/bool.gleam      | 26 ++++++++++++++++++-
+ crates/glust-stdlib/src/gleam_bool.rs         | 24 +++++++++++++++++
+ 3 files changed, 62 insertions(+), 1 deletion(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/bools.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/bools.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/bools.gleam
+new file mode 100644
+index 0000000..78bc25e
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/bools.gleam
+@@ -0,0 +1,13 @@
++//// The gleam/bool functions added in patch 0078.
++import gleam/bool
++
++pub fn logic(a: Bool, b: Bool) -> List(Bool) {
++  [
++    bool.and(a, b),
++    bool.or(a, b),
++    bool.nor(a, b),
++    bool.nand(a, b),
++    bool.exclusive_or(a, b),
++    bool.exclusive_nor(a, b),
++  ]
++}
+diff --git a/crates/glust-stdlib/src/gleam/bool.gleam b/crates/glust-stdlib/src/gleam/bool.gleam
+index b1fd745..b08325b 100644
+--- a/crates/glust-stdlib/src/gleam/bool.gleam
++++ b/crates/glust-stdlib/src/gleam/bool.gleam
+@@ -32,4 +32,28 @@ pub fn negate(x: Bool) -> Bool {
+     True -> False
+     False -> True
+   }
+-}
+\ No newline at end of file
++}
++
++pub fn and(a: Bool, b: Bool) -> Bool {
++  todo
++}
++
++pub fn or(a: Bool, b: Bool) -> Bool {
++  todo
++}
++
++pub fn nor(a: Bool, b: Bool) -> Bool {
++  todo
++}
++
++pub fn nand(a: Bool, b: Bool) -> Bool {
++  todo
++}
++
++pub fn exclusive_or(a: Bool, b: Bool) -> Bool {
++  todo
++}
++
++pub fn exclusive_nor(a: Bool, b: Bool) -> Bool {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_bool.rs b/crates/glust-stdlib/src/gleam_bool.rs
+index f99a0e5..e39b7d2 100644
+--- a/crates/glust-stdlib/src/gleam_bool.rs
++++ b/crates/glust-stdlib/src/gleam_bool.rs
+@@ -30,3 +30,27 @@ pub fn to_string(x: bool) -> String {
+ pub fn negate(x: bool) -> bool {
+     !x
+ }
++
++pub fn and(a: bool, b: bool) -> bool {
++    a && b
++}
++
++pub fn or(a: bool, b: bool) -> bool {
++    a || b
++}
++
++pub fn nor(a: bool, b: bool) -> bool {
++    !(a || b)
++}
++
++pub fn nand(a: bool, b: bool) -> bool {
++    !(a && b)
++}
++
++pub fn exclusive_or(a: bool, b: bool) -> bool {
++    a != b
++}
++
++pub fn exclusive_nor(a: bool, b: bool) -> bool {
++    a == b
++}
+-- 
+2.43.0
+

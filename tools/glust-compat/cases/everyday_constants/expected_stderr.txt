@@ -1,0 +1,22 @@
+[90msrc/everyday_constants.gleam:52[39m
+[#("Dawn", 120), #("Storm", 900)]
+[90msrc/everyday_constants.gleam:53[39m
+["empty", "short", "long"]
+[90msrc/everyday_constants.gleam:54[39m
+#(False, True, True)
+[90msrc/everyday_constants.gleam:55[39m
+#(False, True, True)
+[90msrc/everyday_constants.gleam:56[39m
+"True"
+[90msrc/everyday_constants.gleam:63[39m
+Error("Drafts is full")
+[90msrc/everyday_constants.gleam:65[39m
+["y", "x"]
+[90msrc/everyday_constants.gleam:66[39m
+3
+[90msrc/everyday_constants.gleam:68[39m
+"DAWN"
+[90msrc/everyday_constants.gleam:69[39m
+Calm
+[90msrc/everyday_constants.gleam:70[39m
+Scene("Dawn", Tense(1), 120)
