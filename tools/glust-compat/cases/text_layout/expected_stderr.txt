@@ -1,0 +1,24 @@
+[90msrc/text_layout.gleam:77[39m
+36
+[90msrc/text_layout.gleam:99[39m
+[#("april", 1), #("breast", 1), #("bright", 1), #("chin", 1), #("clocks", 1)]
+[90msrc/text_layout.gleam:100[39m
+Ok("W")
+[90msrc/text_layout.gleam:101[39m
+Ok("h")
+[90msrc/text_layout.gleam:102[39m
+4
+[90msrc/text_layout.gleam:103[39m
+3
+[90msrc/text_layout.gleam:104[39m
+[#(1, 2), #(2, 3)]
+[90msrc/text_layout.gleam:105[39m
+[104, 233]
+[90msrc/text_layout.gleam:106[39m
+"x |"
+[90msrc/text_layout.gleam:107[39m
+True
+[90msrc/text_layout.gleam:108[39m
+3
+[90msrc/text_layout.gleam:109[39m
+Ok(29)

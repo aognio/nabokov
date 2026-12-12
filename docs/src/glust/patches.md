@@ -93,6 +93,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0085 | `string_tree` is a shared tree of pieces (as Erlang's iodata is), so passing a tree on copies one pointer and `append` makes one node. Before, each append in a loop copied every piece so far: 100,000 appends took minutes, now milliseconds. Stdlib test, compat case `large_data` |
 | 0086 | A statement that drops a `Result` is warned about once, by Gleam. rustc warned a second time, pointing into the generated `.rs` file; a function whose body drops a `Result` now turns that rustc warning off. Unit test, compat case `stdlib_wide` |
 | 0087 | An unused variable is warned about once, by Gleam. `lib.rs` declares each generated Gleam module with `#[allow(unused_variables)]`, as Gleam's own Erlang output turns the Erlang warning off (`nowarn_unused_vars`). After 0086 and 0087, no compat case gets a rustc warning. CLI test, compat case `branch_results` |
+| 0088 | A local variable may take a module constant's name, as Gleam allows (`fn words(text: String)` beside `const text`). A Rust `const` takes part in patterns, so the parameter compared against the constant and the code did not compile. String and Int constants are now `CONST_TEXT` in Rust (never a Gleam variable or type name); constants written as functions keep their names. Unit test, gate fixture and package fixture, compat case `text_layout` |
 
 Apply them with:
 

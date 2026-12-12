@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0087, see
+against the suite run of 2026-12-12 (Glust at patch 0088, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 76 of 76 suite cases pass, and all 196
+- Everything Nabokov uses works: 77 of 77 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0087: **76 of 76 pass**.
+Result on 2026-12-12, with patches 0001 to 0088: **77 of 77 pass**.
 
 | Case | Covers |
 |---|---|
@@ -159,12 +159,13 @@ Result on 2026-12-12, with patches 0001 to 0087: **76 of 76 pass**.
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tail_calls` | Self tail calls run as loops: a 50,000,000-round count, a 20,000-item list walk, tail calls through `case`, blocks and `let assert`, with a shadowed, a discarded and a function argument (patch 0066) |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
+| `text_layout` | Word wrapping, justified lines built with `string_tree`, title case, word counts in a dict sorted by count then word, a function parameter named like a module constant (patch 0088), `string.first`, `byte_size` beside `length`, codepoints, `list.window_by_2` |
 | `unqualified_imports` | Functions and constants imported by name (`import gleam/list.{map}`, `uppercase as up`, `import unq_helper.{limit}`), called, piped, passed as values and used in a guard (patch 0058) |
 | `update_from_field` | A record update based on a field of another record or tuple (patch 0024) |
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0087. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0088. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -193,7 +194,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 87 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 88 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

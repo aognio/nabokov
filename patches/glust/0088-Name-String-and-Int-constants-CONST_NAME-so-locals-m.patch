@@ -1,0 +1,301 @@
+From 37804a798f4c918845e4211fdb41a9c57b916348 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 01:45:14 +0000
+Subject: [PATCH] Name String and Int constants CONST_NAME so locals may shadow
+ them
+
+Gleam lets a local variable take a module constant's name. A Rust const
+takes part in patterns, so fn words(text: String) beside const text
+compared against the constant instead of binding, and did not compile.
+Constants written as Rust consts are now CONST_TEXT: never a Gleam
+variable (lower case) or type (no underscore). Constants written as
+functions keep their names.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs             | 89 ++++++++++++++-----
+ .../fixtures/typed_shadowed_constants.gleam   | 34 +++++++
+ .../tests/fixtures_pkg/src/runner.gleam       | 10 ++-
+ .../tests/fixtures_pkg/src/shapes.gleam       |  2 +
+ 4 files changed, 113 insertions(+), 22 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_shadowed_constants.gleam
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index a4abac3..3c2fce9 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -369,7 +369,7 @@ fn generate_constant(
+     // copies a constant's value into each guard that uses it, so a private
+     // constant may have no Rust use left; Gleam already warns about truly
+     // unused ones.
+-    out.push_line("#[allow(non_upper_case_globals, dead_code)]");
++    out.push_line("#[allow(dead_code)]");
+     match constant_form(&constant.value) {
+         // Gleam strings are immutable and `const` cannot own a `String` in
+         // Rust, so a String constant becomes a `&'static str`.
+@@ -377,7 +377,7 @@ fn generate_constant(
+             let code = constant_to_rust(&constant.value, ctx)?;
+             out.push_line(format!(
+                 "{publicity}const {}: &'static str = {code};",
+-                constant.name
++                constant_ident(&constant.name, &constant.value)
+             ));
+         }
+         // Rust needs a `const`'s type written out: `pub const limit: i64 = 200i64;`.
+@@ -392,7 +392,7 @@ fn generate_constant(
+             )?;
+             out.push_line(format!(
+                 "{publicity}const {}: {ty} = {code};",
+-                constant.name
++                constant_ident(&constant.name, &constant.value)
+             ));
+         }
+         // A Rust `const` cannot own heap values (`String`, `Vec`), so a
+@@ -461,6 +461,20 @@ fn is_fn_type(ty: &Type) -> bool {
+ }
+ 
+ /// A use of a constant whose Rust name is `path`, as an owned Gleam value.
++/// The Rust name of a module constant. A Rust `const` takes part in
++/// patterns, so a local variable of the same name, which Gleam allows,
++/// would compare against the constant instead of binding a new name
++/// (`fn words(text: String)` beside `const text`). `CONST_TEXT` can be
++/// neither a Gleam variable (lower case) nor a Gleam type or constructor
++/// (no `_`). A constant that is a function (`fn home()`) keeps its name:
++/// a local variable may shadow a function.
++fn constant_ident(name: &str, literal: &Constant<Arc<Type>>) -> String {
++    match constant_form(literal) {
++        ConstantForm::Function => crate::rust_ident(name),
++        ConstantForm::Str | ConstantForm::Plain => format!("CONST_{}", name.to_uppercase()),
++    }
++}
++
+ fn constant_use(path: String, literal: &Constant<Arc<Type>>) -> String {
+     match constant_form(literal) {
+         ConstantForm::Plain => path,
+@@ -1222,9 +1236,12 @@ fn expr_code(
+                 // str` and a constant holding heap values is a function. One
+                 // imported by name (`import config.{limit}`) needs its path.
+                 let path = if module.as_str() == ctx.current_module {
+-                    var_to_rust(name, ctx)
++                    match constant_form(literal) {
++                        ConstantForm::Function => var_to_rust(name, ctx),
++                        _ => constant_ident(constant, literal),
++                    }
+                 } else {
+-                    format!("crate::{}::{}", rust_module_name(module), crate::rust_ident(constant))
++                    format!("crate::{}::{}", rust_module_name(module), constant_ident(constant, literal))
+                 };
+                 Ok(constant_use(path, literal))
+             } else if let Some(code) = narrowed_constant(name, constructor, ctx) {
+@@ -1508,7 +1525,7 @@ fn expr_code(
+                 constructor
+             {
+                 Ok(constant_use(
+-                    format!("{module_alias}::{}", crate::rust_ident(label)),
++                    format!("{module_alias}::{}", constant_ident(label, literal)),
+                     literal,
+                 ))
+             } else {
+@@ -3908,7 +3925,7 @@ fn guard_to_rust(guard: &ClauseGuard<Arc<Type>>, ctx: &Context) -> Result<String
+             literal,
+             ..
+         } => {
+-            let path = format!("{}::{}", crate::rust_ident(module_alias), crate::rust_ident(label));
++            let path = format!("{}::{}", crate::rust_ident(module_alias), constant_ident(label, literal));
+             // As in `constant_to_rust`: a string constant compares as `&str`.
+             match constant_form(literal) {
+                 ConstantForm::Str => Ok(path),
+@@ -3958,12 +3975,28 @@ fn constant_to_rust_as(
+             };
+             match constructor.as_deref().map(|c| &c.variant) {
+                 Some(gleam_core::type_::ValueConstructorVariant::ModuleConstant {
+-                    literal, ..
+-                }) => match constant_form(literal) {
+-                    // In a `const` or a guard a string constant stays `&str`.
+-                    ConstantForm::Str if !owned => Ok(path),
+-                    _ => Ok(constant_use(path, literal)),
+-                },
++                    literal,
++                    module: defined_in,
++                    name: constant,
++                    ..
++                }) => {
++                    let path = match constant_form(literal) {
++                        ConstantForm::Function => path,
++                        _ if defined_in.as_str() == ctx.current_module => {
++                            constant_ident(constant, literal)
++                        }
++                        _ => format!(
++                            "crate::{}::{}",
++                            rust_module_name(defined_in),
++                            constant_ident(constant, literal)
++                        ),
++                    };
++                    match constant_form(literal) {
++                        // In a `const` or a guard a string constant stays `&str`.
++                        ConstantForm::Str if !owned => Ok(path),
++                        _ => Ok(constant_use(path, literal)),
++                    }
++                }
+                 _ => Ok(path),
+             }
+         }
+@@ -4747,7 +4780,7 @@ mod tests {
+     #[test]
+     fn constants_have_their_type_written_out() {
+         let code = compile("pub const limit = 200\n");
+-        assert!(code.contains("pub const limit: i64 = 200i64;"), "{code}");
++        assert!(code.contains("pub const CONST_LIMIT: i64 = 200i64;"), "{code}");
+     }
+ 
+     #[test]
+@@ -4781,7 +4814,7 @@ mod tests {
+         let code = compile(
+             "const sep = \", \"\n\npub fn f(a: String) -> String {\n  a <> sep\n}\n",
+         );
+-        assert!(code.contains("sep.to_string()"), "{code}");
++        assert!(code.contains("CONST_SEP.to_string()"), "{code}");
+     }
+ 
+     #[test]
+@@ -4896,7 +4929,7 @@ mod tests {
+         let code = compile(
+             "pub const limit = 3\n\npub type Who {\n  Agent(name: String)\n}\n\npub fn name(w: Who) -> String {\n  let Agent(name: name) = w\n  name\n}\n",
+         );
+-        assert!(code.contains("#[allow(non_upper_case_globals, dead_code)]\npub const limit"), "{code}");
++        assert!(code.contains("#[allow(dead_code)]\npub const CONST_LIMIT"), "{code}");
+         assert!(!code.contains("name: name"), "{code}");
+     }
+ 
+@@ -4917,7 +4950,7 @@ mod tests {
+         assert!(code.contains("pub fn home() -> Point {"), "{code}");
+         assert!(code.contains("Point { x: 1i64, label: \"home\".to_string() }"), "{code}");
+         assert!(code.contains("vec![Mode::Draft, Mode::Final { version: 2i64 }]"), "{code}");
+-        assert!(code.contains("pub const limit: i64 = 3i64;"), "{code}");
++        assert!(code.contains("pub const CONST_LIMIT: i64 = 3i64;"), "{code}");
+         assert!(code.contains("home().label"), "{code}");
+         assert!(!code.contains("home().clone()"), "{code}");
+     }
+@@ -4960,7 +4993,7 @@ mod tests {
+         );
+         assert!(code.contains("pub enum Unit"), "{code}");
+         assert!(code.contains("pub fn unit()"), "{code}");
+-        assert!(code.contains("pub const step"), "{code}");
++        assert!(code.contains("pub const CONST_STEP"), "{code}");
+         assert!(code.contains("pub fn half("), "{code}");
+         assert!(code.contains("\nfn hidden("), "{code}");
+     }
+@@ -5015,7 +5048,7 @@ mod tests {
+     fn module_constant_string_is_static_str() {
+         let code = compile("pub const greeting: String = \"hi\"\n");
+         assert!(
+-            code.contains("pub const greeting: &'static str = \"hi\";"),
++            code.contains("pub const CONST_GREETING: &'static str = \"hi\";"),
+             "{code}"
+         );
+     }
+@@ -5311,6 +5344,17 @@ mod tests {
+         assert!(!code.contains("#[allow(unused_must_use)]\npub fn last"), "{code}");
+     }
+ 
++    #[test]
++    fn a_local_variable_may_take_a_constants_name() {
++        let code = compile(
++            "const text = \"module\"\n\nconst limit = 3\n\nconst both = limit\n\npub fn shadow(text: String, limit: Int) -> #(String, Int) {\n  #(text, limit + both)\n}\n\npub fn use_them() -> #(String, Int) {\n  shadow(text, limit)\n}\n",
++        );
++        assert!(code.contains("const CONST_TEXT: &'static str = \"module\";"), "{code}");
++        assert!(code.contains("const CONST_BOTH: i64 = CONST_LIMIT;"), "{code}");
++        assert!(code.contains("fn shadow(text: String, limit: i64)"), "{code}");
++        assert!(code.contains("shadow(CONST_TEXT.to_string(), CONST_LIMIT)"), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+@@ -5522,9 +5566,12 @@ fn narrowed_constant(
+         return None;
+     };
+     let path = if module == ctx.current_module {
+-        var_to_rust(name, ctx)
++        match constant_form(literal) {
++            ConstantForm::Function => var_to_rust(name, ctx),
++            _ => constant_ident(value, literal),
++        }
+     } else {
+-        format!("crate::{}::{}", rust_module_name(module), crate::rust_ident(value))
++        format!("crate::{}::{}", rust_module_name(module), constant_ident(value, literal))
+     };
+     Some(constant_use(path, literal))
+ }
+diff --git a/crates/glust-codegen/tests/fixtures/typed_shadowed_constants.gleam b/crates/glust-codegen/tests/fixtures/typed_shadowed_constants.gleam
+new file mode 100644
+index 0000000..7bc4327
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_shadowed_constants.gleam
+@@ -0,0 +1,34 @@
++// Gleam lets a local variable take a module constant's name. A Rust `const`
++// would turn that local into a pattern that compares against the constant.
++const text = "module text"
++
++const limit = 3
++
++const both = limit
++
++pub const names = ["a", "b"]
++
++pub fn shadow(text: String, limit: Int) -> #(String, Int) {
++  #(text, limit)
++}
++
++pub fn later() -> #(String, Int, Int, List(String)) {
++  let pair = shadow(text, limit)
++  let text = "local"
++  let limit = case pair {
++    #(_, limit) -> limit + both
++  }
++  let names = [text, ..names]
++  #(text, limit, both, names)
++}
++
++pub fn closure() -> fn(Int) -> Int {
++  fn(limit) { limit + 1 }
++}
++
++pub fn guard(n: Int) -> Bool {
++  case n {
++    limit if limit > both -> True
++    _ -> False
++  }
++}
+diff --git a/crates/glust-codegen/tests/fixtures_pkg/src/runner.gleam b/crates/glust-codegen/tests/fixtures_pkg/src/runner.gleam
+index 6a79cc3..9119ef8 100644
+--- a/crates/glust-codegen/tests/fixtures_pkg/src/runner.gleam
++++ b/crates/glust-codegen/tests/fixtures_pkg/src/runner.gleam
+@@ -26,4 +26,12 @@ pub fn describe(p: s.Point) -> String {
+     0 -> "on axis"
+     _ -> "off axis"
+   }
+-}
+\ No newline at end of file
++}
++/// Constants read through the module name, in an expression and a guard,
++/// next to locals that take the same names.
++pub fn stepped(step: Int, unit_name: String) -> #(Int, String) {
++  case step {
++    n if n > s.step -> #(n + s.step, unit_name <> s.unit_name)
++    _ -> #(s.step, s.unit_name)
++  }
++}
+diff --git a/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam b/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam
+index d4a92d5..8b969eb 100644
+--- a/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam
++++ b/crates/glust-codegen/tests/fixtures_pkg/src/shapes.gleam
+@@ -26,3 +26,5 @@ pub fn fav_color() -> Color {
+ pub const step = 2
+ 
+ pub const labels = ["a", "b"]
++
++pub const unit_name = "metre"
+-- 
+2.43.0
+
