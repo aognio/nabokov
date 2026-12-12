@@ -1,0 +1,8 @@
+[90msrc/chapter_timeline.gleam:100[39m
+[3]
+[90msrc/chapter_timeline.gleam:110[39m
+[#(2, 4), #(5, 9)]
+[90msrc/chapter_timeline.gleam:131[39m
+[1, 2, 4, 3, 5]
+[90msrc/chapter_timeline.gleam:132[39m
+[Stats(8, 2, Some("early.")), Stats(9, 2, Some("letter")), Stats(0, 0, None), Stats(7, 3, Some("counted")), Stats(6, 1, Some("returned."))]

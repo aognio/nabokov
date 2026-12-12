@@ -1,0 +1,10 @@
+  1  The harbour....... day 01     8 w  2 s  early.
+  2  Letters........... day 02     9 w  2 s  letter
+  3  .................. day 05     0 w  0 s  -
+  4  Market day........ day 04     7 w  3 s  counted
+  5  Return............ day 09     6 w  1 s  returned.
+total words: 30
+Ines: 1, 3
+Odile: 4
+Tomas: 2, 5
+longest: Letters (9)
