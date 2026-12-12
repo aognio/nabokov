@@ -1,0 +1,276 @@
+From 89b5b1a99e641f6c93f9e44cef96d069bd59cc61 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 00:20:09 +0000
+Subject: [PATCH] stdlib: float.divide returns a Result; add float math and int
+ bitwise
+
+Gleam's float.divide(a, by: b) returns Result(Float, Nil), with an error
+for zero; Glust's took no label and returned a plain Float. Gleam code
+that matched on the result did not build.
+
+Add the gleam/float functions to_precision, logarithm, exponential and
+loosely_compare, and the gleam/int functions bitwise_and, bitwise_or,
+bitwise_exclusive_or, bitwise_not, bitwise_shift_left and
+bitwise_shift_right (Erlang's bsl and bsr: a negative shift goes the
+other way, and bsr keeps the sign).
+
+The signatures are from memory of gleam_stdlib, as repo.hex.pm is not
+reachable here.
+
+Regression test: fixtures_stdlib/src/numbers.gleam fails without this
+change (10 unknown values, 1 unexpected label, 1 type mismatch).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../tests/fixtures_stdlib/src/numbers.gleam   | 28 ++++++++++
+ crates/glust-stdlib/src/gleam/float.gleam     | 30 +++++++++-
+ crates/glust-stdlib/src/gleam/int.gleam       | 24 ++++++++
+ crates/glust-stdlib/src/gleam_float.rs        | 52 +++++++++++++++++-
+ crates/glust-stdlib/src/gleam_int.rs          | 55 +++++++++++++++++++
+ 5 files changed, 185 insertions(+), 4 deletions(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures_stdlib/src/numbers.gleam
+
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/numbers.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/numbers.gleam
+new file mode 100644
+index 0000000..86596ce
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/numbers.gleam
+@@ -0,0 +1,28 @@
++import gleam/float
++import gleam/int
++import gleam/order.{type Order}
++
++pub fn safe_ratio(a: Float, b: Float) -> Result(Float, Nil) {
++  float.divide(a, by: b)
++}
++
++pub fn rounded(x: Float) -> Float {
++  float.to_precision(x, 2)
++}
++
++pub fn growth(x: Float) -> Result(Float, Nil) {
++  float.logarithm(float.exponential(x))
++}
++
++pub fn near(a: Float, b: Float) -> Order {
++  float.loosely_compare(a, with: b, tolerating: 0.01)
++}
++
++pub fn flags(x: Int) -> Int {
++  int.bitwise_and(x, 255)
++  |> int.bitwise_or(1)
++  |> int.bitwise_exclusive_or(2)
++  |> int.bitwise_shift_left(3)
++  |> int.bitwise_shift_right(1)
++  |> int.bitwise_not
++}
+diff --git a/crates/glust-stdlib/src/gleam/float.gleam b/crates/glust-stdlib/src/gleam/float.gleam
+index 08aefdc..beec921 100644
+--- a/crates/glust-stdlib/src/gleam/float.gleam
++++ b/crates/glust-stdlib/src/gleam/float.gleam
+@@ -12,8 +12,10 @@ pub fn multiply(a: Float, b: Float) -> Float {
+   a *. b
+ }
+ 
+-pub fn divide(a: Float, b: Float) -> Float {
+-  a /. b
++/// As in Gleam's stdlib: an error when dividing by zero (the `/.`
++/// operator gives `0.0` there instead).
++pub fn divide(a: Float, by b: Float) -> Result(Float, Nil) {
++  todo
+ }
+ 
+ pub fn to_string(x: Float) -> String {
+@@ -90,3 +92,27 @@ pub fn modulo(dividend: Float, by divisor: Float) -> Result(Float, Nil) {
+ pub fn loosely_equals(a: Float, with b: Float, tolerating tolerance: Float) -> Bool {
+   todo
+ }
++
++/// Rounds to `precision` decimal places; a negative precision rounds to
++/// tens, hundreds and so on.
++pub fn to_precision(x: Float, precision: Int) -> Float {
++  todo
++}
++
++/// The natural logarithm; an error for zero or a negative number.
++pub fn logarithm(x: Float) -> Result(Float, Nil) {
++  todo
++}
++
++pub fn exponential(x: Float) -> Float {
++  todo
++}
++
++/// `Eq` when the two are within the tolerance, otherwise as `compare`.
++pub fn loosely_compare(
++  a: Float,
++  with b: Float,
++  tolerating tolerance: Float,
++) -> Order {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/int.gleam b/crates/glust-stdlib/src/gleam/int.gleam
+index fc65585..0122cf7 100644
+--- a/crates/glust-stdlib/src/gleam/int.gleam
++++ b/crates/glust-stdlib/src/gleam/int.gleam
+@@ -134,3 +134,27 @@ pub fn digits(number: Int, base: Int) -> Result(List(Int), Nil) {
+ pub fn undigits(numbers: List(Int), base: Int) -> Result(Int, Nil) {
+   todo
+ }
++
++pub fn bitwise_and(x: Int, y: Int) -> Int {
++  todo
++}
++
++pub fn bitwise_or(x: Int, y: Int) -> Int {
++  todo
++}
++
++pub fn bitwise_exclusive_or(x: Int, y: Int) -> Int {
++  todo
++}
++
++pub fn bitwise_not(x: Int) -> Int {
++  todo
++}
++
++pub fn bitwise_shift_left(x: Int, y: Int) -> Int {
++  todo
++}
++
++pub fn bitwise_shift_right(x: Int, y: Int) -> Int {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index ba3d3f5..09289c4 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -12,8 +12,9 @@ pub fn multiply(a: f64, b: f64) -> f64 {
+     a * b
+ }
+ 
+-pub fn divide(a: f64, b: f64) -> f64 {
+-    a / b
++/// An error when dividing by zero, as Gleam's `float.divide`.
++pub fn divide(a: f64, b: f64) -> Result<f64, ()> {
++    if b == 0.0 { Err(()) } else { Ok(a / b) }
+ }
+ 
+ /// As in Gleam, a whole number keeps its `.0` (`1.0`, not `1`). Rust's
+@@ -172,3 +173,50 @@ mod added_tests {
+         assert!(matches!(compare(1.0, 2.0), crate::gleam_order::Order::Lt));
+     }
+ }
++
++/// As Gleam's `float.to_precision`: round `x * 10^precision` to a whole
++/// number, then scale back, so `to_precision(3.14159, 2)` is `3.14`.
++pub fn to_precision(x: f64, precision: i64) -> f64 {
++    if precision <= 0 {
++        let factor = 10f64.powf((-precision) as f64);
++        round(x / factor) as f64 * factor
++    } else {
++        let factor = 10f64.powf(precision as f64);
++        round(x * factor) as f64 / factor
++    }
++}
++
++pub fn logarithm(x: f64) -> Result<f64, ()> {
++    if x <= 0.0 { Err(()) } else { Ok(x.ln()) }
++}
++
++pub fn exponential(x: f64) -> f64 {
++    x.exp()
++}
++
++pub fn loosely_compare(a: f64, b: f64, tolerance: f64) -> crate::gleam_order::Order {
++    if loosely_equals(a, b, tolerance) {
++        crate::gleam_order::Order::Eq
++    } else {
++        compare(a, b)
++    }
++}
++
++#[cfg(test)]
++mod patch_0075_tests {
++    use super::*;
++
++    #[test]
++    fn divide_and_the_math_helpers_match_gleam() {
++        assert_eq!(divide(3.0, 2.0), Ok(1.5));
++        assert_eq!(divide(1.0, 0.0), Err(()));
++        assert_eq!(to_precision(3.14159, 2), 3.14);
++        assert_eq!(to_precision(1234.5, -2), 1200.0);
++        assert_eq!(to_precision(2.5, 0), 3.0);
++        assert_eq!(logarithm(1.0), Ok(0.0));
++        assert_eq!(logarithm(0.0), Err(()));
++        assert_eq!(exponential(0.0), 1.0);
++        assert!(matches!(loosely_compare(1.0, 1.05, 0.1), crate::gleam_order::Order::Eq));
++        assert!(matches!(loosely_compare(1.0, 2.0, 0.1), crate::gleam_order::Order::Lt));
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_int.rs b/crates/glust-stdlib/src/gleam_int.rs
+index b586af0..27156f9 100644
+--- a/crates/glust-stdlib/src/gleam_int.rs
++++ b/crates/glust-stdlib/src/gleam_int.rs
+@@ -296,3 +296,58 @@ mod added_tests {
+         assert_eq!(undigits(vec![1, 2], 2), Err(()));
+     }
+ }
++
++pub fn bitwise_and(x: i64, y: i64) -> i64 {
++    x & y
++}
++
++pub fn bitwise_or(x: i64, y: i64) -> i64 {
++    x | y
++}
++
++pub fn bitwise_exclusive_or(x: i64, y: i64) -> i64 {
++    x ^ y
++}
++
++pub fn bitwise_not(x: i64) -> i64 {
++    !x
++}
++
++/// Erlang's `bsl`: a negative shift goes right. Bits shifted past 64 are
++/// lost, as Glust's `Int` is 64 bits (Erlang's grows).
++pub fn bitwise_shift_left(x: i64, y: i64) -> i64 {
++    if y < 0 {
++        bitwise_shift_right(x, y.saturating_neg())
++    } else if y >= 64 {
++        0
++    } else {
++        x << y
++    }
++}
++
++/// Erlang's `bsr`: an arithmetic shift, so a negative number stays negative.
++pub fn bitwise_shift_right(x: i64, y: i64) -> i64 {
++    if y < 0 {
++        bitwise_shift_left(x, y.saturating_neg())
++    } else {
++        x >> y.min(63)
++    }
++}
++
++#[cfg(test)]
++mod patch_0075_tests {
++    use super::*;
++
++    #[test]
++    fn bitwise_functions_match_erlang() {
++        assert_eq!(bitwise_and(12, 10), 8);
++        assert_eq!(bitwise_or(12, 10), 14);
++        assert_eq!(bitwise_exclusive_or(12, 10), 6);
++        assert_eq!(bitwise_not(0), -1);
++        assert_eq!(bitwise_shift_left(1, 4), 16);
++        assert_eq!(bitwise_shift_left(16, -2), 4);
++        assert_eq!(bitwise_shift_right(-16, 2), -4);
++        assert_eq!(bitwise_shift_right(-1, 100), -1);
++        assert_eq!(bitwise_shift_right(5, 100), 0);
++    }
++}
+-- 
+2.43.0
+

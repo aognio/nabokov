@@ -1,0 +1,165 @@
+From bc174552b38f43e57dcf59de73acfe18d3ed9974 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 00:21:53 +0000
+Subject: [PATCH] Print floats as Gleam on Erlang does
+
+Gleam on Erlang writes a float with io_lib_format:fwrite_g, for echo,
+string.inspect and float.to_string: the shortest digits that read back
+the same, then plain or with an exponent, whichever adds fewer
+characters. So 1000.0 is "1.0e3", 12000.0 is "1.2e4", 0.00001 is
+"1.0e-5", and 1024.0 stays "1024.0".
+
+Glust used Rust's Debug format, which only switches to an exponent near
+1e16 and 1e-5, and float.to_string wrote "1e300" where Gleam writes
+"1.0e300".
+
+gleam_inspect::float now follows Erlang's insert_decimal, and
+float.to_string calls it. The rule is from memory of OTP's
+io_lib_format.erl; the 1.0e300 and 1.5e-300 forms match the Gleam
+compiler's own Erlang echo snapshot (test-output, echo_float).
+
+Regression test: gleam_float floats_print_as_erlang_fwrite_g fails
+without this change ("1e300" for 1.0e300).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam_float.rs   | 39 +++++++++++++--
+ crates/glust-stdlib/src/gleam_inspect.rs | 64 +++++++++++++++++++++---
+ 2 files changed, 92 insertions(+), 11 deletions(-)
+
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index 09289c4..c57ab22 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -17,11 +17,10 @@ pub fn divide(a: f64, b: f64) -> Result<f64, ()> {
+     if b == 0.0 { Err(()) } else { Ok(a / b) }
+ }
+ 
+-/// As in Gleam, a whole number keeps its `.0` (`1.0`, not `1`). Rust's
+-/// `Debug` format does that, and uses an exponent for very large or small
+-/// values (`1e21`).
++/// A float as Gleam on Erlang writes it (`1000.0` is `1.0e3`); the rule
++/// is in `gleam_inspect::float`, which `echo` uses too.
+ pub fn to_string(x: f64) -> String {
+-    format!("{x:?}")
++    crate::gleam_inspect::float(x)
+ }
+ 
+ /// A `Float`, as in Gleam's stdlib, not an `Int`.
+@@ -56,6 +55,38 @@ mod tests {
+         assert_eq!(super::to_string(0.1), "0.1");
+     }
+ 
++    #[test]
++    fn floats_print_as_erlang_fwrite_g() {
++        let cases = [
++            (1.0, "1.0"),
++            (2.1, "2.1"),
++            (11.11, "11.11"),
++            (1.0e300, "1.0e300"),
++            (1.5e300, "1.5e300"),
++            (1.0e-300, "1.0e-300"),
++            (1.5e-300, "1.5e-300"),
++            (100.0, "100.0"),
++            (1000.0, "1.0e3"),
++            (1024.0, "1024.0"),
++            (1500.0, "1.5e3"),
++            (12000.0, "1.2e4"),
++            (123456.0, "123456.0"),
++            (1234560.0, "1234560.0"),
++            (0.5, "0.5"),
++            (0.05, "0.05"),
++            (0.001, "0.001"),
++            (0.0001, "0.0001"),
++            (0.00001, "1.0e-5"),
++            (0.000123, "1.23e-4"),
++            (-2.5, "-2.5"),
++            (-1000.0, "-1.0e3"),
++            (0.1 + 0.2, "0.30000000000000004"),
++        ];
++        for (value, text) in cases {
++            assert_eq!(super::to_string(value), text, "{value:?}");
++        }
++    }
++
+     #[test]
+     fn floor_and_ceiling_are_floats_as_in_gleam() {
+         assert_eq!(super::floor(2.5), 2.0);
+diff --git a/crates/glust-stdlib/src/gleam_inspect.rs b/crates/glust-stdlib/src/gleam_inspect.rs
+index c9a4758..f41ad10 100644
+--- a/crates/glust-stdlib/src/gleam_inspect.rs
++++ b/crates/glust-stdlib/src/gleam_inspect.rs
+@@ -20,13 +20,63 @@ pub fn bool(value: bool) -> String {
+     if value { "True" } else { "False" }.to_string()
+ }
+ 
+-/// A float as Gleam prints it: the shortest form that reads back the same,
+-/// always with a `.0` when it has no fraction (`1.0`, `1.0e20`).
+-pub fn float(value: f64) -> String {
+-    let text = format!("{value:?}");
+-    match text.find('e') {
+-        Some(at) if !text[..at].contains('.') => format!("{}.0{}", &text[..at], &text[at..]),
+-        _ => text,
++/// A float as Gleam on Erlang writes it, for `echo`, `string.inspect` and
++/// `float.to_string`: Erlang's `io_lib_format:fwrite_g`.
++///
++/// It takes the shortest digits that read back as the same float (Rust's
++/// `{:e}` gives the same digits), then writes them plainly or with an
++/// exponent, whichever needs fewer extra characters. So `1024.0` stays as
++/// it is but `1000.0` is `1.0e3`, `0.001` stays but `0.00001` is
++/// `1.0e-5`, and an exponent always has a digit after the point
++/// (`1.0e300`, not `1e300`).
++///
++/// The rule that picks between the two forms is from memory of OTP's
++/// `io_lib_format.erl` (`insert_decimal`); the `1.0e300` and `1.5e-300`
++/// forms match the Gleam compiler's own Erlang `echo` snapshot.
++pub fn float(x: f64) -> String {
++    if x == 0.0 {
++        return if x.is_sign_negative() { "-0.0" } else { "0.0" }.to_string();
++    }
++    if !x.is_finite() {
++        // The BEAM has no infinity or NaN; Rust can make them, so say so.
++        return format!("{x:?}");
++    }
++    let sign = if x < 0.0 { "-" } else { "" };
++    let scientific = format!("{:e}", x.abs());
++    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
++    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
++    let exponent: i64 = exponent.parse().unwrap_or(0);
++    format!("{sign}{}", insert_decimal(exponent + 1, &digits))
++}
++
++/// Erlang's `insert_decimal(Place, Digits)`: `Place` is where the point
++/// goes, counted from the left of the digits.
++fn insert_decimal(place: i64, digits: &str) -> String {
++    let len = digits.len() as i64;
++    if place == 0 {
++        return format!("0.{digits}");
++    }
++    if place > 0 && place < len {
++        let (whole, fraction) = digits.split_at(place as usize);
++        return format!("{whole}.{fraction}");
++    }
++    let exponent = (place - 1).to_string();
++    let exponent_dot = if len == 1 { 2 } else { 1 };
++    let exponent_cost = exponent.len() as i64 + 1 + exponent_dot;
++    let with_exponent = || match digits.split_at(1) {
++        (first, "") => format!("{first}.0e{exponent}"),
++        (first, rest) => format!("{first}.{rest}e{exponent}"),
++    };
++    if place < 0 {
++        if 2 - place <= exponent_cost {
++            format!("0.{}{digits}", "0".repeat((-place) as usize))
++        } else {
++            with_exponent()
++        }
++    } else if place - len + 2 <= exponent_cost {
++        format!("{digits}{}.0", "0".repeat((place - len) as usize))
++    } else {
++        with_exponent()
+     }
+ }
+ 
+-- 
+2.43.0
+
