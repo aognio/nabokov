@@ -1,0 +1,12 @@
+[90msrc/control_escapes.gleam:4[39m
+"bell\u{0007}esc\u{001B}del\u{007F}nel\u{0085}nbsp end"
+[90msrc/control_escapes.gleam:5[39m
+"tab\tcr\rff\fnl\nq\"b\\"
+[90msrc/control_escapes.gleam:6[39m
+"é and 😀"
+[90msrc/control_escapes.gleam:7[39m
+["\u{0000}", "\u{001F}", "\u{009F}", "~"]
+[90msrc/control_escapes.gleam:8[39m
+#("\u{0001}", "x")
+[90msrc/control_escapes.gleam:9[39m
+"\"\\u{0007}\""

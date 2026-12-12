@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0105, see
 
 ## Summary
 
-- Everything Nabokov uses works: 105 of 105 suite cases pass, and all 196
+- Everything Nabokov uses works: 106 of 106 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0105: **105 of 105 pass**.
+Result on 2026-12-12, with patches 0001 to 0105: **106 of 106 pass**.
 
 | Case | Covers |
 |---|---|
@@ -100,6 +100,7 @@ Result on 2026-12-12, with patches 0001 to 0105: **105 of 105 pass**.
 | `deep_recursion` | One million nested calls |
 | `destructure_then_reuse` | A variable taken apart by a `let` tuple pattern stays usable afterwards (patch 0043) |
 | `curried_functions` | Functions that return functions that return functions (`fn(Int) -> fn() -> Int`, three levels), from named functions, closures and `case` arms; a curried named function passed as a value; a returned function passed to a function parameter (patch 0064) |
+| `control_escapes` | `echo` of strings with control characters: `\u{0007}`, `\u{001B}`, `\u{007F}` and C1 codes print as `\u{XXXX}` with four upper-case hex digits, `\f` as `\f`, a no-break space and a combining accent print as they are, as Gleam's Erlang `echo` does |
 | `dict_set_edges` | `dict` and `set` at their edges: a duplicate key in `from_list` (the last wins), `upsert`, `merge`, `combine`, `take`, `drop`, `map_values`, sets of every operation; `set.map` that maps two members to one value (patch 0097); `echo` of a set printing Gleam on Erlang's `Set(dict.from_list([#(1, []), ..]))` with Int members in number order (patch 0098, checked against the compiler's `echo` code, not by running Gleam). Order-dependent results are sorted first, because dict order differs (see below) |
 | `dicts` | `gleam/dict` |
 | `dynamic_messages` | `assert`, `let assert`, `echo` and `todo` with a message built at run time, not a literal (patch 0047) |
