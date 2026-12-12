@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0101, see
+against the suite run of 2026-12-12 (Glust at patch 0102, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 101 of 101 suite cases pass, and all 196
+- Everything Nabokov uses works: 105 of 105 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0101: **101 of 101 pass**.
+Result on 2026-12-12, with patches 0001 to 0102: **105 of 105 pass**.
 
 | Case | Covers |
 |---|---|
@@ -154,6 +154,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **101 of 101 pass**.
 | `number_string_edges` | Edge cases with Gleam's own answers: division and `%` by zero give 0, `%` on negatives, `int.modulo`, `floor_divide`, `float.round(-2.5)`, `int.parse("+5")`, `float.parse("1")` is an error, negative `string.slice`, `split` and `replace` with an empty pattern (patch 0093), padding, `\u{0000}` in `echo`, a discarded tuple of Results with no rustc warning (patch 0092) |
 | `modules_shared` | A generic record, a custom type, an opaque type, a type alias and constants from a submodule, used qualified and unqualified in constructors, record update, labelled patterns with guards and `let assert`. No bug found |
 | `newer_syntax` | Label shorthand in record patterns, constructors and `case` (`Person(name:, age:, ..)`), `assert` with and without `as`, `let assert .. as`, blocks as values, `-{ }` and `!{ }` |
+| `nested_generics` | A generic rose tree with a guard on a generic key, a recursive `Event(a)` with a `Batch` folded by the same function, `Result(Option(List(#(String, Int))), String)` taken apart by one pattern, a dict of `Result`s read with two `use result.try` steps, a two-subject case over two generic lists |
 | `nested_list_patterns` | List patterns inside a tuple, an `Ok`, record fields, a list of lists and a recursive record, `as` on a list and on an element, each binding captured by a closure. No bug found |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `number_parsing` | `float.parse` and `int.parse` on exponents, `inf` and `NaN`, signs, leading zeros, underscores, spaces and a missing whole or decimal part, plus the largest Int; `int.base_parse` with bases 16, 2, 36 and the invalid base 1. No bug found |
@@ -172,7 +173,9 @@ Result on 2026-12-12, with patches 0001 to 0101: **101 of 101 pass**.
 | `stdlib_lists` | `gleam/list`, `gleam/int` and `gleam/option` functions added in patch 0033, called with Gleam's labels, on custom types too; a `None` whose type nothing fixes (patch 0034) |
 | `string_functions` | Padding edge cases, `capitalise`, `uppercase` of "straße", `split` and `split_once` edges, `crop`, `drop_start`, `drop_end`, negative `slice`, `first`, `last`, `pop_grapheme`, `inspect` of escapes, `to_option`, overlapping `replace` |
 | `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
+| `opaque_and_aliases` | An opaque generic `Stack(a)` in a submodule with a public alias `Pair(a) = #(a, a)`, a public constant and a `@deprecated` function; local aliases in signatures and an annotated `let` |
 | `order_validation` | `use` with `result.try` and with a callback that guards, labelled arguments in any order, label shorthand in a constructor and a pattern, `result.partition`, function captures `add(3, _)` and `int.subtract(_, 1)`, `let assert` |
+| `returned_closures` | Functions that return closures: `adder(n)` called at once, passed to `list.map`, composed and applied twice; a closure capturing a list; a capture `mul(3, _)`. A list of printable codes prints as `charlist.from_string(..)`, as Gleam's Erlang `echo` does |
 | `rust_names` | Gleam names that Rust also uses: types named `Option`, `Default`, `Iterator`, `Debug`, `Rc` and `Clone` (patch 0089), a type's own constructors `Some` and `Ok` (patch 0090), functions named `drop`, `clone`, `vec` and `println`, and locals named `string`, `list` and `option` beside those modules |
 | `shadowed_names` | A list-pattern variable (a Rust reference) hidden by a `let`, a tuple `let`, a closure parameter, a `use` parameter and a case pattern, of Int, Float and Bool, each then captured by a closure (patches 0100 and 0101) |
 | `shortest_paths` | A small program: a graph parsed with `list.try_fold`, `use` and `result.try` into a dict of edge lists, shortest paths with a set of visited nodes, word counts sorted by count then word; a `use` callback parameter named like a list-pattern variable, captured by an inner closure (patch 0100) |
@@ -180,6 +183,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **101 of 101 pass**.
 | `strings` | Escapes and string functions |
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tail_calls` | Self tail calls run as loops: a 50,000,000-round count, a 20,000-item list walk, tail calls through `case`, blocks and `let assert`, with a shadowed, a discarded and a function argument (patch 0066) |
+| `tag_index` | A small program like Nabokov's search: an index built with nested `use` folds and `dict.upsert`, sets of ids intersected per tag, an optional date range, sorting and `string_tree` rendering, counts sorted with `order.break_tie` |
 | `types_in_depth` | A field shared by every variant, record update of a constant, generic records and trees, an opaque type, a phantom type parameter, a type alias, `let assert` with a list pattern. No bug found |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
 | `text_layout` | Word wrapping, justified lines built with `string_tree`, title case, word counts in a dict sorted by count then word, a function parameter named like a module constant (patch 0088), `string.first`, `byte_size` beside `length`, codepoints, `list.window_by_2` |
@@ -189,7 +193,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **101 of 101 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0101. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0102. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -202,6 +206,7 @@ of them.
 | `==` on sets and dicts | Two sets or dicts with the same members, built in another order, are not equal under Glust (`set.from_list([1, 2]) == set.from_list([2, 1])` is `False`); in Gleam they are equal. Both are Rust vectors and `==` compares them in order. A fix changes how sets and dicts are stored, which waits on Glust's owner (G0.85, with G0.33) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Crash messages | A failed `assert`, `let assert`, `panic` or `todo` stops the program in both, but under Glust as a Rust panic (`thread '<unnamed>' panicked at src/x.rs:6:46: assertion failed: need three`, exit code 101), naming the generated Rust file instead of the Gleam line. Gleam on Erlang prints its own runtime error report; its exact text and exit code are not checked here |
+| Very large integers | Gleam's `Int` has no limit; Glust's is a 64-bit `i64`. A number past about 9.2 × 10^18 stops the program with "attempt to add with overflow" (in release builds too since patch 0102), `int.parse` of a longer number gives `Error(Nil)`, and an `Int` literal that does not fit is refused by rustc. Arbitrary precision needs a big-integer type, which waits on Glust's owner (G0.92) |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
 | Functions kept in lists, tuples or records | A record field holding a named function or a closure that captures nothing works (patches 0080, 0081). Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. A record of closures made by a function (`Counter(step: fn(n) { n + by })`) fails the same way See the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2`, `pair.map_both`, `pair.fold`, `pair.from`, `pair.inspect`, and `dict.update` with a `Result` callback (Gleam has `dict.upsert` with an `Option`) | Work under Glust but not in Gleam; avoid them in portable code |
@@ -219,7 +224,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 101 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 102 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
