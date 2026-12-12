@@ -18,7 +18,7 @@ pub const format_version = 1
 pub fn record_files() -> List(String) {
   [
     "revisions.jsonl", "links.jsonl", "sources.jsonl", "messages.jsonl", "spans.jsonl",
-    "compositions.jsonl", "events.jsonl",
+    "compositions.jsonl", "entities.jsonl", "events.jsonl",
   ]
 }
 
@@ -118,6 +118,8 @@ pub fn readme(s: Summary) -> String {
       "- `messages.jsonl`: the messages of imported conversations, in order (" <> count("messages.jsonl") <> ").",
       "- `spans.jsonl`: which part of a source each artifact came from (" <> count("spans.jsonl") <> ").",
       "- `compositions.jsonl`: compositions with their items in order (" <> count("compositions.jsonl") <> ").",
+      "- `entities.jsonl`: entities of the codex with their other names and the artifacts that mention them ("
+        <> count("entities.jsonl") <> ").",
       "- `events.jsonl`: the append-only log of every change, canon decisions included (" <> count("events.jsonl")
         <> ").",
       "- `manifest.json`: the format, the counts and a SHA-256 for every file.",

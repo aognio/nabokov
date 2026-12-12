@@ -518,7 +518,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 8 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 9 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -714,6 +714,12 @@ check "mention twice is refused" "$(code "$n" entity mention 4 3 "${ent[@]}")" 1
 check "unmention" "$("$n" entity unmention 4 3 "${ent[@]}")" "IDE-000003 no longer mentions CHR-000004 Ilse W."
 check "entity events" "$("$n" events "${ent[@]}" | awk '$4 ~ /^Entity/ {print $4}' | sort | uniq -c | awk '{print $2"="$1}' | tr '\n' ' ')" "EntityCreated=4 EntityMentioned=5 EntityNamesChanged=1 EntityUnmentioned=1 "
 check "doctor checks entities" "$("$n" doctor --db "$tmp/ent.db" | grep -c '^ok    \(entity numbers\|entities match\|mentions match\)')" 3
+"$n" export "$tmp/exp-ent" "${ent[@]}" >/dev/null
+check "export has every entity" "$(wc -l < "$tmp/exp-ent/entities.jsonl" | tr -d ' ')" 4
+check "export keeps promoted mentions" "$(python3 -I -c 'import json,sys; e=json.loads(open(sys.argv[1]).readline()); print(e["alias"], [m["artifact"] + " " + m["via"] for m in e["mentions"]])' "$tmp/exp-ent/entities.jsonl")" \
+  "CHR-000001 ['IDE-000001 tag:character:Ilse', 'IDE-000002 tag:character:Ilse', 'IDE-000003 tag:character:Bruno']"
+check "export keeps other names in order" "$(python3 -I -c 'import json,sys; e=[json.loads(l) for l in open(sys.argv[1])][2]; print([n["kind"] + ":" + n["value"] for n in e["names"]])' "$tmp/exp-ent/entities.jsonl")" \
+  "['historical:Ilse Kaufmann', 'external_id:Q12345', 'alias:Ilse W.']"
 cp "$tmp/ent.db" "$tmp/ent-broken.db"
 python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('DELETE FROM entity_mentions WHERE rowid = (SELECT min(rowid) FROM entity_mentions)'); c.commit()" "$tmp/ent-broken.db"
 check "doctor finds a lost mention" "$("$n" doctor --db "$tmp/ent-broken.db" | grep '^FAIL')" "FAIL  mentions match events: 1 mentions that differ from the last EntityMentioned or EntityUnmentioned event"
@@ -730,7 +736,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

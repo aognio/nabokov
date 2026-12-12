@@ -2063,6 +2063,22 @@ pub fn export_lines(
         <> " ORDER BY i.position))))"
         <> " FROM compositions c WHERE c.project_id = ?1 ORDER BY c.number",
       )
+    "entities.jsonl" ->
+      Ok(
+        "SELECT json_object('alias', CASE n.kind WHEN 'person' THEN 'PER' WHEN 'character' THEN 'CHR'"
+        <> " WHEN 'organization' THEN 'ORG' WHEN 'location' THEN 'LOC' WHEN 'event' THEN 'EVT'"
+        <> " WHEN 'technology' THEN 'TEC' WHEN 'concept' THEN 'CPT' WHEN 'object' THEN 'OBJ' ELSE 'INS' END"
+        <> " || printf('-%06d', n.number), 'id', n.id, 'number', n.number, 'kind', n.kind, 'name', n.name,"
+        <> " 'reality', n.reality, 'based_on', n.based_on, 'notes', n.notes, 'created_by', n.created_by,"
+        <> " 'created_at', n.created_at, 'updated_at', n.updated_at,"
+        <> " 'names', json((SELECT json_group_array(json_object('kind', x.kind, 'value', x.value)) FROM"
+        <> " (SELECT kind, value FROM entity_names WHERE entity_id = n.id ORDER BY position) x)),"
+        <> " 'mentions', json((SELECT json_group_array(json(m)) FROM (SELECT json_object('artifact', "
+        <> alias_of("em.artifact_id") <> ", 'artifact_id', em.artifact_id, 'via', em.via) AS m"
+        <> " FROM entity_mentions em JOIN artifacts a ON a.id = em.artifact_id WHERE em.entity_id = n.id AND "
+        <> kept("em.artifact_id") <> " ORDER BY a.number))))"
+        <> " FROM entities n WHERE n.project_id = ?1 ORDER BY n.number",
+      )
     "events.jsonl" ->
       Ok(
         "SELECT json_object('seq', e.seq, 'id', e.id, 'type', e.event_type, 'aggregate_id', e.aggregate_id,"

@@ -22,6 +22,7 @@ DIR/
   messages.jsonl       the messages of imported conversations
   spans.jsonl          the part of a source each artifact came from
   compositions.jsonl   compositions and their items in order
+  entities.jsonl       entities, their other names and their mentions
   events.jsonl         the append-only log of every change
 ```
 
@@ -106,6 +107,16 @@ Ordered by number. Fields: `alias`, `id`, `title`, `form`, `notes`,
 `position`, `artifact`, `artifact_id`, `pinned_revision` (`null` follows
 the latest revision) and `note`.
 
+## entities.jsonl
+
+Ordered by number. Fields: `alias` (such as `CHR-000001`), `id`, `number`,
+`kind`, `name`, `reality` (`real` or `fictional`), `based_on` (the id of
+the real entity a fictional one is based on, or `null`), `notes`,
+`created_by`, `created_at`, `updated_at`, `names` in the order they were
+added (`kind`: `alias`, `historical` or `external_id`, and `value`), and
+`mentions` by artifact number (`artifact`, `artifact_id`, and `via`:
+`author` or `tag:FACET:VALUE` for a promoted tag).
+
 ## events.jsonl
 
 The domain events in the order they happened. Fields: `seq`, `id`, `type`
@@ -122,7 +133,7 @@ with `restored_from`.
 2. `grep ID revisions.jsonl` lists every revision, oldest first.
 3. `grep ID events.jsonl` lists every change to it, with who made it and
    when, and every link or composition change that names it.
-4. `grep ID links.jsonl spans.jsonl compositions.jsonl` shows what it is
+4. `grep ID links.jsonl spans.jsonl compositions.jsonl entities.jsonl` shows what it is
    connected to, where it came from and where it is used.
 
 ## Private material

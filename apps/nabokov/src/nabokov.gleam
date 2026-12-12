@@ -2082,6 +2082,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " spans, "
     <> int.to_string(count("compositions.jsonl"))
     <> " compositions, "
+    <> int.to_string(count("entities.jsonl"))
+    <> " entities, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
