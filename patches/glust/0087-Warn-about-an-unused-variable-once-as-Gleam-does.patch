@@ -1,0 +1,65 @@
+From 82ab8c5432ddc89136767f8cbd3710062e89499f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 01:37:06 +0000
+Subject: [PATCH] Warn about an unused variable once, as Gleam does
+
+Gleam warns about an unused variable itself, and its Erlang output turns
+the Erlang compiler's warning off (nowarn_unused_vars). rustc warned a
+second time, pointing into the generated .rs file. lib.rs now declares
+each generated Gleam module with #[allow(unused_variables)]; the stdlib
+and hand-written ports keep rustc's warning.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs         |  5 ++++-
+ crates/glust-cli/tests/glust_test.rs | 18 ++++++++++++++++++
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 7146850..d90893e 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -187,7 +187,10 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+         .unwrap_or_default();
+     let (transpiled, typed) = transpile_package(&all_sources, &external_routing)?;
+     for (module, rust) in &transpiled {
+-        lib.push_str(&format!("pub mod {module};\n"));
++        // Gleam has already warned about each unused variable; its own
++        // Erlang output turns the Erlang warning off (`nowarn_unused_vars`).
++        // rustc's would repeat it, pointing into the generated file.
++        lib.push_str(&format!("#[allow(unused_variables)]\npub mod {module};\n"));
+         fs::write(src_dir.join(format!("{module}.rs")), rust)
+             .with_context(|| format!("write module {module}"))?;
+     }
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index 08dbad0..02ae561 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -152,6 +152,24 @@ fn a_type_error_is_shown_before_the_fallback_error() {
+     assert!(duplicate < fallback, "{stderr}");
+ }
+ 
++/// Gleam warns about an unused variable; rustc must not warn about it a
++/// second time, pointing into a generated `.rs` file the user never wrote.
++#[test]
++fn an_unused_variable_is_warned_about_once() {
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    std::fs::write(
++        project.join("src/spare.gleam"),
++        "pub fn main() -> Int {\n  let unused = 1\n  2\n}\n",
++    )
++    .unwrap();
++    let output = glust(&["build", "--path"], &project, &work);
++    let stderr = String::from_utf8_lossy(&output.stderr);
++    assert!(output.status.success(), "{stderr}");
++    assert!(stderr.contains("Unused variable"), "{stderr}");
++    assert!(!stderr.contains("unused variable: `unused`"), "{stderr}");
++}
++
+ /// A syntax error is the same for type analysis and the untyped fallback,
+ /// so it is shown once, with its place in the file, and never with a Rust
+ /// backtrace: it is the user's mistake, not a crash in Glust.
+-- 
+2.43.0
+

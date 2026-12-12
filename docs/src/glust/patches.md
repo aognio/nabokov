@@ -92,6 +92,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0084 | String literals keep what Gleam means: a line break typed inside a literal is written `\n` (it gained the emitter's indentation before), Gleam's `\f` is written `\u{0C}` (Rust has no `\f`), and a `let assert ... as "..."` message is a `panic!` argument, so `{n}` in it is text. Unit test, fixture `typed_string_literals.gleam`, compat case `everyday_literals` |
 | 0085 | `string_tree` is a shared tree of pieces (as Erlang's iodata is), so passing a tree on copies one pointer and `append` makes one node. Before, each append in a loop copied every piece so far: 100,000 appends took minutes, now milliseconds. Stdlib test, compat case `large_data` |
 | 0086 | A statement that drops a `Result` is warned about once, by Gleam. rustc warned a second time, pointing into the generated `.rs` file; a function whose body drops a `Result` now turns that rustc warning off. Unit test, compat case `stdlib_wide` |
+| 0087 | An unused variable is warned about once, by Gleam. `lib.rs` declares each generated Gleam module with `#[allow(unused_variables)]`, as Gleam's own Erlang output turns the Erlang warning off (`nowarn_unused_vars`). After 0086 and 0087, no compat case gets a rustc warning. CLI test, compat case `branch_results` |
 
 Apply them with:
 
