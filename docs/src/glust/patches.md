@@ -114,6 +114,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0106 | The generated `main.rs` drops what Gleam's `main` returns with `let _ =`. A `main` that returned a `Result` gave rustc's unused-result warning, where Gleam is silent. Found by probe round 63. |
 | 0107 | Bit array patterns read one UTF-8 character with a `utf8_codepoint` segment (invalid UTF-8 does not match, as on Erlang), and take a fixed `bytes-size(n)` or `bits-size(8n)` piece; `utf8_codepoint` also works when building a bit array. Found by probe round 64. Compat case `text_bytes` |
 | 0108 | A `utf8` string segment in a bit array pattern may hold escapes (`<<"\n":utf8, _:bytes>>`, `\u{..}`, `\"`); they are decoded to the real bytes instead of being refused. Found by probe round 68. Compat case `escape_patterns` |
+| 0109 | Three `glust-parser` unit tests read Gleam files from `/tmp/opencode/` on the author's machine and failed everywhere else; the files are now fixtures in the crate, and the cross-module test asserts what it infers instead of printing it. Test-only change (G0.26) |
 
 Apply them with:
 
