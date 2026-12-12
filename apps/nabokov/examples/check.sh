@@ -564,10 +564,10 @@ check "demo refuses to load twice" "$(bash "$here/examples/demo/load.sh" "$tmp/s
 check "demo content" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron.db")" "demo ok: 19 artifacts, 4 sources"
 check "demo passes doctor --replay" "$(code "$n" doctor --replay "${demo[@]}")" 0
 
-# nabokov serve (N7.1): read-only pages over the demo. --requests 11 makes it
-# stop by itself; the database file must be the same afterwards.
+# nabokov serve --read-only (N7.1): pages over the demo. --requests 11 makes
+# it stop by itself; the database file must be the same afterwards.
 before="$(cksum < "$tmp/saffron.db")"
-"$n" serve --db "$tmp/saffron.db" --port 0 --requests 11 >"$tmp/serve.out" 2>"$tmp/serve.err" & spid=$!
+"$n" serve --read-only --db "$tmp/saffron.db" --port 0 --requests 11 >"$tmp/serve.out" 2>"$tmp/serve.err" & spid=$!
 for _ in $(seq 50); do grep -q '^serving' "$tmp/serve.out" && break; sleep 0.1; done
 port="$(sed -n 's|^serving http://127.0.0.1:\([0-9]*\)/ (read-only)$|\1|p' "$tmp/serve.out")"
 check "serve prints its address" "$([ -n "$port" ] && echo yes)" yes
@@ -597,6 +597,46 @@ check "serve says nothing on stderr" "$(cat "$tmp/serve.err")" ""
 check "serve bad port is a usage error" "$(code "$n" serve --db "$tmp/saffron.db" --port 70000)" 2
 check "serve without a database is a storage error" "$(code "$n" serve --db "$tmp/none.db" --port 0 --requests 1)" 3
 check "serve creates no database" "$([ -e "$tmp/none.db" ] && echo made || echo none)" none
+check "serve --read-only without a database is a storage error" "$(code "$n" serve --read-only --db "$tmp/none.db" --port 0 --requests 1)" 3
+
+# nabokov serve without --read-only (N7.4, N7.5): the pages that write, on a
+# copy of the demo. The printed address carries the key; curl keeps the
+# cookie in a jar, as a browser would.
+cp "$tmp/saffron.db" "$tmp/saffron-web.db"
+"$n" serve --db "$tmp/saffron-web.db" --port 0 --requests 15 >"$tmp/serve-w.out" 2>"$tmp/serve-w.err" & spid=$!
+for _ in $(seq 50); do grep -q '^serving' "$tmp/serve-w.out" && break; sleep 0.1; done
+port="$(sed -n 's|^serving http://127.0.0.1:\([0-9]*\)/?key=[0-9a-f]\{64\} (open this address.*$|\1|p' "$tmp/serve-w.out")"
+key="$(sed -n 's|^serving http://127.0.0.1:[0-9]*/?key=\([0-9a-f]*\) .*$|\1|p' "$tmp/serve-w.out")"
+check "serve prints an address with a key" "$([ -n "$port" ] && [ ${#key} -eq 64 ] && echo yes)" yes
+site="http://127.0.0.1:$port"
+P="$site/projects/The%20Saffron%20Table"
+status() { web -o /dev/null -w '%{http_code}' "$@"; }
+check "serve refuses a wrong key" "$(status "$site/?key=0000")" 403
+check "serve takes the key and sets a cookie" "$(status -c "$tmp/jar" "$site/?key=$key") $(grep -c "nabokov_key_$port" "$tmp/jar")" "303 1"
+check "serve hides the forms without the cookie" "$(web "$P/sources/SRC-000004" | grep -o 'open the address that nabokov serve printed' | head -1)" \
+  "open the address that nabokov serve printed"
+check "serve shows the forms with the cookie" "$(web -b "$tmp/jar" "$P/sources/SRC-000004" | grep -o 'Make an artifact from part of this message' | wc -l | tr -d ' ')" 5
+take=(--data-urlencode "key=$key" --data-urlencode message=4 --data-urlencode kind=idea --data-urlencode "title=He breaks his rule" --data-urlencode "quote=He breaks his own rule once")
+check "serve refuses a change without the cookie" "$(status "${take[@]}" "$P/sources/SRC-000004/artifacts")" 403
+check "serve refuses a change from another site" "$(status -b "$tmp/jar" -H "Origin: http://evil.example" "${take[@]}" "$P/sources/SRC-000004/artifacts")" 403
+check "serve refuses another host name" "$(status -H "Host: evil.example:$port" "$P")" 403
+check "serve makes an artifact from a selection" "$(web -b "$tmp/jar" -o /dev/null -w '%{http_code} %{redirect_url}' "${take[@]}" "$P/sources/SRC-000004/artifacts")" \
+  "303 $P/artifacts/IDE-000020"
+check "serve's new artifact keeps the quote and its span" "$(web -b "$tmp/jar" "$P/artifacts/IDE-000020" | grep -o '<p>He breaks his own rule once</p>\|<a href="/projects/The%20Saffron%20Table/sources/SRC-000004#m4">' | tr -d '\n')" \
+  '<p>He breaks his own rule once</p><a href="/projects/The%20Saffron%20Table/sources/SRC-000004#m4">'
+check "serve refuses a quote that is not in the message" "$(status -b "$tmp/jar" --data-urlencode "key=$key" --data-urlencode message=1 --data-urlencode kind=idea --data-urlencode title=X --data-urlencode "quote=not in it" "$P/sources/SRC-000004/artifacts")" 404
+version="$(web -b "$tmp/jar" "$P/compositions/CMP-000001" | grep -o 'name="version" value="[0-9]*"' | head -1 | grep -o '[0-9]*')"
+first="$(web -b "$tmp/jar" "$P/compositions/CMP-000001" | grep -o '<section id="i1"><h2>1\. [^<]*' | sed 's/.*<h2>1\. //')"
+move=(--data-urlencode "key=$key" --data-urlencode "version=$version" --data-urlencode from=1 --data-urlencode to=2)
+check "serve moves a composition item" "$(web -b "$tmp/jar" -o /dev/null -w '%{http_code} %{redirect_url}' "${move[@]}" "$P/compositions/CMP-000001/move")" \
+  "303 $P/compositions/CMP-000001#i2"
+check "serve refuses a move from an old page" "$(status -b "$tmp/jar" "${move[@]}" "$P/compositions/CMP-000001/move")" 409
+check "serve refuses PUT" "$(status -X PUT "$site/")" 405
+wait "$spid"; check "serve with a key stops after --requests" "$?" 0
+check "serve with a key says nothing on stderr" "$(cat "$tmp/serve-w.err")" ""
+check "the moved item is second" "$("$n" composition show CMP-000001 --db "$tmp/saffron-web.db" --project "The Saffron Table" | grep -c "^ *2\. .*$first" | sed 's/^[1-9]$/yes/')" yes
+check "the new artifact has its span" "$("$n" get IDE-000020 --db "$tmp/saffron-web.db" --project "The Saffron Table" | grep -c 'SRC-000004')" 1
+check "serve's changes pass doctor --replay" "$(code "$n" doctor --replay --db "$tmp/saffron-web.db")" 0
 cp "$tmp/saffron.db" "$tmp/saffron-bad.db"
 "$n" --db "$tmp/saffron-bad.db" --project "The Saffron Table" add --kind scene_draft --title "Made up" --content "An invented scene." --epistemic supported >/dev/null
 check "demo check catches invention marked supported" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron-bad.db" | sort)" \

@@ -133,7 +133,11 @@ fn run(a: Args) -> Result(String, Failure) {
         mcp.serve(db, version)
         Ok("")
       })
-    ["serve"] -> with_db_read_only(a, fn(db) { serve(db, a) })
+    ["serve"] ->
+      case args.has(a, "read-only") {
+        True -> with_db_read_only(a, fn(db) { serve(db, a, False) })
+        False -> with_existing_db(a, fn(db) { serve(db, a, True) })
+      }
     ["doctor"] -> with_db_read_only(a, fn(db) { doctor(db, args.has(a, "replay"), args.has(a, "json")) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
@@ -252,9 +256,11 @@ Commands:
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
-  serve [--port N] [--requests N]
-                   read-only web pages on 127.0.0.1 (default port 8080;
-                   0 picks a free one; --requests stops after N requests)
+  serve [--port N] [--requests N] [--read-only]
+                   web pages on 127.0.0.1 (default port 8080; 0 picks a
+                   free one; --requests stops after N requests). The address
+                   it prints has a key that lets the pages change data;
+                   --read-only opens the database read-only and has no key
   doctor [--replay]   check the database (integrity, numbers, events, links);
                    --replay also rebuilds artifacts and links from the events
   backup PATH      write a consistent copy, then check it
@@ -269,20 +275,36 @@ REF is a number (184), an alias (SCN-000184) or a machine id."
 
 // Web pages -------------------------------------------------------------------
 
-/// `nabokov serve`: read-only pages until stopped, or until `--requests`
-/// requests have been answered (for scripts and tests).
-fn serve(db: Connection, a: Args) -> Result(String, Failure) {
+/// `nabokov serve`: web pages until stopped, or until `--requests`
+/// requests have been answered (for scripts and tests). `writable` is
+/// False with `--read-only`.
+fn serve(db: Connection, a: Args, writable: Bool) -> Result(String, Failure) {
   use port <- usage_then(whole_number(args.flag_or(a, "port", "8080"), "--port", 0, 65_535))
   use requests <- usage_then(case args.flag(a, "requests") {
     Ok(text) -> result.map(whole_number(text, "--requests", 1, 1_000_000), Some)
     Error(Nil) -> Ok(None)
   })
+  // The key that unlocks the pages that write: 32 random bytes, new each
+  // time the server starts, never stored.
+  use key <- usage_then(case writable {
+    False -> Ok(None)
+    True ->
+      case glust_hash.random_hex(32) {
+        Ok(key) -> Ok(Some(key))
+        Error(message) -> Error("cannot make a key for the pages that write (" <> message <> "); try --read-only")
+      }
+  })
   case glust_http.listen(port) {
     Error(glust_http.HttpError(message)) -> Error(Storage("cannot listen on port " <> int.to_string(port) <> ": " <> message))
     Ok(listener) -> {
       let assert Ok(bound) = glust_http.port(listener)
-      io.println("serving http://127.0.0.1:" <> int.to_string(bound) <> "/ (read-only)")
-      let handler = fn(request) { web.handle(db, request) }
+      let address = "http://127.0.0.1:" <> int.to_string(bound) <> "/"
+      case key {
+        Some(k) -> io.println("serving " <> address <> "?key=" <> k <> " (open this address; the key lets the pages change data)")
+        None -> io.println("serving " <> address <> " (read-only)")
+      }
+      let site = web.Site(db, bound, key)
+      let handler = fn(request) { web.serve_request(site, request) }
       case requests {
         Some(n) -> answer(listener, handler, n)
         None -> {
@@ -336,6 +358,16 @@ fn with_db(a: Args, body: fn(Connection) -> Result(String, Failure)) -> Result(S
       let _ = glust_sqlite.close(db)
       result
     }
+  }
+}
+
+/// Open an existing database for reading and writing. Unlike `with_db`, a
+/// missing file is an error, so a mistyped `--db` makes nothing.
+fn with_existing_db(a: Args, body: fn(Connection) -> Result(String, Failure)) -> Result(String, Failure) {
+  let path = db_path(a)
+  case glust_fs.kind(path) {
+    glust_fs.File -> with_db(a, body)
+    _ -> Error(Storage("no database at " <> path))
   }
 }
 

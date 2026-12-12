@@ -1,5 +1,6 @@
 import gleam/bit_array
 import gleam/option.{None, Some}
+import gleam/int
 import gleam/list
 import gleam/string
 import glust_http
@@ -222,4 +223,155 @@ pub fn context_inspector_test() {
   let assert #(404, _) = get(db, "/projects/Sea%20%26%20Sky/context", "objective=x&artifacts=SCN-000009")
   let _ = glust_sqlite.close(db)
   Nil
+}
+
+// The pages that write (N7.4, N7.5) ----------------------------------------
+
+const key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+fn ask(site: web.Site, method: String, path: String, query: String, headers: List(#(String, String)), body: String) -> #(Int, glust_http.Response) {
+  let response =
+    web.serve_request(site, glust_http.Request(method, path, query, [#("host", "127.0.0.1:8123"), ..headers], bit_array.from_string(body)))
+  #(response.status, response)
+}
+
+fn unlocked() -> List(#(String, String)) {
+  [#("cookie", "other=1; nabokov_key_8123=" <> key)]
+}
+
+fn form() -> List(#(String, String)) {
+  [#("content-type", "application/x-www-form-urlencoded"), ..unlocked()]
+}
+
+fn location(response: glust_http.Response) -> String {
+  let assert Ok(to) = glust_http.header(glust_http.Request("", "", "", response.headers, <<>>), "location")
+  to
+}
+
+fn body_of(response: glust_http.Response) -> String {
+  let assert Ok(text) = bit_array.to_string(response.body)
+  text
+}
+
+pub fn the_key_unlocks_the_pages_test() {
+  let db = sample()
+  let site = web.Site(db, 8123, Some(key))
+  // Only this server's own host name and port are answered.
+  let response = web.serve_request(site, glust_http.Request("GET", "/", "", [#("host", "evil.example:8123")], <<>>))
+  let assert 403 = response.status
+  let response = web.serve_request(site, glust_http.Request("GET", "/", "", [#("host", "127.0.0.1:9999")], <<>>))
+  let assert 403 = response.status
+  // Every answer carries the guard headers.
+  let assert #(200, home) = ask(site, "GET", "/", "", [], "")
+  let assert Ok(policy) = glust_http.header(glust_http.Request("", "", "", home.headers, <<>>), "content-security-policy")
+  let assert True = string.contains(policy, "frame-ancestors 'none'")
+  // A wrong key is refused; the right one sets a cookie for this port.
+  let assert #(403, _) = ask(site, "GET", "/", "key=nope", [], "")
+  let assert #(303, taken) = ask(site, "GET", "/", "key=" <> key, [], "")
+  let assert "/" = location(taken)
+  let assert Ok(cookie) = glust_http.header(glust_http.Request("", "", "", taken.headers, <<>>), "set-cookie")
+  let assert True = cookie == "nabokov_key_8123=" <> key <> "; HttpOnly; SameSite=Strict; Path=/"
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn changes_need_the_cookie_the_form_key_and_the_same_origin_test() {
+  let db = sample()
+  let site = web.Site(db, 8123, Some(key))
+  let path = "/projects/Sea%20%26%20Sky/compositions/CMP-000001/move"
+  let fields = "key=" <> key <> "&version=1&from=1&to=2"
+  let no_cookie = [#("content-type", "application/x-www-form-urlencoded")]
+  let assert #(403, _) = ask(site, "POST", path, "", no_cookie, fields)
+  let wrong_cookie = [#("cookie", "nabokov_key_9999=" <> key), ..no_cookie]
+  let assert #(403, _) = ask(site, "POST", path, "", wrong_cookie, fields)
+  let assert #(403, _) = ask(site, "POST", path, "", form(), "version=1&from=1&to=2")
+  let assert #(403, _) = ask(site, "POST", path, "", form(), "key=nope&version=1&from=1&to=2")
+  let assert #(403, _) = ask(site, "POST", path, "", [#("origin", "http://evil.example"), ..form()], fields)
+  let assert #(403, _) = ask(site, "POST", path, "", [#("sec-fetch-site", "cross-site"), ..form()], fields)
+  let assert #(415, _) = ask(site, "POST", path, "", unlocked(), fields)
+  let assert #(405, _) = ask(site, "PUT", "/", "", [], "")
+  // Read-only: no forms, and a POST is not allowed at all.
+  let read_only = web.Site(db, 8123, None)
+  let assert #(405, _) = ask(read_only, "POST", path, "", form(), fields)
+  let response = web.serve_request(read_only, glust_http.Request("GET", "/", "", [#("host", "localhost:1")], <<>>))
+  let assert 403 = response.status
+  let response = web.serve_request(read_only, glust_http.Request("GET", "/", "", [#("host", "localhost:8123")], <<>>))
+  let assert 200 = response.status
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn make_an_artifact_from_a_selection_test() {
+  let db = sample()
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(service.NewConversation(_)) =
+    service.import_conversation(db, project, "Ana: Where is the lamp?\n\nBo: On the <hill>, by the sea.\n", conversation.PlainText, "Talk", ctx)
+  let site = web.Site(db, 8123, Some(key))
+  let page = "/projects/Sea%20%26%20Sky/sources/SRC-000001"
+  // Without the cookie the page says how to unlock it and shows no form.
+  let assert #(200, locked) = ask(site, "GET", page, "", [], "")
+  let assert False = string.contains(body_of(locked), "name=\"key\"")
+  let assert True = string.contains(body_of(locked), "nabokov serve printed")
+  let assert #(200, open) = ask(site, "GET", page, "", unlocked(), "")
+  let assert True =
+    string.contains(body_of(open), "<form method=\"post\" action=\"" <> page <> "/artifacts\"><input type=\"hidden\" name=\"key\" value=\"" <> key <> "\"><input type=\"hidden\" name=\"message\" value=\"2\">")
+  let fields = "key=" <> key <> "&message=2&kind=idea&title=Hill+%3Clight%3E&quote=On+the+%3Chill%3E%2C%0D%0A"
+  let assert #(303, made) = ask(site, "POST", page <> "/artifacts", "", form(), fields)
+  let assert "/projects/Sea%20%26%20Sky/artifacts/IDE-000003" = location(made)
+  let assert Ok(a) = service.find(db, project, "IDE-000003")
+  let assert "Hill <light>" = a.title
+  let assert "On the <hill>," = a.content
+  let assert Ok([s]) = service.spans_of(db, a)
+  let assert Some(_) = s.message_id
+  let assert Some("On the <hill>,") = s.quote
+  // A quote that is not in the message, or an empty title, changes nothing.
+  let assert #(404, _) =
+    ask(site, "POST", page <> "/artifacts", "", form(), "key=" <> key <> "&message=1&kind=idea&title=T&quote=hill")
+  let assert #(400, _) =
+    ask(site, "POST", page <> "/artifacts", "", form(), "key=" <> key <> "&message=2&kind=idea&title=+&quote=hill")
+  let assert #(400, _) =
+    ask(site, "POST", page <> "/artifacts", "", form(), "key=" <> key <> "&message=2&kind=poem&title=T&quote=hill")
+  let assert Ok(3) = store.count_artifacts(db, project.id)
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn move_a_composition_item_test() {
+  let db = sample()
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(c) = service.create_composition(db, project, "Chapter", "chapter", "", ctx)
+  let ref = composition.alias(c)
+  let assert Ok(_) = service.change_composition(db, project, ref, service.AddItem("SCN-000001", composition.FollowLatest, "", None), ctx)
+  let assert Ok(c) = service.change_composition(db, project, ref, service.AddItem("IDE-000002", composition.FollowLatest, "", None), ctx)
+  let site = web.Site(db, 8123, Some(key))
+  let page = "/projects/Sea%20%26%20Sky/compositions/" <> ref
+  let assert #(200, shown) = ask(site, "GET", page, "", unlocked(), "")
+  let text = body_of(shown)
+  // The first item can only go down and the last only up.
+  let assert True = string.contains(text, "<input type=\"hidden\" name=\"version\" value=\"" <> int_text(c.version) <> "\">")
+  let assert 1 = count(text, "aria-label=\"Move up\"")
+  let assert 1 = count(text, "aria-label=\"Move down\"")
+  let fields = "key=" <> key <> "&version=" <> int_text(c.version) <> "&from=2&to=1"
+  let assert #(303, moved) = ask(site, "POST", page <> "/move", "", form(), fields)
+  let assert True = location(moved) == page <> "#i1"
+  let assert Ok(now) = service.find_composition(db, project, ref)
+  let assert Ok(views) = service.view_composition(db, project, now)
+  let assert ["IDE-000002", "SCN-000001"] = list.map(views, fn(v) { v.alias })
+  // The same form again is out of date: nothing moves.
+  let assert #(409, stale) = ask(site, "POST", page <> "/move", "", form(), fields)
+  let assert True = string.contains(body_of(stale), "Reload the page")
+  let fields = "key=" <> key <> "&version=" <> int_text(now.version) <> "&from=1&to=7"
+  let assert #(404, _) = ask(site, "POST", page <> "/move", "", form(), fields)
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+fn int_text(n: Int) -> String {
+  int.to_string(n)
+}
+
+fn count(text: String, part: String) -> Int {
+  list.length(string.split(text, part)) - 1
 }

@@ -1,10 +1,16 @@
-//// `nabokov serve`: read-only web pages for projects and artifacts (N7.1).
+//// `nabokov serve`: web pages for projects and artifacts (N7).
 ////
 //// The shape follows the rest of the app: `route` and the `*_page`
 //// functions are pure (a request in, HTML out), and `handle` is the thin
-//// part that reads the database. The connection is opened read-only by the
-//// caller, so a page can never change the repository. Every piece of
-//// author text goes through `url.escape_html` before it reaches a page.
+//// part that reads the database. Every piece of author text goes through
+//// `url.escape_html` before it reaches a page.
+////
+//// Two pages can change data (N7.4, N7.5): making an artifact from a
+//// selection in a conversation, and moving an item in a composition. They
+//// are POST forms, answered by `serve_request`, which guards them with a
+//// secret key made when the server starts (see `Site`). GET pages never
+//// change anything.
+import gleam/bit_array
 import gleam/int
 import gleam/list
 import gleam/order
@@ -13,10 +19,12 @@ import gleam/option.{Some}
 import gleam/string
 import glust_http.{type Request, type Response}
 import glust_http/url
+import glust_hash
 import glust_sqlite.{type Connection}
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
 import nabokov_core/artifact.{type Artifact}
+import nabokov_core/details
 import nabokov_core/filter
 import nabokov_core/ids
 import nabokov_core/kinds
@@ -40,6 +48,16 @@ pub type Route {
   NotFound
   MethodNotAllowed
   BadPath
+}
+
+/// Whether the pages may offer the forms that change data.
+pub type Writes {
+  /// Started with `--read-only`: no forms, and every POST gets 405.
+  ReadOnly
+  /// The server can write, but this browser has not shown the key yet.
+  Locked
+  /// The browser holds the key: the forms carry it as a hidden field.
+  Unlocked(key: String)
 }
 
 /// Which page a request asks for. Only GET is answered.
@@ -96,8 +114,13 @@ pub type Detail {
   )
 }
 
-/// Answer one request from the database.
+/// Answer one request from the database, with no forms that write.
 pub fn handle(db: Connection, request: Request) -> Response {
+  handle_with(db, ReadOnly, request)
+}
+
+/// Answer one GET request; `writes` says which forms the pages offer.
+pub fn handle_with(db: Connection, writes: Writes, request: Request) -> Response {
   case route(request.method, request.path) {
     MethodNotAllowed ->
       glust_http.Response(..error_page(405, "Only GET is answered: these pages are read-only."), headers: [
@@ -152,7 +175,7 @@ pub fn handle(db: Connection, request: Request) -> Response {
                 Ok(#(_, _, _, messages)) -> option.Some(messages)
                 Error(_) -> option.None
               }
-              glust_http.html(200, source_page(project, found, messages))
+              glust_http.html(200, source_page(project, found, messages, writes))
             }
           }
       }
@@ -189,7 +212,7 @@ pub fn handle(db: Connection, request: Request) -> Response {
             Error(failure) -> failure_page(failure)
             Ok(c) ->
               case service.view_composition(db, project, c) {
-                Ok(views) -> glust_http.html(200, composition_page(project, c, views))
+                Ok(views) -> glust_http.html(200, composition_page(project, c, views, writes))
                 Error(failure) -> failure_page(failure)
               }
           }
@@ -336,6 +359,279 @@ fn failure_page(failure: Failure) -> Response {
     Refused(message) -> error_page(404, message)
     Storage(message) -> error_page(500, message)
   }
+}
+
+// Serving, with the pages that write (N7.4, N7.5) -----------------------------
+
+/// What the server answers with: its database, the port it listens on, and
+/// the secret key that unlocks the pages that write (`None` when it was
+/// started with `--read-only`).
+///
+/// The key guards against other web pages and other programs on the same
+/// computer. A browser gets it once, from the address the server prints
+/// (`/?key=...`), and keeps it in a cookie for this port only. A change
+/// needs that cookie and the same key in the form itself, so a page on
+/// another site cannot make one (it can send neither). Every request must
+/// also name this server's own host and port, which stops a site that
+/// points its own name at 127.0.0.1 from reading the pages.
+pub type Site {
+  Site(db: Connection, port: Int, key: option.Option(String))
+}
+
+/// Answer one request the way `nabokov serve` does.
+pub fn serve_request(site: Site, request: Request) -> Response {
+  let response = case host_ok(site, request) {
+    False -> error_page(403, "This server answers only at 127.0.0.1 or localhost on its own port.")
+    True ->
+      case request.method, site.key {
+        "GET", _ -> get_page(site, request)
+        "POST", Some(key) -> post(site, key, request)
+        "POST", option.None -> not_allowed("GET", "This server was started with --read-only, so its pages cannot change data.")
+        _, Some(_) -> not_allowed("GET, POST", "Only GET and POST are answered.")
+        _, option.None -> not_allowed("GET", "Only GET is answered: these pages are read-only.")
+      }
+  }
+  glust_http.Response(..response, headers: list.append(response.headers, guard_headers))
+}
+
+/// Sent with every answer: no framing (so the buttons cannot be hidden under
+/// another site's page), no scripts or styles from elsewhere, forms only to
+/// this server, and no address in the Referer header.
+const guard_headers = [
+  #(
+    "content-security-policy",
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  ),
+  #("x-content-type-options", "nosniff"),
+  #("referrer-policy", "no-referrer"),
+]
+
+/// The name of the cookie that holds the key. Cookies are shared by every
+/// port of a host, so the port is part of the name.
+pub fn cookie_name(port: Int) -> String {
+  "nabokov_key_" <> int.to_string(port)
+}
+
+fn host_ok(site: Site, request: Request) -> Bool {
+  let port = int.to_string(site.port)
+  case glust_http.header(request, "host") {
+    Ok(host) -> host == "127.0.0.1:" <> port || host == "localhost:" <> port
+    Error(Nil) -> False
+  }
+}
+
+/// A form may come only from this server's own pages. Browsers send
+/// `origin` and `sec-fetch-site` with a POST; a tool like curl sends
+/// neither, and that is allowed (it still needs the key).
+fn same_origin(site: Site, request: Request) -> Bool {
+  let port = int.to_string(site.port)
+  let origin = case glust_http.header(request, "origin") {
+    Error(Nil) -> True
+    Ok(o) -> o == "http://127.0.0.1:" <> port || o == "http://localhost:" <> port
+  }
+  let fetch = case glust_http.header(request, "sec-fetch-site") {
+    Error(Nil) | Ok("same-origin") | Ok("none") -> True
+    Ok(_) -> False
+  }
+  origin && fetch
+}
+
+/// Compare two keys without the time taken telling how much of them matched.
+fn same_key(given: String, key: String) -> Bool {
+  glust_hash.sha256_text(given) == glust_hash.sha256_text(key)
+}
+
+fn has_key_cookie(site: Site, key: String, request: Request) -> Bool {
+  let name = cookie_name(site.port) <> "="
+  case glust_http.header(request, "cookie") {
+    Error(Nil) -> False
+    Ok(cookies) ->
+      string.split(cookies, ";")
+      |> list.any(fn(part) {
+        case string.split_once(string.trim(part), "=") {
+          Ok(#(n, value)) -> n <> "=" == name && same_key(value, key)
+          Error(Nil) -> False
+        }
+      })
+  }
+}
+
+fn get_page(site: Site, request: Request) -> Response {
+  case site.key {
+    option.None -> handle_with(site.db, ReadOnly, request)
+    Some(key) -> {
+      let given = case request.path, url.parse_query(request.query) {
+        "/", Ok(query) -> list.key_find(query, "key")
+        _, _ -> Error(Nil)
+      }
+      case given {
+        Ok(text) ->
+          case same_key(text, key) {
+            True ->
+              glust_http.Response(
+                303,
+                [
+                  #("location", "/"),
+                  #("set-cookie", cookie_name(site.port) <> "=" <> key <> "; HttpOnly; SameSite=Strict; Path=/"),
+                  #("content-type", "text/html; charset=utf-8"),
+                ],
+                bit_array.from_string(layout("Unlocked", "<p>The pages can now change data. <a href=\"/\">Go on</a>.</p>")),
+              )
+            False -> error_page(403, "That key is not the one this server printed when it started.")
+          }
+        Error(Nil) ->
+          case has_key_cookie(site, key, request) {
+            True -> handle_with(site.db, Unlocked(key), request)
+            False -> handle_with(site.db, Locked, request)
+          }
+      }
+    }
+  }
+}
+
+fn not_allowed(allow: String, message: String) -> Response {
+  glust_http.Response(..error_page(405, message), headers: [
+    #("allow", allow),
+    #("content-type", "text/html; charset=utf-8"),
+  ])
+}
+
+fn post(site: Site, key: String, request: Request) -> Response {
+  case same_origin(site, request), has_key_cookie(site, key, request) {
+    False, _ -> error_page(403, "A change must come from this server's own pages.")
+    _, False ->
+      error_page(403, "This browser does not have the key. Open the address that nabokov serve printed when it started, then try again.")
+    True, True ->
+      case form_of(request) {
+        Error(#(status, message)) -> error_page(status, message)
+        Ok(form) ->
+          case list.key_find(form, "key") {
+            Ok(given) ->
+              case same_key(given, key) {
+                True -> change(site.db, request.path, form)
+                False -> error_page(403, "The form's key is not this server's key. Reload the page and try again.")
+              }
+            Error(Nil) -> error_page(403, "The form has no key. Reload the page and try again.")
+          }
+      }
+  }
+}
+
+fn form_of(request: Request) -> Result(List(#(String, String)), #(Int, String)) {
+  let kind = result.unwrap(glust_http.header(request, "content-type"), "")
+  case string.starts_with(string.lowercase(kind), "application/x-www-form-urlencoded") {
+    False -> Error(#(415, "Send the form as application/x-www-form-urlencoded."))
+    True ->
+      case bit_array.to_string(request.body) {
+        Error(Nil) -> Error(#(400, "The form is not UTF-8 text."))
+        Ok(text) ->
+          case url.parse_query(text) {
+            Ok(form) -> Ok(form)
+            Error(Nil) -> Error(#(400, "The form has a broken %-escape."))
+          }
+      }
+  }
+}
+
+/// The changes the pages can ask for, by address.
+fn change(db: Connection, path: String, form: List(#(String, String))) -> Response {
+  case url.path_segments(path) {
+    Ok(["projects", name, "sources", reference, "artifacts"]) -> from_selection(db, name, reference, form)
+    Ok(["projects", name, "compositions", reference, "move"]) -> move(db, name, reference, form)
+    Ok(_) -> error_page(404, "Nothing can be changed at this address.")
+    Error(Nil) -> error_page(400, "The address has a broken %-escape.")
+  }
+}
+
+fn field(form: List(#(String, String)), name: String) -> Result(String, Response) {
+  case list.key_find(form, name) {
+    Ok(value) -> Ok(value)
+    Error(Nil) -> Error(error_page(400, "The form has no " <> name <> "."))
+  }
+}
+
+fn number_field(form: List(#(String, String)), name: String) -> Result(Int, Response) {
+  use text <- result.try(field(form, name))
+  case int.parse(string.trim(text)) {
+    Ok(n) -> Ok(n)
+    Error(Nil) -> Error(error_page(400, name <> " is a whole number, not " <> text))
+  }
+}
+
+fn respond(outcome: Result(Response, Response)) -> Response {
+  case outcome {
+    Ok(r) | Error(r) -> r
+  }
+}
+
+fn or_failure(found: Result(a, Failure)) -> Result(a, Response) {
+  result.map_error(found, failure_page)
+}
+
+fn see_other(location: String) -> Response {
+  glust_http.Response(
+    303,
+    [#("location", location), #("content-type", "text/html; charset=utf-8")],
+    bit_array.from_string(layout("Done", "<p><a href=\"" <> url.escape_html(location) <> "\">Go on</a>.</p>")),
+  )
+}
+
+/// N7.4: a new artifact whose text is the selected part of one message, with
+/// a span that says where it came from. The core checks that the quote is in
+/// that message exactly once.
+fn from_selection(db: Connection, name: String, reference: String, form: List(#(String, String))) -> Response {
+  respond({
+    use project <- result.try(or_failure(service.find_project(db, name)))
+    use found <- result.try(or_failure(service.find_source(db, project, reference)))
+    use message <- result.try(number_field(form, "message"))
+    use code <- result.try(field(form, "kind"))
+    use kind <- result.try(result.map_error(kinds.parse_kind(code), fn(m) { error_page(400, m) }))
+    use title <- result.try(field(form, "title"))
+    use quote <- result.try(field(form, "quote"))
+    // Browsers send a textarea's line breaks as CR LF; a pasted selection
+    // often ends with one.
+    let quote = string.trim(string.replace(quote, "\r\n", "\n"))
+    use _ <- result.try(case string.trim(title), quote {
+      "", _ -> Error(error_page(400, "Give the new artifact a title."))
+      _, "" -> Error(error_page(400, "Select or paste the part of the message to keep."))
+      _, _ -> Ok(Nil)
+    })
+    let input =
+      artifact.NewArtifact(kind, string.trim(title), "", kinds.Unverified, kinds.NotApplicable, [], [], details.none())
+    let ask =
+      service.SpanAsk(source.alias(found), span.Request(Some(message), option.None, option.None, Some(quote), option.None))
+    use #(made, _, _) <- result.try(
+      or_failure(service.capture_with_spans(db, project, input, [ask], service.context(kinds.Author))),
+    )
+    Ok(see_other(artifact_href(project.name, made)))
+  })
+}
+
+/// N7.5: move one item of a composition. The form carries the version the
+/// page showed; if the composition changed since, nothing is moved.
+fn move(db: Connection, name: String, reference: String, form: List(#(String, String))) -> Response {
+  respond({
+    use project <- result.try(or_failure(service.find_project(db, name)))
+    use c <- result.try(or_failure(service.find_composition(db, project, reference)))
+    use version <- result.try(number_field(form, "version"))
+    use from <- result.try(number_field(form, "from"))
+    use to <- result.try(number_field(form, "to"))
+    use _ <- result.try(case version == c.version {
+      True -> Ok(Nil)
+      False ->
+        Error(error_page(
+          409,
+          "This composition changed since the page was shown (it is now version "
+            <> int.to_string(c.version)
+            <> "). Reload the page and try again.",
+        ))
+    })
+    let alias = composition.alias(c)
+    use _ <- result.try(
+      or_failure(service.change_composition(db, project, alias, service.MoveItem(from, to), service.context(kinds.Author))),
+    )
+    Ok(see_other(project_href(project.name) <> "/compositions/" <> alias <> "#i" <> int.to_string(to)))
+  })
 }
 
 // Pages (pure) ----------------------------------------------------------------
@@ -667,7 +963,12 @@ pub fn sources_page(project: Project, sources: List(Source)) -> String {
 
 /// A source, and for an imported conversation its messages in order. Each
 /// message has an anchor (`#m3`) so a span can point at it.
-pub fn source_page(project: Project, s: Source, messages: option.Option(List(store.StoredMessage))) -> String {
+pub fn source_page(
+  project: Project,
+  s: Source,
+  messages: option.Option(List(store.StoredMessage)),
+  writes: Writes,
+) -> String {
   let optional = fn(label, value: option.Option(String)) {
     case value {
       Some(v) -> "<dt>" <> label <> "</dt><dd>" <> url.escape_html(v) <> "</dd>"
@@ -706,9 +1007,15 @@ pub fn source_page(project: Project, s: Source, messages: option.Option(List(sto
           <> when
           <> "</small></h3>"
           <> paragraphs(m.text)
+          <> selection_form(project, s, m.position, writes)
           <> "</section>"
         }),
       )
+      <> case writes {
+        Unlocked(_) -> selection_script
+        Locked -> "<p><small>" <> locked_note <> "</small></p>"
+        ReadOnly -> ""
+      }
   }
   layout(
     source.alias(s) <> " " <> s.title,
@@ -722,6 +1029,34 @@ pub fn source_page(project: Project, s: Source, messages: option.Option(List(sto
       <> paragraphs(s.notes)
       <> conversation,
   )
+}
+
+const locked_note = "To make changes from these pages, open the address that nabokov serve printed when it started (it ends with ?key=...)."
+
+/// N7.4: under each message, a form that makes an artifact from part of it.
+fn selection_form(project: Project, s: Source, position: Int, writes: Writes) -> String {
+  case writes {
+    Unlocked(key) ->
+      "<details><summary>Make an artifact from part of this message</summary><form method=\"post\" action=\""
+      <> source_href(project.name, s)
+      <> "/artifacts\">"
+      <> hidden("key", key)
+      <> hidden("message", int.to_string(position))
+      <> "<p><label>The part to keep (select it above, or paste it)<br><textarea name=\"quote\" rows=\"3\" cols=\"60\" required></textarea></label></p>"
+      <> "<p><label>Title <input name=\"title\" required></label> "
+      <> choice("kind", "Kind", list.map(kinds.all_kinds(), kinds.kind_code), kinds.kind_code(kinds.Idea))
+      <> " <button>Make artifact</button></p></form></details>"
+    _ -> ""
+  }
+}
+
+/// Selecting text in a message opens that message's form with the text in
+/// it. The text is only copied into the page's own form; nothing is sent
+/// until the button is pressed.
+const selection_script = "<script>function take(){var s=document.getSelection();if(!s||s.isCollapsed)return;var n=s.anchorNode,e=n.nodeType==1?n:n.parentElement,m=e&&e.closest('section[id^=m]');if(!m||e.closest('form'))return;var d=m.querySelector('details');if(!d)return;d.open=true;d.querySelector('textarea').value=s.toString().trim();}document.addEventListener('mouseup',take);document.addEventListener('keyup',take);</script>"
+
+fn hidden(name: String, value: String) -> String {
+  "<input type=\"hidden\" name=\"" <> name <> "\" value=\"" <> url.escape_html(value) <> "\">"
 }
 
 pub fn compositions_page(project: Project, found: List(Composition)) -> String {
@@ -753,7 +1088,31 @@ pub fn compositions_page(project: Project, found: List(Composition)) -> String {
 
 /// A composition read in order: a contents list, then each item's text as
 /// the composition shows it (its pinned revision, or the latest).
-pub fn composition_page(project: Project, c: Composition, views: List(service.ItemView)) -> String {
+pub fn composition_page(project: Project, c: Composition, views: List(service.ItemView), writes: Writes) -> String {
+  let count = list.length(views)
+  // N7.5: buttons that move an item one place up or down.
+  let mover = fn(v: service.ItemView, to: Int, label: String, sign: String) {
+    case writes {
+      Unlocked(key) if to >= 1 && to <= count ->
+        " <form class=\"move\" method=\"post\" action=\""
+        <> project_href(project.name)
+        <> "/compositions/"
+        <> composition.alias(c)
+        <> "/move\">"
+        <> hidden("key", key)
+        <> hidden("version", int.to_string(c.version))
+        <> hidden("from", int.to_string(v.position))
+        <> hidden("to", int.to_string(to))
+        <> "<button aria-label=\""
+        <> label
+        <> "\" title=\""
+        <> label
+        <> "\">"
+        <> sign
+        <> "</button></form>"
+      _ -> ""
+    }
+  }
   let state = fn(v: service.ItemView) {
     case v.item.pin {
       option.None -> "latest, revision " <> int.to_string(v.shown_revision)
@@ -775,7 +1134,10 @@ pub fn composition_page(project: Project, c: Composition, views: List(service.It
           <> v.alias
           <> ", "
           <> state(v)
-          <> "</small></li>"
+          <> "</small>"
+          <> mover(v, v.position - 1, "Move up", "&uarr;")
+          <> mover(v, v.position + 1, "Move down", "&darr;")
+          <> "</li>"
         }),
       )
       <> "</ol>"
@@ -821,6 +1183,10 @@ pub fn composition_page(project: Project, c: Composition, views: List(service.It
       <> "</p>"
       <> paragraphs(c.notes)
       <> contents
+      <> case writes, views {
+        Locked, [_, _, ..] -> "<p><small>" <> locked_note <> "</small></p>"
+        _, _ -> ""
+      }
       <> texts,
   )
 }
@@ -953,7 +1319,7 @@ fn layout(title: String, body: String) -> String {
   <> " - Nabokov</title><style>body{font-family:Georgia,serif;max-width:44em;margin:2em auto;padding:0 1em;line-height:1.5}"
   <> "table{border-collapse:collapse}td,th{padding:.2em .6em;text-align:left;border-bottom:1px solid #ddd}"
   <> "dl{display:grid;grid-template-columns:auto 1fr;gap:0 1em}dd{margin:0}small{color:#555}"
-  <> ".card{border:1px solid #ddd;border-radius:6px;padding:0 1em;margin:1em 0}.card h2{font-size:1.1em}pre{white-space:pre-wrap;background:#f6f6f6;padding:1em}</style></head><body>"
+  <> ".card{border:1px solid #ddd;border-radius:6px;padding:0 1em;margin:1em 0}.card h2{font-size:1.1em}form.move{display:inline}pre{white-space:pre-wrap;background:#f6f6f6;padding:1em}</style></head><body>"
   <> body
   <> "</body></html>"
 }

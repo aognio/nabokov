@@ -1,13 +1,13 @@
 //// Command-line arguments: positional words and `--flag value` options.
 //// `--json`, `--help`, `--force`, `--pin-current`, `--headings` and
-//// `--breaks` take no value. A flag given twice keeps every value.
+//// `--breaks` (and the other names in `switches`) take no value. A flag given twice keeps every value.
 import gleam/list
 
 pub type Args {
   Args(words: List(String), flags: List(#(String, String)))
 }
 
-const switches = ["json", "help", "force", "pin-current", "headings", "breaks", "include-private", "exclude-private", "replay"]
+const switches = ["json", "help", "force", "pin-current", "headings", "breaks", "include-private", "exclude-private", "replay", "read-only"]
 
 pub fn parse(raw: List(String)) -> Result(Args, String) {
   collect(raw, [], [])

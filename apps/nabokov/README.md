@@ -202,11 +202,12 @@ database is an error (exit 3), not a new empty database. `backup` and
 
 ## Web pages
 
-`nabokov serve` shows the repository in a browser, read-only:
+`nabokov serve` shows the repository in a browser:
 
 ```sh
-nabokov serve --db novel.db            # http://127.0.0.1:8080/
-nabokov serve --db novel.db --port 0   # any free port; the first line says which
+nabokov serve --db novel.db              # prints http://127.0.0.1:8080/?key=...
+nabokov serve --db novel.db --port 0     # any free port; the first line says which
+nabokov serve --db novel.db --read-only  # no page can change anything
 ```
 
 The pages are the project list (with counts), a project's artifacts (search,
@@ -220,10 +221,16 @@ page lists them, and each one reads in order: a contents list, then each
 item's text as the composition shows it (pinned revision or latest). The
 context inspector builds the context package an agent would get for an
 objective and some artifacts, and shows why each item is in it and what was
-left out. Private artifacts are never included from the web pages. It listens on 127.0.0.1 only, opens the database read-only,
-and answers only GET, so a page can never change the repository. There is no
-login: anyone on the same computer can read it while it runs. Stop it with
-Ctrl-C. `--requests N` stops it after N requests, for scripts.
+left out. Private artifacts are never included from the web pages.
+
+Two pages change the repository: under each message of a conversation, a
+form makes an artifact from the part you select (its "where it came from"
+points to that message), and arrows move the items of a composition. They
+need the key in the printed address; open that address once and the browser
+keeps it. It listens on 127.0.0.1 only. There is no login for reading:
+anyone on the same computer can read it while it runs. Stop it with Ctrl-C.
+`--requests N` stops it after N requests, for scripts. See
+[the web pages](../../docs/src/nabokov/web.md) for how the key works.
 
 ## Exporting a project
 
