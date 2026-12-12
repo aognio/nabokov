@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0091, see
+against the suite run of 2026-12-12 (Glust at patch 0093, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 82 of 82 suite cases pass, and all 196
+- Everything Nabokov uses works: 83 of 83 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0091: **82 of 82 pass**.
+Result on 2026-12-12, with patches 0001 to 0093: **83 of 83 pass**.
 
 | Case | Covers |
 |---|---|
@@ -145,6 +145,7 @@ Result on 2026-12-12, with patches 0001 to 0091: **82 of 82 pass**.
 | `labelled_arguments` | Record calls with positional, labelled and mixed arguments (patch 0030) |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
 | `modules` | Imports between modules |
+| `number_string_edges` | Edge cases with Gleam's own answers: division and `%` by zero give 0, `%` on negatives, `int.modulo`, `floor_divide`, `float.round(-2.5)`, `int.parse("+5")`, `float.parse("1")` is an error, negative `string.slice`, `split` and `replace` with an empty pattern (patch 0093), padding, `\u{0000}` in `echo`, a discarded tuple of Results with no rustc warning (patch 0092) |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
@@ -170,7 +171,7 @@ Result on 2026-12-12, with patches 0001 to 0091: **82 of 82 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0091. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0093. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -199,7 +200,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 91 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 93 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

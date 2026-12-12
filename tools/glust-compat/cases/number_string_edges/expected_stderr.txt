@@ -1,0 +1,32 @@
+[90msrc/number_string_edges.gleam:7[39m
+#(0, 0, -3, -1, 1)
+[90msrc/number_string_edges.gleam:8[39m
+#(Ok(1), Ok(-4), Ok(-1), Error(Nil))
+[90msrc/number_string_edges.gleam:9[39m
+#(0.0, -1.5, Ok(1.0), Error(Nil))
+[90msrc/number_string_edges.gleam:10[39m
+#(Ok(5), Ok(0), Error(Nil), Error(Nil), Error(Nil))
+[90msrc/number_string_edges.gleam:11[39m
+#(Error(Nil), Ok(1.5), Ok(-0.5), Error(Nil))
+[90msrc/number_string_edges.gleam:12[39m
+#("ll", "ello", "")
+[90msrc/number_string_edges.gleam:13[39m
+#(["a", "", "b"], ["a", "b", "c"], [""])
+[90msrc/number_string_edges.gleam:14[39m
+#("bbbbbb", "abc")
+[90msrc/number_string_edges.gleam:15[39m
+#("", "hel", "o world")
+[90msrc/number_string_edges.gleam:16[39m
+#("007", "abxyx", "long")
+[90msrc/number_string_edges.gleam:17[39m
+"line\nbreak\r\u{0000}end"
+[90msrc/number_string_edges.gleam:18[39m
+#("0", 5, 10, True)
+[90msrc/number_string_edges.gleam:19[39m
+#(3, -3, -2, -3.0, 3.0)
+[90msrc/number_string_edges.gleam:20[39m
+#(3.0, 1.5, -2.0, -1.0)
+[90msrc/number_string_edges.gleam:21[39m
+#(True, True, True)
+[90msrc/number_string_edges.gleam:22[39m
+#([97, 241], "añ")
