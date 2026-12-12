@@ -1,0 +1,20 @@
+[90msrc/opaque_and_aliases.gleam:36[39m
+3
+[90msrc/opaque_and_aliases.gleam:37[39m
+[3, 2, 1]
+[90msrc/opaque_and_aliases.gleam:38[39m
+Ok(5)
+[90msrc/opaque_and_aliases.gleam:39[39m
+6
+[90msrc/opaque_and_aliases.gleam:40[39m
+"stack"
+[90msrc/opaque_and_aliases.gleam:41[39m
+[6, 5, 4]
+[90msrc/opaque_and_aliases.gleam:42[39m
+#("b", 9)
+[90msrc/opaque_and_aliases.gleam:44[39m
+#("x", "y")
+[90msrc/opaque_and_aliases.gleam:45[39m
+True
+[90msrc/opaque_and_aliases.gleam:46[39m
+"10"
