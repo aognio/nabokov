@@ -116,6 +116,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0108 | A `utf8` string segment in a bit array pattern may hold escapes (`<<"\n":utf8, _:bytes>>`, `\u{..}`, `\"`); they are decoded to the real bytes instead of being refused. Found by probe round 68. Compat case `escape_patterns` |
 | 0109 | Three `glust-parser` unit tests read Gleam files from `/tmp/opencode/` on the author's machine and failed everywhere else; the files are now fixtures in the crate, and the cross-module test asserts what it infers instead of printing it. Test-only change (G0.26) |
 | 0110 | A failed `assert` or `let assert`, a `panic` or a `todo` is reported as `gleam run` reports it (layout of the Gleam compiler's `gleam@@main.erl`): `runtime error: let assert`, Gleam's own message, the unmatched value, and the Gleam module, function, file and line; exit status 1. It was a Rust panic naming the generated `.rs` file, with status 101. Only the crash's own frame is listed (G0.91). Compat case `crash_reports` |
+| 0111 | A bit array pattern may size a `bytes` segment with a variable bound earlier in the same pattern, or with `+ - *` of such variables and numbers, as in `<<len, text:bytes-size(len), rest:bytes>>`. It was refused as not a constant. The slice pattern ends at that segment and a small helper splits the rest at the size known at run time; too few bytes, or a negative size, do not match (part of G0.18). Compat case `length_prefixed` |
 
 Apply them with:
 

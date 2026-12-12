@@ -1,0 +1,242 @@
+From 916943e6557715c7779adbd69443cdd6477cdbd8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 18:34:09 +0000
+Subject: [PATCH] Match bytes segments whose size is known only at run time
+
+A bit array pattern such as `<<len, text:bytes-size(len), rest:bytes>>`
+(a length-prefixed string) was refused, because the size was not a
+constant. Gleam allows a size that is a variable bound earlier in the
+same pattern, or `+ - *` of such variables and numbers, or a block.
+
+A slice pattern cannot hold a size that is only known at run time, so
+the codegen now ends the slice pattern at such a segment, keeps the
+remaining bytes, and continues with a small helper `__bytes_split` that
+splits them at the computed size (no match when the size is negative or
+larger than what is left). The rest of the pattern applies to the bytes
+after the split, so later segments may also use variable sizes.
+
+Float, utf16/utf32 segments and int segments with a variable bit size
+are still refused with the same clear message.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/tests/glust_test.rs |  35 +++++++++
+ crates/glust-codegen/src/lib.rs      |   5 ++
+ crates/glust-codegen/src/typed.rs    | 104 +++++++++++++++++++++++++++
+ 3 files changed, 144 insertions(+)
+
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index d66ac0c..f563d37 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -259,6 +259,41 @@ fn utf8_codepoint_patterns_read_characters() {
+     assert_eq!(stdout, "97,233,8364,128512\n97,bad\nbad\n\"ok\"\nnone\n");
+ }
+ 
++/// A `bytes-size(n)` segment whose size is read earlier in the same pattern
++/// (a length-prefixed string) matches; too few bytes do not match. Glust
++/// used to refuse any size that was not a constant.
++#[test]
++fn length_prefixed_bytes_patterns_read_strings() {
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    std::fs::write(
++        project.join("src/testing.gleam"),
++        "import gleam/bit_array\nimport gleam/io\nimport gleam/string\n\nfn read(b: BitArray) -> List(String) {\n  case b {\n    <<len, text:bytes-size(len), rest:bytes>> ->\n      case bit_array.to_string(text) {\n        Ok(s) -> [s, ..read(rest)]\n        Error(_) -> [\"?\"]\n      }\n    <<>> -> []\n    _ -> [\"short\"]\n  }\n}\n\npub fn main() {\n  io.println(string.join(read(<<4, \"dawn\":utf8, 0, 6, \"harbor\":utf8>>), \",\"))\n  io.println(string.join(read(<<1, \"a\":utf8, 3, \"bc\":utf8>>), \",\"))\n}\n",
++    )
++    .unwrap();
++    let output = Command::new(env!("CARGO_BIN_EXE_glust"))
++        .args(["build", "--path"])
++        .arg(&project)
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .env("GLUST_BUILD_DIR", work.path().join("build"))
++        .output()
++        .expect("run glust");
++    let stderr = String::from_utf8_lossy(&output.stderr);
++    assert!(output.status.success(), "{stderr}");
++    let cargo = Command::new("cargo")
++        .args(["build", "-q"])
++        .current_dir(work.path().join("build"))
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .output()
++        .expect("run cargo");
++    assert!(cargo.status.success(), "{}", String::from_utf8_lossy(&cargo.stderr));
++    let run = Command::new(work.path().join("target/debug/testing"))
++        .output()
++        .expect("run the program");
++    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
++    assert_eq!(String::from_utf8_lossy(&run.stdout), "dawn,,harbor\na,short\n");
++}
++
+ /// A failed `let assert` is reported as `gleam run` reports it (the
+ /// Gleam compiler's `gleam@@main.erl`): Gleam's message, the unmatched
+ /// value, and the Gleam file, function and line, with exit status 1. It
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index e26f9b1..b98b78c 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -64,6 +64,9 @@ pub(crate) struct Context {
+     /// Whether the module's code calls `__utf8_split` (a `utf8_codepoint`
+     /// segment in a bit array pattern), which is then emitted.
+     pub(crate) uses_utf8_split: std::cell::Cell<bool>,
++    /// Whether `__bytes_split` is used (a `bytes-size(n)` segment whose
++    /// size is not a constant, in a bit array pattern).
++    pub(crate) uses_bytes_split: std::cell::Cell<bool>,
+     /// Whether the function being generated holds a `case` of function
+     /// type, whose arms are `Rc<dyn Fn>`; its type parameters are then
+     /// `'static` (see `typed::fn_case`).
+@@ -128,6 +131,7 @@ impl Context {
+             boxed_bindings: std::cell::RefCell::new(HashSet::new()),
+             uses_unbox: std::cell::Cell::new(false),
+             uses_utf8_split: std::cell::Cell::new(false),
++            uses_bytes_split: std::cell::Cell::new(false),
+             uses_dyn_fn: std::cell::Cell::new(false),
+             discards_result: std::cell::Cell::new(false),
+             callee: std::cell::Cell::new(false),
+@@ -177,6 +181,7 @@ impl Context {
+             boxed_bindings: std::cell::RefCell::new(HashSet::new()),
+             uses_unbox: std::cell::Cell::new(false),
+             uses_utf8_split: std::cell::Cell::new(false),
++            uses_bytes_split: std::cell::Cell::new(false),
+             uses_dyn_fn: std::cell::Cell::new(false),
+             discards_result: std::cell::Cell::new(false),
+             callee: std::cell::Cell::new(false),
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index a77fda4..19cde63 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -180,6 +180,17 @@ fn generate_typed_module_inner(
+     // A `utf8_codepoint` segment in a bit array pattern reads one UTF-8
+     // character off the front of a byte slice; invalid UTF-8 does not match,
+     // as on Erlang.
++    // A `bytes-size(n)` segment with a size known only at run time splits
++    // the rest of the bytes; too few bytes, or a negative size, do not
++    // match, as on Erlang.
++    if ctx.uses_bytes_split.get() {
++        out.push_line("#[allow(dead_code)]");
++        out.push_line("fn __bytes_split(bytes: &[u8], n: i64) -> Option<(&[u8], &[u8])> {");
++        out.push_line_indented("let n = usize::try_from(n).ok()?;".to_string());
++        out.push_line_indented("(n <= bytes.len()).then(|| bytes.split_at(n))".to_string());
++        out.push_line("}");
++    }
++
+     if ctx.uses_utf8_split.get() {
+         out.push_line("#[allow(dead_code)]");
+         out.push_line("fn __utf8_split(bytes: &[u8]) -> Option<(u32, &[u8])> {");
+@@ -3610,6 +3621,36 @@ impl<'a> PatternRender<'a> {
+                 }
+                 continue;
+             }
++            if let Some(size) = variable_byte_size(&segment.options) {
++                // `x:bytes-size(n)` with `n` known only when matching, often
++                // read earlier in the same pattern (`<<len, x:bytes-size(len),
++                // rest:bytes>>`). The bytes so far end this lift; the next
++                // one splits the rest at `n` bytes. The size is computed in
++                // the next lift's view, after this lift's prelude bound `len`.
++                let rest = format!("__vsr{}", self.counter);
++                self.counter += 1;
++                items.push(format!("{rest} @ .."));
++                self.lifts.push(Lift {
++                    guard_view: None,
++                    boxed: false,
++                    view: std::mem::replace(&mut view, format!("__bytes_split({rest}, {size})")),
++                    pattern: format!("{open}[{}]{close}", std::mem::take(&mut items).join(", ")),
++                    prelude: std::mem::take(&mut prelude),
++                });
++                self.ctx.uses_bytes_split.set(true);
++                let part = match segment.value.as_ref() {
++                    Pattern::Variable { name, .. } => {
++                        let name = crate::rust_ident(name);
++                        prelude.push_str(&format!("let {name}: std::vec::Vec<u8> = __vsb_{name}.to_vec(); "));
++                        format!("__vsb_{name}")
++                    }
++                    Pattern::Discard { .. } => "_".to_string(),
++                    _ => return Err(unsupported()),
++                };
++                open = format!("Some(({part}, ");
++                close = "))".to_string();
++                continue;
++            }
+             if matches!(segment.options.as_slice(), [gleam_core::ast::BitArrayOption::Utf8Codepoint { .. }]) {
+                 let rest = format!("__cpr{}", self.counter);
+                 self.counter += 1;
+@@ -5433,6 +5474,19 @@ mod tests {
+         assert!(code.contains("__bits.extend_from_slice(&(((n) as i64).to_le_bytes())[..2]);"), "{code}");
+     }
+ 
++    #[test]
++    fn bytes_segments_sized_at_run_time_split_the_rest() {
++        let code = compile(
++            "pub fn first(b: BitArray) -> BitArray {\n  case b {\n    <<len, text:bytes-size(len), _:bytes>> -> text\n    <<n, _:bytes-size(n * 2 - 1), rest:bytes>> -> rest\n    _ -> <<>>\n  }\n}\n",
++        );
++        assert!(code.contains("fn __bytes_split(bytes: &[u8], n: i64) -> Option<(&[u8], &[u8])> {"), "{code}");
++        assert!(
++            code.contains("let len = *__byte_len as i64; matches!(__bytes_split(__vsr1, *std::borrow::Borrow::<i64>::borrow(&len)), Some((__vsb_text, [..])))"),
++            "{code}"
++        );
++        assert!(code.contains("__bytes_split(__vsr1, (*std::borrow::Borrow::<i64>::borrow(&n) * 2i64) - 1i64)"), "{code}");
++    }
++
+     #[test]
+     fn utf8_codepoint_and_sized_bytes_segments_in_patterns() {
+         let code = compile(
+@@ -5761,6 +5815,56 @@ fn sized_bytes<V>(
+     (bits > 0 && bits % 8 == 0).then(|| (bits / 8) as usize)
+ }
+ 
++/// Rust code (an `i64`) for the size of a `bytes` segment whose size is not
++/// a constant: a variable, `+`, `-` or `*` of sizes, or a block. `None` for
++/// any other segment, including a constant size (see `sized_bytes`).
++fn variable_byte_size(options: &[gleam_core::ast::BitArrayOption<Pattern<Arc<Type>>>]) -> Option<String> {
++    use gleam_core::ast::{BitArrayOption, BitArraySize};
++    let mut bytes = false;
++    let mut size = None;
++    for option in options {
++        match option {
++            BitArrayOption::Bytes { .. } => bytes = true,
++            BitArrayOption::Size { value, .. } => match value.as_ref() {
++                Pattern::BitArraySize(size_value @ (BitArraySize::Variable { .. }
++                | BitArraySize::BinaryOperator { .. }
++                | BitArraySize::Block { .. })) => size = Some(size_value),
++                _ => return None,
++            },
++            _ => return None,
++        }
++    }
++    fn code(size: &BitArraySize<Arc<Type>>) -> Option<String> {
++        use gleam_core::ast::IntOperator;
++        Some(match size {
++            BitArraySize::Int { int_value, .. } => format!("{}i64", i64::try_from(int_value).ok()?),
++            // The variable may be a Gleam `Int` or a borrowed one.
++            BitArraySize::Variable { name, .. } => format!("*std::borrow::Borrow::<i64>::borrow(&{})", crate::rust_ident(name)),
++            BitArraySize::BinaryOperator { operator, left, right, .. } => {
++                let op = match operator {
++                    IntOperator::Add => "+",
++                    IntOperator::Subtract => "-",
++                    IntOperator::Multiply => "*",
++                    _ => return None,
++                };
++                let operand = |side: &BitArraySize<Arc<Type>>| -> Option<String> {
++                    let text = code(side)?;
++                    Some(match side {
++                        BitArraySize::BinaryOperator { .. } => format!("({text})"),
++                        _ => text,
++                    })
++                };
++                format!("{} {op} {}", operand(left)?, operand(right)?)
++            }
++            BitArraySize::Block { inner, .. } => code(inner)?,
++        })
++    }
++    if !bytes {
++        return None;
++    }
++    code(size?)
++}
++
+ /// The kind of a bit array segment. `size_of` reads a constant `size`
+ /// value; a size that is not a constant is not supported.
+ fn bit_segment_kind<V>(
+-- 
+2.43.0
+

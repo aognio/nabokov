@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0110, see
+against the suite run of 2026-12-12 (Glust at patch 0111, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 122 of 122 suite cases pass, and all 196
+- Everything Nabokov uses works: 123 of 123 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0110: **122 of 122 pass**.
+Result on 2026-12-12, with patches 0001 to 0111: **123 of 123 pass**.
 
 | Case | Covers |
 |---|---|
@@ -159,6 +159,7 @@ Result on 2026-12-12, with patches 0001 to 0110: **122 of 122 pass**.
 | `generic_containers` | An opaque generic stack used with two element types; a two-parameter record and a generic variant type mapped to another type; a type alias for a dict of lists; `option.then`, `or`, `values`, `all`; `result.all`, `partition`, `values`, `flatten`, `unwrap_both`, `lazy_or`; `list.try_map`, `key_find`, `index_fold` |
 | `outline_program` | A small scene outline tool in three modules (`outline/model`, `outline/parse` and main): parses lines of day, tags and text split by a bar with `use` and `result.try`, collects line errors with `result.partition`, an alternative pattern binding a shared label (`Character(name:) \| Place(name:)`), a module constant default, a stable sort into a timeline, a labelled capture as a filter, and tag counts in a dict |
 | `crash_reports` | A program that ends with a failed `let assert` (patch 0110): the report on standard error matches `gleam run` byte for byte, and the exit status is 1 (the case's `expected_exit.txt`). `let assert` on a list pattern with a message, `assert`, `todo as` and `panic as` sit in branches that do not run |
+| `length_prefixed` | Length-prefixed strings packed into a bit array and read back with `<<len:8, text:bytes-size(len), rest:bytes>>` (patch 0111); a size too large for what is left does not match; sizes written as `n + a - 5` and `{ 2 * 2 }` |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
@@ -210,12 +211,12 @@ Result on 2026-12-12, with patches 0001 to 0110: **122 of 122 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0110. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0111. Nabokov uses none
 of them.
 
 | Gap | What happens |
 |---|---|
-| Bit array segments whose size is not a constant whole number of bytes (such as `size(12)` or `size(n)`), `float`, `utf16`, `utf32` and `native` | Glust stops with "not supported yet". Integer segments of 8 to 64 bits, big or little, signed or not, work since patch 0071; `utf8_codepoint` and a constant `bytes-size(n)` in patterns since patch 0107 |
+| Bit array segments whose bit size is not a whole number of bytes or is held in a variable (such as `size(12)` or `int-size(n)`), `float`, `utf16`, `utf32` and `native` | Glust stops with "not supported yet". Integer segments of 8 to 64 bits, big or little, signed or not, work since patch 0071; `utf8_codepoint` and a constant `bytes-size(n)` in patterns since patch 0107; in patterns, `bytes-size` held in an earlier variable, or `+ - *` of variables and numbers, since patch 0111 |
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | When a float is written with an exponent | Glust follows Erlang's `io_lib_format:fwrite_g` from memory (patch 0076). The exponent forms match a Gleam compiler snapshot; the switch point (`1000.0` is `1.0e3`, `1024.0` stays) is not checked against a real Erlang |
 | `dict.group`, `list.shuffle`, `list.sample`, `int.random`, `float.random` | Not in Glust's stdlib yet. The random ones need a random source, and Glust adds no crate without its owner |
@@ -242,7 +243,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 110 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 111 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

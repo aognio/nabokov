@@ -1,0 +1,10 @@
+[90msrc/length_prefixed.gleam:28[39m
+"\u{0004}dawn\u{0000}\u{0006}harbor"
+[90msrc/length_prefixed.gleam:29[39m
+["dawn", "", "harbor"]
+[90msrc/length_prefixed.gleam:30[39m
+[]
+[90msrc/length_prefixed.gleam:31[39m
+["", "ok"]
+[90msrc/length_prefixed.gleam:33[39m
+#("hi", "\t")
