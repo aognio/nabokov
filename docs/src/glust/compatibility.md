@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0084, see
+against the suite run of 2026-12-12 (Glust at patch 0085, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 70 of 70 suite cases pass, and all 196
+- Everything Nabokov uses works: 73 of 73 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0084: **70 of 70 pass**.
+Result on 2026-12-12, with patches 0001 to 0085: **73 of 73 pass**.
 
 | Case | Covers |
 |---|---|
@@ -114,6 +114,9 @@ Result on 2026-12-12, with patches 0001 to 0084: **70 of 70 pass**.
 | `everyday_constants` | An opaque type in its own module, type aliases, record and list constants, a constant used again after `let Scene(title: t, ..) = opening` or a `case` on it (also one imported by name with `as`), label shorthand in patterns and constructors, `bool.guard` and `lazy_guard` with `use`, `bool.and`, `or`, `nand`, `nor`, `exclusive_or`, `exclusive_nor` (patches 0077, 0078) |
 | `everyday_phantoms` | Phantom types from another module (`Text(Draft)` and `Text(Final)`, with `pub type Draft` having no constructors), a function generic over the phantom stage, lists of phantom-typed values, a two-parameter generic record with `swap` and `map_first` by record update, a hand-written `traverse` with `use` and `result.try`/`result.map`, `compose` and `twice` returning closures, `Result(List(Option(Int)), String)` (patch 0083) |
 | `everyday_literals` | Integer literals with `_`, `0xFF`, `0o17`, `0b1010`; float literals with exponents; string escapes `\t`, `\"`, `\\`, `\f`, `\u{1F600}`, a combining accent, a line break typed inside a literal; labelled arguments in any order and mixed with positional ones, label shorthand in a constructor, `shift(_, by: 5)` captures, `list.fold(over:, from:, with:)`; integer division and remainder by zero and of negatives, `int.remainder`, `modulo`, `floor_divide`, `divide`, `to_base_string` and friends; `let assert ... as` with braces in the message (patch 0084) |
+| `everyday_use` | `use` with `result.try`, `bool.guard`, `list.fold` (two callback arguments), `list.map`, `list.find` and `list.each`; a function with no annotations whose types Gleam infers; a user type named `Error` beside `Result`'s `Error` |
+| `everyday_nesting` | Nested record update (`Book(..book, opening: Scene(..book.opening, ...))`), `Option` of records in patterns with label shorthand and a literal field, constants built from constants and `<>`, shadowing, a function called where it is written, nested tuple patterns, `let assert` on a nested record with a list pattern, sorting by two keys |
+| `large_data` | A 200,000-element list through `map`, `filter` and `fold`; 100,000 string appends by recursion and by `fold`; 100,000 `string_tree` appends (patch 0085); counting 50,000 words in a dict |
 | `everyday_machines` | A small state machine over a list of parsed beats: `case` on two subjects with a guard comparing them, record update with list prepends, `use` with `result.try` and `replace_error`, `list.sort` with `int.compare` and `order.lazy_break_tie`, `order.reverse`, `unzip`, `zip`, `window_by_2`, `sized_chunk`, `chunk`, `partition`, `key_find`, `key_set`, `find_map`, `scan`, `reduce`, `unique`, `interleave`, `order.negate`, a block as a value, `echo` of a variable used again (patch 0082). Expected output checked by hand against Gleam's rules |
 | `everyday_generics` | A generic `Tree(a)` built by `list.fold` and mapped to another type, a `Rule` record that holds a function and is called as `rule.check(text)`, a user type named `Box(a)` with record update, `relabel(_, "x")` captures, `option.unwrap`, `result.all`, `list.try_map`, `result.values` (patches 0079, 0080, 0081) |
 | `everyday_numbers` | Floats written as Gleam on Erlang writes them (`1000.0` is `1.0e3`, `0.00001` is `1.0e-5`, `1.0e300`) by `float.to_string`, `string.inspect` and `echo`; `float.divide(by:)` returning a `Result`; `to_precision`, `logarithm`, `exponential`, `loosely_compare`; the six bitwise `int` functions (patches 0075, 0076) |
@@ -158,7 +161,7 @@ Result on 2026-12-12, with patches 0001 to 0084: **70 of 70 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0084. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0085. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -187,7 +190,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 84 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 85 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

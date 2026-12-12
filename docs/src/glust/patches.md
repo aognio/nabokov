@@ -90,6 +90,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0082 | A variable or field printed by `echo` and used again (`echo names`, then `list.length(names)`) is cloned, as a call argument is, instead of moved into the echo. Unit test, fixture `typed_echo_reuse.gleam`, compat case `everyday_machines` |
 | 0083 | Phantom type parameters (used by no field, as `stage` in `type Text(stage) { Text(body: String) }`) are dropped from the Rust types: `Text(Draft)` is `Text`. Type definitions, inspect functions, types from other modules and a function's generics all skip them. A parameter used only by the type's own recursive field (`type Chain(a) { Chain(next: Result(Chain(a), Nil)) }`) is phantom too. Unit test, fixture `typed_phantom_types.gleam`, compat case `everyday_phantoms` |
 | 0084 | String literals keep what Gleam means: a line break typed inside a literal is written `\n` (it gained the emitter's indentation before), Gleam's `\f` is written `\u{0C}` (Rust has no `\f`), and a `let assert ... as "..."` message is a `panic!` argument, so `{n}` in it is text. Unit test, fixture `typed_string_literals.gleam`, compat case `everyday_literals` |
+| 0085 | `string_tree` is a shared tree of pieces (as Erlang's iodata is), so passing a tree on copies one pointer and `append` makes one node. Before, each append in a loop copied every piece so far: 100,000 appends took minutes, now milliseconds. Stdlib test, compat case `large_data` |
 
 Apply them with:
 
