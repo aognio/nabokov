@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0078, see
+against the suite run of 2026-12-12 (Glust at patch 0081, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 66 of 66 suite cases pass, and all 196
+- Everything Nabokov uses works: 67 of 67 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0078: **66 of 66 pass**.
+Result on 2026-12-12, with patches 0001 to 0081: **67 of 67 pass**.
 
 | Case | Covers |
 |---|---|
@@ -112,6 +112,7 @@ Result on 2026-12-12, with patches 0001 to 0078: **66 of 66 pass**.
 | `piped_tail_calls` | Self tail calls as the last pipeline step, `|> go(n - 1)` and `|> go(rest, _)`, 50 million rounds each (patch 0072) |
 | `everyday_patterns` | String prefix patterns, alternatives, guards with `&&`, label shorthand, `Heading(..)`, `as`, list shapes, multi-subject alternatives that bind the same name, bit array headers with `version:8`, `16`, `16-little`, `signed`, `size(32)` and literals like `300:16`, nested tuple-and-list patterns, an opaque type, module constants, `let assert` (patch 0071) |
 | `everyday_constants` | An opaque type in its own module, type aliases, record and list constants, a constant used again after `let Scene(title: t, ..) = opening` or a `case` on it (also one imported by name with `as`), label shorthand in patterns and constructors, `bool.guard` and `lazy_guard` with `use`, `bool.and`, `or`, `nand`, `nor`, `exclusive_or`, `exclusive_nor` (patches 0077, 0078) |
+| `everyday_generics` | A generic `Tree(a)` built by `list.fold` and mapped to another type, a `Rule` record that holds a function and is called as `rule.check(text)`, a user type named `Box(a)` with record update, `relabel(_, "x")` captures, `option.unwrap`, `result.all`, `list.try_map`, `result.values` (patches 0079, 0080, 0081) |
 | `everyday_numbers` | Floats written as Gleam on Erlang writes them (`1000.0` is `1.0e3`, `0.00001` is `1.0e-5`, `1.0e300`) by `float.to_string`, `string.inspect` and `echo`; `float.divide(by:)` returning a `Result`; `to_precision`, `logarithm`, `exponential`, `loosely_compare`; the six bitwise `int` functions (patches 0075, 0076) |
 | `everyday_collections` | `gleam/dict` and `gleam/set` with Gleam's labels (`delete(from:, delete:)`, `merge(into:, from:)`, `insert(into:, this:)`, `union(of:, and:)`, `difference(from:, minus:)` and more), `set.is_empty`, `set.each`, `dict.is_empty(dict.new())` with nothing fixing the types, sets inside records, `set.fold` inside `list.fold` with `dict.upsert` (patches 0073, 0074) |
 | `everyday_helpers` | Sorting with `order.break_tie` and `order.reverse` (stable), `gleam/option` helpers, `use` with `result.try`, `result.unwrap(or:)`, `result.partition` (reversed, as in Gleam), `try_recover`, `list.map_fold`, `fold_until`, `window`, `combination_pairs`, `key_pop`, `interleave`, `strict_zip`, `try_each` (patch 0069) |
@@ -154,7 +155,7 @@ Result on 2026-12-12, with patches 0001 to 0078: **66 of 66 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0078. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0081. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -167,7 +168,7 @@ of them.
 | Mutual recursion | A function calling itself in tail position runs as a loop, also as the last pipeline step (patch 0072). `even` calling `odd` calling `even` still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
-| Functions kept in lists, tuples or records | Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. See the open design question on function values |
+| Functions kept in lists, tuples or records | A record field holding a named function or a closure that captures nothing works (patches 0080, 0081). Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. See the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2`, `pair.map_both`, `pair.fold`, `pair.from`, `pair.inspect`, and `dict.update` with a `Result` callback (Gleam has `dict.upsert` with an `Option`) | Work under Glust but not in Gleam; avoid them in portable code |
 
 ## Risks
@@ -183,7 +184,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 78 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 81 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

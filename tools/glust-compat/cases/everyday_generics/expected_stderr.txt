@@ -1,0 +1,20 @@
+[90msrc/everyday_generics.gleam:55[39m
+[1, 2, 3, 5, 8, 9]
+[90msrc/everyday_generics.gleam:56[39m
+["1!", "2!", "3!", "5!", "8!", "9!"]
+[90msrc/everyday_generics.gleam:62[39m
+["short", "no digits"]
+[90msrc/everyday_generics.gleam:63[39m
+[]
+[90msrc/everyday_generics.gleam:65[39m
+[Box(1, Some("x")), Box(2, Some("x"))]
+[90msrc/everyday_generics.gleam:66[39m
+["none", "two"]
+[90msrc/everyday_generics.gleam:68[39m
+Error(Nil)
+[90msrc/everyday_generics.gleam:69[39m
+Ok([4, 5])
+[90msrc/everyday_generics.gleam:70[39m
+[1, 2]
+[90msrc/everyday_generics.gleam:72[39m
+"not empty, short, no digits"

@@ -84,6 +84,9 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0076 | Floats are written as Gleam on Erlang writes them (`io_lib_format:fwrite_g`): `1000.0` is `1.0e3`, `0.00001` is `1.0e-5`, and `float.to_string(1.0e300)` is `1.0e300`, not `1e300`. The switch rule is from memory of OTP. Unit test, compat case `everyday_numbers` |
 | 0077 | A module constant used again after a pattern matched it (`let Scene(..) = opening`, then `opening.words`) stays the constant (`opening()`). Gleam's variant inference turns it into a local variable, which Glust wrote as a bare name. Unit test, fixture `typed_narrowed_constants.gleam`, compat case `everyday_constants` |
 | 0078 | Adds `bool.and`, `or`, `nor`, `nand`, `exclusive_or`, `exclusive_nor`. Signatures from memory. Fixture `bools.gleam`, compat case `everyday_constants` |
+| 0079 | A user type named `Box`, `Vec`, `Option`, `Result` or `String` no longer hides Rust's own: boxing always writes `std::boxed::Box`, and the built-in types are written with their full `std::` path when the module defines a type of the same name. Two unit tests, fixtures `typed_named_box.gleam` and `typed_named_vec.gleam`, compat case `everyday_generics` |
+| 0080 | A function kept in a field is called through parentheses: `rule.check(text)` is `(rule.check)(text)` in Rust, and `pair.0(pair.1)` is `(pair.0)(pair.1)`. Unit test, fixture `typed_field_functions.gleam`, compat case `everyday_generics` |
+| 0081 | A type with a function field carries `#[allow(unpredictable_function_pointer_comparisons)]`, so its derived `==` builds without the rustc warning, as `==` does in Gleam. Unit test |
 
 Apply them with:
 

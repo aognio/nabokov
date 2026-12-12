@@ -1,0 +1,91 @@
+From 1b2e1c3f91bb4ba774255c8075a34af65aa9aed2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 00:41:45 +0000
+Subject: [PATCH] Call a function kept in a field through parentheses
+
+`rule.check(text)` calls the function in Rule's `check` field. Glust
+wrote it as is, and Rust reads `a.b(c)` as a method call, so it failed
+with E0599 "no method named check". The same held for `pair.0(x)`.
+
+A call whose callee is a field or tuple read is now written
+`(rule.check)(text)`.
+
+Regression tests: unit test
+a_function_in_a_field_is_called_through_parentheses fails without this
+change; fixture typed_field_functions.gleam covers both shapes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs              | 18 +++++++++++++++++-
+ .../tests/fixtures/typed_field_functions.gleam | 16 ++++++++++++++++
+ 2 files changed, 33 insertions(+), 1 deletion(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_field_functions.gleam
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 4ca2ffe..7c2bf52 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -1567,6 +1567,9 @@ fn render_call(
+     }
+ 
+     let named_callee = is_named_function(fun);
++    // `rule.check(text)` calls a function kept in a field; Rust reads
++    // `a.b(c)` as a method call, so the field needs parentheses.
++    let field_callee = is_field_access(fun);
+     ctx.callee.set(true);
+     let fun = expr_to_rust(fun, generics, ctx);
+     ctx.callee.set(false);
+@@ -1585,7 +1588,11 @@ fn render_call(
+     // An immediately-invoked closure (`a |> f(_, ...)` desugars to one) needs
+     // parentheses: `(move |x| { ... })(_pipe)`, also when it is the block
+     // that clones its captures (`({ let a = a.clone(); move |x| ... })(_pipe)`).
+-    let fun = if fun.starts_with('|') || fun.starts_with("move |") || fun.starts_with('{') {
++    let fun = if field_callee
++        || fun.starts_with('|')
++        || fun.starts_with("move |")
++        || fun.starts_with('{')
++    {
+         format!("({fun})")
+     } else {
+         fun
+@@ -5111,6 +5118,15 @@ mod tests {
+         assert!(code.contains("pub fn first_x(ps: std::vec::Vec<Vec>) -> f64"), "{code}");
+     }
+ 
++    #[test]
++    fn a_function_in_a_field_is_called_through_parentheses() {
++        let code = compile(
++            "pub type Rule {\n  Rule(name: String, check: fn(String) -> Bool)\n}\n\npub fn passes(rule: Rule, text: String) -> Bool {\n  rule.check(text)\n}\n\npub fn first(pair: #(fn(Int) -> Int, Int)) -> Int {\n  pair.0(pair.1)\n}\n",
++        );
++        assert!(code.contains("(rule.check)(text"), "{code}");
++        assert!(code.contains("(pair.0)(pair.1"), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+diff --git a/crates/glust-codegen/tests/fixtures/typed_field_functions.gleam b/crates/glust-codegen/tests/fixtures/typed_field_functions.gleam
+new file mode 100644
+index 0000000..946d73e
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_field_functions.gleam
+@@ -0,0 +1,16 @@
++//// Calling a function kept in a record field or a tuple (patch 0080).
++pub type Rule {
++  Rule(name: String, check: fn(String) -> Bool)
++}
++
++pub fn passes(rule: Rule, text: String) -> Bool {
++  rule.check(text)
++}
++
++pub fn not_empty() -> Rule {
++  Rule("not empty", fn(s) { s != "" })
++}
++
++pub fn apply_pair(pair: #(fn(Int) -> Int, Int)) -> Int {
++  pair.0(pair.1)
++}
+-- 
+2.43.0
+
