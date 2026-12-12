@@ -1,0 +1,10 @@
+[90msrc/function_values.gleam:42[39m
+[True, False, False, True]
+[90msrc/function_values.gleam:48[39m
+64
+[90msrc/function_values.gleam:49[39m
+["root", "a", "b", "b1"]
+[90msrc/function_values.gleam:65[39m
+#(3, -2)
+[90msrc/function_values.gleam:66[39m
+"tab\there 😀 \"q\""
