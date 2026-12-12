@@ -47,6 +47,11 @@ EXAMPLES = [
     ("composition_add_item", {"project": "Lighthouse", "composition": "CMP-000001", "artifact": "SCN-000002",
                               "note": "Opens the chapter."}),
     ("composition_get", {"project": "Lighthouse", "composition": "CMP-000001"}),
+    ("entity_create", {"project": "Lighthouse", "kind": "character", "name": "The keeper",
+                       "reality": "fictional", "aliases": ["Old Tom"],
+                       "notes": "Keeps the lamp and the ledger."}),
+    ("entity_mention", {"project": "Lighthouse", "entity": "CHR-000001", "artifact": "SCN-000002"}),
+    ("entity_get", {"project": "Lighthouse", "query": "tom"}),
     ("context_build", {"project": "Lighthouse", "objective": "Draft the scene after the storm",
                        "artifacts": ["SCN-000002"], "max_context_tokens": 1500}),
 ]

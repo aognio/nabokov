@@ -118,7 +118,7 @@ and printed text. Both now print JSON.
 
 ## MCP tools (FR-CON-003)
 
-Each of the 19 MCP tools has two contracts under `mcp/`: one for its
+Each of the 22 MCP tools has two contracts under `mcp/`: one for its
 arguments and one for the `structuredContent` of its answer.
 
 | Tool | Arguments | Answer |

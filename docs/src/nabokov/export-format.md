@@ -114,8 +114,9 @@ Ordered by number. Fields: `alias` (such as `CHR-000001`), `id`, `number`,
 the real entity a fictional one is based on, or `null`), `notes`,
 `created_by`, `created_at`, `updated_at`, `names` in the order they were
 added (`kind`: `alias`, `historical` or `external_id`, and `value`), and
-`mentions` by artifact number (`artifact`, `artifact_id`, and `via`:
-`author` or `tag:FACET:VALUE` for a promoted tag).
+`mentions` by artifact number (`artifact`, `artifact_id`, and `via`: who
+attached it, `author` or `agent:NAME`, or `tag:FACET:VALUE` for a promoted
+tag).
 
 ## events.jsonl
 

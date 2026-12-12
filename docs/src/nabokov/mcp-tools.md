@@ -1048,6 +1048,195 @@ Structured reply:
 }
 ```
 
+## `entity_create`
+
+Create an entity of the codex. A real person and their fictional version are two entities: create the fictional one with based_on naming the real one; entities are never merged. Search first with entity_get, so that an entity is not made twice.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `kind` | one of `person`, `character`, `organization`, `location`, `event`, `technology`, `concept`, `object`, `institution` | yes | What the entity is. |
+| `name` | string | yes | The canonical name. |
+| `reality` | one of `real`, `fictional` | yes | Whether it is real or fictional. |
+| `aliases` | array | no | Other names it goes by. |
+| `historical_names` | array | no | Names it had before. |
+| `external_ids` | array | no | Ids in other catalogues, such as a Wikidata id. |
+| `notes` | string | no | Optional notes. |
+| `based_on` | string | no | For a fictional entity: the real entity it is based on (PER-000001, number or id). |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "kind": "character",
+  "name": "The keeper",
+  "reality": "fictional",
+  "aliases": [
+    "Old Tom"
+  ],
+  "notes": "Keeps the lamp and the ledger."
+}
+```
+
+Reply text:
+
+```text
+created CHR-000001  character  fictional  The keeper
+```
+
+Structured reply:
+
+```json
+{
+  "entity": {
+    "entity_id": "<id>",
+    "number": 1,
+    "alias": "CHR-000001",
+    "kind": "character",
+    "name": "The keeper",
+    "names": [
+      {
+        "kind": "alias",
+        "value": "Old Tom"
+      }
+    ],
+    "reality": "fictional",
+    "based_on": null,
+    "notes": "Keeps the lamp and the ledger.",
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "mentions": []
+  }
+}
+```
+
+## `entity_mention`
+
+Record that an artifact mentions an entity. Nothing about the artifact changes. A mention already recorded is refused.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `entity` | string | yes | The entity's alias (CHR-000001), number or id. |
+| `artifact` | string | yes | The artifact's alias (SCN-000012), number or id. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "entity": "CHR-000001",
+  "artifact": "SCN-000002"
+}
+```
+
+Reply text:
+
+```text
+SCN-000002 now mentions CHR-000001 The keeper
+```
+
+Structured reply:
+
+```json
+{
+  "entity": {
+    "entity_id": "<id>",
+    "number": 1,
+    "alias": "CHR-000001",
+    "kind": "character",
+    "name": "The keeper",
+    "names": [
+      {
+        "kind": "alias",
+        "value": "Old Tom"
+      }
+    ],
+    "reality": "fictional",
+    "based_on": null,
+    "notes": "Keeps the lamp and the ledger.",
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "mentions": [
+      {
+        "artifact_id": "<id>",
+        "alias": "SCN-000002",
+        "title": "Storm night",
+        "via": "agent:docs"
+      }
+    ]
+  }
+}
+```
+
+## `entity_get`
+
+Find entities of the codex: the people, characters, places, organizations and ideas the novel is about, each real or fictional. Give reference for one entity (CHR-000001, 1 or its id), query to search every name (canonical names, aliases, historical names and external ids; case and spacing do not count), or neither to list them, optionally of one kind. Each entity comes with the artifacts that mention it and how each was attached.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `reference` | string | no | One entity: its alias (CHR-000001), number or id. |
+| `query` | string | no | Words to find in any of the entity's names. |
+| `kind` | one of `person`, `character`, `organization`, `location`, `event`, `technology`, `concept`, `object`, `institution` | no | Only entities of this kind. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "query": "tom"
+}
+```
+
+Reply text:
+
+```text
+CHR-000001  character  fictional  The keeper  (as Old Tom)
+```
+
+Structured reply:
+
+```json
+{
+  "entities": [
+    {
+      "entity": {
+        "entity_id": "<id>",
+        "number": 1,
+        "alias": "CHR-000001",
+        "kind": "character",
+        "name": "The keeper",
+        "names": [
+          {
+            "kind": "alias",
+            "value": "Old Tom"
+          }
+        ],
+        "reality": "fictional",
+        "based_on": null,
+        "notes": "Keeps the lamp and the ledger.",
+        "created_by": "agent:docs",
+        "created_at": "<time>",
+        "updated_at": "<time>",
+        "mentions": [
+          {
+            "artifact_id": "<id>",
+            "alias": "SCN-000002",
+            "title": "Storm night",
+            "via": "agent:docs"
+          }
+        ]
+      },
+      "matched": "Old Tom"
+    }
+  ]
+}
+```
+
 ## `context_build`
 
 Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for, and every omission is listed with its reason. Returns the package as Markdown text and as JSON.

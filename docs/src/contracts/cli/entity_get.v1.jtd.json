@@ -96,7 +96,7 @@
           "via": {
             "type": "string",
             "metadata": {
-              "description": "author, or tag:<facet>:<value>"
+              "description": "who attached it (author or agent:<name>), or tag:<facet>:<value>"
             }
           }
         }

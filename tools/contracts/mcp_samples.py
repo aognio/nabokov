@@ -75,6 +75,16 @@ CALLS = [
         "project": P, "composition": "CMP-000001", "artifact": "IDE-000001", "position": 1}),
     ("composition_get", "composition_get", {"project": P, "composition": "CMP-000001"}),
     ("composition_get@all", "composition_get", {"project": P}),
+    ("entity_create", "entity_create", {
+        "project": P, "kind": "person", "name": "Vera Example", "reality": "real",
+        "aliases": ["V. Example"], "external_ids": ["Q0"]}),
+    ("entity_create@fictional", "entity_create", {
+        "project": P, "kind": "character", "name": "Vera", "reality": "fictional", "based_on": "PER-000001",
+        "historical_names": ["Vera Keeper"], "notes": "The keeper's sister."}),
+    ("entity_mention", "entity_mention", {"project": P, "entity": "CHR-000002", "artifact": "CHR-000005"}),
+    ("entity_get", "entity_get", {"project": P, "reference": "CHR-000002"}),
+    ("entity_get@query", "entity_get", {"project": P, "query": "keeper"}),
+    ("entity_get@all", "entity_get", {"project": P, "kind": "person"}),
     ("context_build", "context_build", {"project": P, "objective": "Write the ferry scene",
                                         "artifacts": ["SCN-000003"], "depth": 2}),
     ("context_build@tight", "context_build", {"project": P, "objective": "Write the ferry scene",

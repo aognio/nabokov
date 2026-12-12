@@ -9,7 +9,7 @@
     "via": {
       "type": "string",
       "metadata": {
-        "description": "how it was attached: author, or tag:<facet>:<value> for a promoted tag"
+        "description": "how it was attached: who did it (author or agent:<name>), or tag:<facet>:<value> for a promoted tag"
       }
     }
   },

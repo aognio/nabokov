@@ -1601,7 +1601,8 @@ pub fn change_entity_names(
   }
 }
 
-/// The artifact mentions the entity, attached by the author.
+/// The artifact mentions the entity, attached by whoever acts: `via` is
+/// their actor code (author, or agent:NAME).
 pub fn mention_entity(
   db: Connection,
   project: Project,
@@ -1615,7 +1616,8 @@ pub fn mention_entity(
   case list.any(already, fn(other) { other.id == e.id }) {
     True -> Error(Refused(artifact.alias(a) <> " already mentions " <> entity.alias(e)))
     False -> {
-      let m = store.Mention(a.id, "author", ctx.now, entity.mention(ctx, e, a.id, "author", glust_uuid.v7()))
+      let via = kinds.actor_code(ctx.actor)
+      let m = store.Mention(a.id, via, ctx.now, entity.mention(ctx, e, a.id, via, glust_uuid.v7()))
       case store.add_mentions(db, e, [m]) {
         Ok(_) -> Ok(#(e, a))
         Error(message) -> Error(Storage(message))
@@ -1735,4 +1737,28 @@ pub fn promote_tag(
       Ok(#(made, list.length(tagged)))
     }
   }
+}
+
+/// An entity with the artifacts that mention it, as one JSON object: the
+/// entity's fields, then `mentions` by artifact number. The command line
+/// (`entity get --json`) and MCP show the same object.
+pub fn entity_view(db: Connection, project: Project, e: Entity) -> Result(json.Json, Failure) {
+  use mentions <- then(mentions_of(db, project, e))
+  let assert json.JObject(fields) = entity.snapshot(e)
+  let listed =
+    list.map(mentions, fn(pair) {
+      let #(a, via) = pair
+      json.JObject([
+        #("artifact_id", json.JString(a.id)),
+        #("alias", json.JString(artifact.alias(a))),
+        #("title", json.JString(a.title)),
+        #("via", json.JString(via)),
+      ])
+    })
+  Ok(json.JObject(list.append(fields, [#("mentions", json.JArray(listed))])))
+}
+
+/// One line for an entity: alias, kind, reality and name.
+pub fn entity_line(e: Entity) -> String {
+  entity.alias(e) <> "  " <> entity.kind_code(e.kind) <> "  " <> entity.reality_code(e.reality) <> "  " <> e.name
 }

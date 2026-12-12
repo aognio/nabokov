@@ -357,7 +357,7 @@ CREATE INDEX entity_names_folded ON entity_names(folded);
 
 ### `entity_mentions`
 
-Which artifacts mention which entities (FR-ENT-004). `via` says how: `author`, or `tag:<facet>:<value>` for a promoted tag.
+Which artifacts mention which entities (FR-ENT-004). `via` says how: who attached it (`author` or `agent:NAME`), or `tag:<facet>:<value>` for a promoted tag.
 
 ```sql
 CREATE TABLE entity_mentions (

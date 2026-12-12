@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    }
+  },
+  "optionalProperties": {
+    "reference": {
+      "type": "string",
+      "metadata": {
+        "description": "One entity: its alias (CHR-000001), number or id."
+      }
+    },
+    "query": {
+      "type": "string",
+      "metadata": {
+        "description": "Words to find in any of the entity's names."
+      }
+    },
+    "kind": {
+      "enum": [
+        "person",
+        "character",
+        "organization",
+        "location",
+        "event",
+        "technology",
+        "concept",
+        "object",
+        "institution"
+      ],
+      "metadata": {
+        "description": "Only entities of this kind."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `entity_get`."
+  }
+}

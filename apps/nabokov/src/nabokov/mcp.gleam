@@ -33,6 +33,7 @@ import nabokov_core/context as context_package
 import nabokov_core/composition
 import nabokov_core/conversation
 import nabokov_core/details
+import nabokov_core/entity
 import nabokov_core/filter.{Filter}
 import nabokov_core/json as nabokov_json
 import nabokov_core/kinds
@@ -352,6 +353,49 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
       ),
     ),
     ToolSpec(
+      name: "entity_get",
+      description: "Find entities of the codex: the people, characters, places, organizations and ideas the novel is about, each real or fictional. Give reference for one entity (CHR-000001, 1 or its id), query to search every name (canonical names, aliases, historical names and external ids; case and spacing do not count), or neither to list them, optionally of one kind. Each entity comes with the artifacts that mention it and how each was attached.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("One entity: its alias (CHR-000001), number or id.")),
+          #("query", string_schema("Words to find in any of the entity's names.")),
+          #("kind", enum_schema("Only entities of this kind.", list.map(entity.all_kinds(), entity.kind_code))),
+        ],
+        ["project"],
+      ),
+    ),
+    ToolSpec(
+      name: "entity_create",
+      description: "Create an entity of the codex. A real person and their fictional version are two entities: create the fictional one with based_on naming the real one; entities are never merged. Search first with entity_get, so that an entity is not made twice.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("kind", enum_schema("What the entity is.", list.map(entity.all_kinds(), entity.kind_code))),
+          #("name", string_schema("The canonical name.")),
+          #("reality", enum_schema("Whether it is real or fictional.", ["real", "fictional"])),
+          #("aliases", string_array_schema("Other names it goes by.")),
+          #("historical_names", string_array_schema("Names it had before.")),
+          #("external_ids", string_array_schema("Ids in other catalogues, such as a Wikidata id.")),
+          #("notes", string_schema("Optional notes.")),
+          #("based_on", string_schema("For a fictional entity: the real entity it is based on (PER-000001, number or id).")),
+        ],
+        ["project", "kind", "name", "reality"],
+      ),
+    ),
+    ToolSpec(
+      name: "entity_mention",
+      description: "Record that an artifact mentions an entity. Nothing about the artifact changes. A mention already recorded is refused.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("entity", string_schema("The entity's alias (CHR-000001), number or id.")),
+          #("artifact", string_schema("The artifact's alias (SCN-000012), number or id.")),
+        ],
+        ["project", "entity", "artifact"],
+      ),
+    ),
+    ToolSpec(
       name: "context_build",
       description: "Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for, and every omission is listed with its reason. Returns the package as Markdown text and as JSON.",
       input_schema: object_schema(
@@ -527,6 +571,10 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
       with_project(db, arguments, fn(project) { composition_add_item(db, session, project, arguments) })
     "composition_get" -> with_project(db, arguments, fn(project) { composition_get(db, project, arguments) })
     "context_build" -> with_project(db, arguments, fn(project) { context_build(db, project, arguments) })
+    "entity_get" -> with_project(db, arguments, fn(project) { entity_get(db, project, arguments) })
+    "entity_create" -> with_project(db, arguments, fn(project) { entity_create(db, session, project, arguments) })
+    "entity_mention" ->
+      with_project(db, arguments, fn(project) { entity_mention(db, session, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -1213,6 +1261,90 @@ fn tag_list(arguments: Json, name: String) -> Result(List(artifact.Tag), String)
       })
     Ok(_) -> Error(name <> " must be a list of strings")
   }
+}
+
+fn entity_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(optional_string(arguments, "reference"))
+  use query <- argument(optional_string(arguments, "query"))
+  use kind <- argument(optional_string(arguments, "kind"))
+  case reference, query {
+    Some(_), Some(_) -> mcp_protocol.BadArguments("give reference or query, not both")
+    Some(r), None -> {
+      use found <- done(service.find_entity(db, project, r))
+      entities_result(db, project, [#(found, found.name)])
+    }
+    None, Some(q) -> {
+      use found <- done(service.search_entities(db, project, q))
+      let kept = case kind {
+        Some(k) -> list.filter(found, fn(pair) { entity.kind_code({ pair.0 }.kind) == k })
+        None -> found
+      }
+      entities_result(db, project, kept)
+    }
+    None, None -> {
+      use all <- done(service.list_entities(db, project, option.unwrap(kind, "")))
+      entities_result(db, project, list.map(all, fn(e) { #(e, e.name) }))
+    }
+  }
+}
+
+fn entities_result(db: Connection, project: Project, found: List(#(entity.Entity, String))) -> ToolOutcome {
+  use views <- done(
+    list.try_map(found, fn(pair) {
+      case service.entity_view(db, project, pair.0) {
+        Ok(view) -> Ok(nabokov_json.JObject([#("entity", view), #("matched", nabokov_json.JString(pair.1))]))
+        Error(f) -> Error(f)
+      }
+    }),
+  )
+  let text = case found {
+    [] -> "no entities"
+    _ ->
+      string.join(
+        list.map(found, fn(pair) {
+          case pair.1 == { pair.0 }.name {
+            True -> service.entity_line(pair.0)
+            False -> service.entity_line(pair.0) <> "  (as " <> pair.1 <> ")"
+          }
+        }),
+        "\n",
+      )
+  }
+  structured(text, glust_json.Object([#("entities", json_bridge.to_glue(nabokov_json.JArray(views)))]))
+}
+
+fn entity_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use kind <- argument(required_string(arguments, "kind"))
+  use name <- argument(required_string(arguments, "name"))
+  use reality <- argument(required_string(arguments, "reality"))
+  use aliases <- argument(string_list(arguments, "aliases", fn(v) { Ok(entity.Name(entity.Alias, v)) }))
+  use historical <- argument(string_list(arguments, "historical_names", fn(v) { Ok(entity.Name(entity.HistoricalName, v)) }))
+  use external <- argument(string_list(arguments, "external_ids", fn(v) { Ok(entity.Name(entity.ExternalId, v)) }))
+  use notes <- argument(optional_string(arguments, "notes"))
+  use based_on <- argument(optional_string(arguments, "based_on"))
+  let ask =
+    service.EntityAsk(
+      kind: kind,
+      name: name,
+      reality: reality,
+      names: list.flatten([aliases, historical, external]),
+      notes: option.unwrap(notes, ""),
+      based_on: based_on,
+    )
+  use made <- done(service.create_entity(db, project, ask, service.context(actor(session))))
+  entity_result(db, project, "created " <> service.entity_line(made), made)
+}
+
+fn entity_mention(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "entity"))
+  use artifact_ref <- argument(required_string(arguments, "artifact"))
+  use #(e, a) <- done(service.mention_entity(db, project, reference, artifact_ref, service.context(actor(session))))
+  entity_result(db, project, artifact.alias(a) <> " now mentions " <> entity.alias(e) <> " " <> e.name, e)
+}
+
+fn entity_result(db: Connection, project: Project, headline: String, e: entity.Entity) -> ToolOutcome {
+  use view <- done(service.entity_view(db, project, e))
+  structured(headline, glust_json.Object([#("entity", json_bridge.to_glue(view))]))
 }
 
 fn required_string(arguments: Json, name: String) -> Result(String, String) {

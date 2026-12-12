@@ -1,0 +1,25 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "entity": {
+      "type": "string",
+      "metadata": {
+        "description": "The entity's alias (CHR-000001), number or id."
+      }
+    },
+    "artifact": {
+      "type": "string",
+      "metadata": {
+        "description": "The artifact's alias (SCN-000012), number or id."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `entity_mention`."
+  }
+}

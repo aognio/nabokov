@@ -202,11 +202,11 @@ fictional unless `--reality` says otherwise; any other kind needs
 and the tag value is kept as an alias. If an entity already has the name,
 promotion is refused and points to `--into ENT`, which attaches the tagged
 artifacts to that entity instead. `entity get` shows each attached artifact
-and how it was attached (`author`, or `tag:character:Ilse`).
+and how it was attached (`author`, `agent:NAME`, or `tag:character:Ilse`).
 
-Not built yet: relationships between entities (N8.2), entities in the
-export and in `doctor --replay`, MCP tools and web pages for entities
-(N8.6).
+Entities are in the project export (`entities.jsonl`). Not built yet:
+relationships between entities (N8.2), entities in `doctor --replay`, MCP
+tools and web pages for entities (N8.6).
 
 ## Comparing and restoring revisions
 
@@ -279,7 +279,7 @@ anyone on the same computer can read it while it runs. Stop it with Ctrl-C.
 
 `export DIR` writes the whole project to a new folder as plain files: each
 artifact as Markdown with YAML front matter, and JSON Lines for every
-revision, link, source, message, span, composition and event, with a
+revision, link, source, message, span, composition, entity and event, with a
 `manifest.json` that holds a SHA-256 for every file. The folder can be read
 without Nabokov; `docs/src/nabokov/export-format.md` (in the book: "The export format")
 describes every file. `--exclude-private` leaves out private material. The

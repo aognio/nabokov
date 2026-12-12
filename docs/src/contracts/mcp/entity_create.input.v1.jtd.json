@@ -1,0 +1,82 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "kind": {
+      "enum": [
+        "person",
+        "character",
+        "organization",
+        "location",
+        "event",
+        "technology",
+        "concept",
+        "object",
+        "institution"
+      ],
+      "metadata": {
+        "description": "What the entity is."
+      }
+    },
+    "name": {
+      "type": "string",
+      "metadata": {
+        "description": "The canonical name."
+      }
+    },
+    "reality": {
+      "enum": [
+        "real",
+        "fictional"
+      ],
+      "metadata": {
+        "description": "Whether it is real or fictional."
+      }
+    }
+  },
+  "optionalProperties": {
+    "aliases": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Other names it goes by."
+      }
+    },
+    "historical_names": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Names it had before."
+      }
+    },
+    "external_ids": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Ids in other catalogues, such as a Wikidata id."
+      }
+    },
+    "notes": {
+      "type": "string",
+      "metadata": {
+        "description": "Optional notes."
+      }
+    },
+    "based_on": {
+      "type": "string",
+      "metadata": {
+        "description": "For a fictional entity: the real entity it is based on (PER-000001, number or id)."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `entity_create`."
+  }
+}

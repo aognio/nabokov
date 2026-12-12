@@ -247,7 +247,8 @@ pub fn change_names(
   }
 }
 
-/// An artifact mentions an entity (FR-ENT-004). `via` says how: "author",
+/// An artifact mentions an entity (FR-ENT-004). `via` says how: the actor
+/// who attached it ("author", "agent:NAME"),
 /// or "tag:character:Ilse" for a promotion.
 pub fn mention(ctx: Context, e: Entity, artifact_id: String, via: String, event_id: String) -> DomainEvent {
   event.new(

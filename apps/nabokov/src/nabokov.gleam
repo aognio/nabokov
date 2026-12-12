@@ -2206,58 +2206,48 @@ fn search_entities(db: Connection, project: store.Project, words: String, a: Arg
 }
 
 fn entity_line(e: Entity) -> String {
-  entity.alias(e) <> "  " <> entity.kind_code(e.kind) <> "  " <> entity.reality_code(e.reality) <> "  " <> e.name
+  service.entity_line(e)
 }
 
 fn show_entity(db: Connection, project: store.Project, e: Entity, a: Args) -> Result(String, Failure) {
-  case service.mentions_of(db, project, e) {
-    Error(f) -> Error(f)
-    Ok(mentions) ->
-      case args.has(a, "json") {
-        True -> {
-          let assert json.JObject(fields) = entity.snapshot(e)
-          let listed =
-            list.map(mentions, fn(pair) {
-              let #(art, via) = pair
-              json.JObject([
-                #("artifact_id", json.JString(art.id)),
-                #("alias", json.JString(artifact.alias(art))),
-                #("title", json.JString(art.title)),
-                #("via", json.JString(via)),
-              ])
-            })
-          Ok(json.to_string(json.JObject(list.append(fields, [#("mentions", json.JArray(listed))]))))
-        }
-        False -> {
-          let base = case e.based_on {
-            None -> []
-            Some(id) ->
-              case store.get_entity(db, project.id, entity.ByMachineId(id)) {
-                Ok(b) -> ["based on: " <> entity.alias(b) <> " " <> b.name <> " (" <> entity.reality_code(b.reality) <> ")"]
-                Error(_) -> ["based on: " <> id]
-              }
-          }
-          let names =
-            list.map(e.names, fn(n) {
-              "also: " <> n.value <> " (" <> string.replace(entity.name_kind_code(n.kind), "_", " ") <> ")"
-            })
-          let notes = case e.notes {
-            "" -> []
-            n -> ["notes: " <> n]
-          }
-          let mentioned = case mentions {
-            [] -> ["mentioned in: nothing yet"]
-            _ ->
-              [
-                "mentioned in:",
-                ..list.map(mentions, fn(pair) {
-                  let #(art, via) = pair
-                  "  " <> artifact.alias(art) <> "  " <> art.title <> "  (" <> via <> ")"
-                })
-              ]
-          }
-          Ok(string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, ["id: " <> e.id]]), "\n"))
-        }
+  case args.has(a, "json") {
+    True ->
+      case service.entity_view(db, project, e) {
+        Ok(view) -> Ok(json.to_string(view))
+        Error(f) -> Error(f)
+      }
+    False ->
+      case service.mentions_of(db, project, e) {
+        Error(f) -> Error(f)
+        Ok(mentions) -> Ok(entity_text(db, project, e, mentions))
       }
   }
+}
+
+fn entity_text(db: Connection, project: store.Project, e: Entity, mentions: List(#(Artifact, String))) -> String {
+  let base = case e.based_on {
+    None -> []
+    Some(id) ->
+      case store.get_entity(db, project.id, entity.ByMachineId(id)) {
+        Ok(b) -> ["based on: " <> entity.alias(b) <> " " <> b.name <> " (" <> entity.reality_code(b.reality) <> ")"]
+        Error(_) -> ["based on: " <> id]
+      }
+  }
+  let names =
+    list.map(e.names, fn(n) { "also: " <> n.value <> " (" <> string.replace(entity.name_kind_code(n.kind), "_", " ") <> ")" })
+  let notes = case e.notes {
+    "" -> []
+    n -> ["notes: " <> n]
+  }
+  let mentioned = case mentions {
+    [] -> ["mentioned in: nothing yet"]
+    _ -> [
+      "mentioned in:",
+      ..list.map(mentions, fn(pair) {
+        let #(art, via) = pair
+        "  " <> artifact.alias(art) <> "  " <> art.title <> "  (" <> via <> ")"
+      })
+    ]
+  }
+  string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, ["id: " <> e.id]]), "\n")
 }

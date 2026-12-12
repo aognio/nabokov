@@ -52,7 +52,7 @@ async def main(program, db):
                 "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
                 "source_create", "source_get", "capture_creative_contributions", "artifact_set_canon",
                 "conversation_import", "composition_create", "composition_add_item", "composition_get",
-                "context_build"]))
+                "entity_get", "entity_create", "entity_mention", "context_build"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -300,6 +300,24 @@ async def main(program, db):
             check("mcp composition_get unknown is a tool error", error and "no composition CMP-000009" in text)
             read = await session.read_resource(f"nabokov://compositions/{comp_id}")
             check("mcp read a composition resource", _json.loads(read.contents[0].text)["alias"] == "CMP-000001")
+
+            # Entities of the codex (N8.1): find, create, mention.
+            error, text, data = await call("entity_create", {
+                "project": "Lighthouse", "kind": "character", "name": "The keeper", "reality": "fictional",
+                "aliases": ["Old Tom"]})
+            check("mcp entity_create", not error and data["entity"]["alias"] == "CHR-000001"
+                  and data["entity"]["names"] == [{"kind": "alias", "value": "Old Tom"}])
+            error, text, data = await call("entity_mention", {
+                "project": "Lighthouse", "entity": "CHR-000001", "artifact": "IDE-000001"})
+            check("mcp entity_mention names the agent",
+                  not error and data["entity"]["mentions"][0]["via"].startswith("agent:"))
+            error, text, data = await call("entity_mention", {
+                "project": "Lighthouse", "entity": "CHR-000001", "artifact": "IDE-000001"})
+            check("mcp entity_mention twice is a tool error", error)
+            error, text, data = await call("entity_get", {"project": "Lighthouse", "query": "old tom"})
+            check("mcp entity_get finds an alias", not error and [m["matched"] for m in data["entities"]] == ["Old Tom"])
+            error, text, data = await call("entity_get", {"project": "Lighthouse", "reference": "CHR-000009"})
+            check("mcp entity_get unknown is a tool error", error)
 
             # Context packages (M2 N5.6): FR-CTX-001 to 007.
             ask = {"project": "Lighthouse", "objective": "Draft the scene after the storm", "artifacts": [scene_alias]}
