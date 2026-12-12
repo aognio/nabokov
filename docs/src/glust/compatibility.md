@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0101, see
 
 ## Summary
 
-- Everything Nabokov uses works: 94 of 94 suite cases pass, and all 196
+- Everything Nabokov uses works: 97 of 97 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0101: **94 of 94 pass**.
+Result on 2026-12-12, with patches 0001 to 0101: **97 of 97 pass**.
 
 | Case | Covers |
 |---|---|
@@ -151,6 +151,8 @@ Result on 2026-12-12, with patches 0001 to 0101: **94 of 94 pass**.
 | `math_helpers` | `int` and `float` helpers at their edges: `power` and `square_root` errors, `floor_divide`, `modulo` and `remainder` with negative numbers and zero, `digits` of a negative number, `to_base_string`, `round` of halves away from zero, `to_precision`, `logarithm`, `loosely_equals`, `order` helpers; `clamp` with the bounds the other way round (patch 0099) |
 | `modules` | Imports between modules |
 | `number_string_edges` | Edge cases with Gleam's own answers: division and `%` by zero give 0, `%` on negatives, `int.modulo`, `floor_divide`, `float.round(-2.5)`, `int.parse("+5")`, `float.parse("1")` is an error, negative `string.slice`, `split` and `replace` with an empty pattern (patch 0093), padding, `\u{0000}` in `echo`, a discarded tuple of Results with no rustc warning (patch 0092) |
+| `modules_shared` | A generic record, a custom type, an opaque type, a type alias and constants from a submodule, used qualified and unqualified in constructors, record update, labelled patterns with guards and `let assert`. No bug found |
+| `nested_list_patterns` | List patterns inside a tuple, an `Ok`, record fields, a list of lists and a recursive record, `as` on a list and on an element, each binding captured by a closure. No bug found |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `number_parsing` | `float.parse` and `int.parse` on exponents, `inf` and `NaN`, signs, leading zeros, underscores, spaces and a missing whole or decimal part, plus the largest Int; `int.base_parse` with bases 16, 2, 36 and the invalid base 1. No bug found |
 | `option_result` | `Option`, `Result`, `result.try` |
@@ -158,6 +160,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **94 of 94 pass**.
 | `recursive_types` | Types that hold themselves: directly (`Node(left: Tree, ..)`), through an `Option`, through another type (`Wrapped` and `Shape`), generically, and imported from another module; nested patterns below them, guards, `let`, field access, record update, a constructor passed as a function (patch 0051) |
 | `record_update_boxed` | Record update (`Link(..c, next: End)`) and a labelled pattern with `..` on a record whose field is boxed (patch 0051) |
 | `closure_arms` | A `case` (and a `True`/`False` case) whose arms return different closures, one capturing a variable, a call, or a function argument; generic and higher-order (patch 0052) |
+| `pretty_printer` | A small program: a Wadler-style pretty printer (text, line, nest, concat, group) with a `fits` check and a tail-recursive layout into a `string_tree`, printing JSON-like values at three widths. No bug found |
 | `pipes_and_trees` | Pipes into labelled arguments in any order and into a capture of one, the deprecated `a \|> f(b)` meaning `f(b)(a)`, functions returning functions, composition, and most of `gleam/string_tree`. No bug found |
 | `pipe_from_variable` | A pipeline that starts from a variable or a record field leaves it usable afterwards (patch 0044) |
 | `qualified_constructor` | `option.Some` written with its module |
