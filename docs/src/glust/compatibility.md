@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0105, see
 
 ## Summary
 
-- Everything Nabokov uses works: 106 of 106 suite cases pass, and all 196
+- Everything Nabokov uses works: 107 of 107 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0105: **106 of 106 pass**.
+Result on 2026-12-12, with patches 0001 to 0105: **107 of 107 pass**.
 
 | Case | Covers |
 |---|---|
@@ -143,6 +143,7 @@ Result on 2026-12-12, with patches 0001 to 0105: **106 of 106 pass**.
 | `generic_order` | Types with two and three parameters keep them in the order written: `Three(a, b, c)`, `Either(l, r)` (patch 0054) |
 | `generics` | Generic functions and types |
 | `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
+| `int_bases` | `gleam/int` at its edges: `to_base_string` and `base_parse` with bases 1 and 37, negative numbers in base 16, `digits` and `undigits` (negative numbers, digits too large), `floor_divide`, `modulo` and `remainder` with negative and zero divisors, `/` and `%` on negatives, shifts of negative numbers |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
