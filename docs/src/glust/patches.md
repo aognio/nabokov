@@ -88,6 +88,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0080 | A function kept in a field is called through parentheses: `rule.check(text)` is `(rule.check)(text)` in Rust, and `pair.0(pair.1)` is `(pair.0)(pair.1)`. Unit test, fixture `typed_field_functions.gleam`, compat case `everyday_generics` |
 | 0081 | A type with a function field carries `#[allow(unpredictable_function_pointer_comparisons)]`, so its derived `==` builds without the rustc warning, as `==` does in Gleam. Unit test |
 | 0082 | A variable or field printed by `echo` and used again (`echo names`, then `list.length(names)`) is cloned, as a call argument is, instead of moved into the echo. Unit test, fixture `typed_echo_reuse.gleam`, compat case `everyday_machines` |
+| 0083 | Phantom type parameters (used by no field, as `stage` in `type Text(stage) { Text(body: String) }`) are dropped from the Rust types: `Text(Draft)` is `Text`. Type definitions, inspect functions, types from other modules and a function's generics all skip them. A parameter used only by the type's own recursive field (`type Chain(a) { Chain(next: Result(Chain(a), Nil)) }`) is phantom too. Unit test, fixture `typed_phantom_types.gleam`, compat case `everyday_phantoms` |
 
 Apply them with:
 

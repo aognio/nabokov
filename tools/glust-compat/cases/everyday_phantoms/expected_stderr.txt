@@ -1,0 +1,32 @@
+[90msrc/everyday_phantoms.gleam:62[39m
+"[hello]"
+[90msrc/everyday_phantoms.gleam:65[39m
+[3, 2]
+[90msrc/everyday_phantoms.gleam:66[39m
+[1, 2]
+[90msrc/everyday_phantoms.gleam:67[39m
+[Text("a"), Text("bb")]
+[90msrc/everyday_phantoms.gleam:69[39m
+Pair("one", 1)
+[90msrc/everyday_phantoms.gleam:70[39m
+Pair("one", "1")
+[90msrc/everyday_phantoms.gleam:71[39m
+Ok([1, 2, 3])
+[90msrc/everyday_phantoms.gleam:72[39m
+Error(Nil)
+[90msrc/everyday_phantoms.gleam:74[39m
+Ok([1, 3])
+[90msrc/everyday_phantoms.gleam:75[39m
+Some("b")
+[90msrc/everyday_phantoms.gleam:76[39m
+None
+[90msrc/everyday_phantoms.gleam:78[39m
+7
+[90msrc/everyday_phantoms.gleam:79[39m
+"hi!!!!"
+[90msrc/everyday_phantoms.gleam:81[39m
+["A?", "B?"]
+[90msrc/everyday_phantoms.gleam:82[39m
+[#(1, ["x"]), #(2, ["to", "be", "or"]), #(3, ["not", "too"])]
+[90msrc/everyday_phantoms.gleam:84[39m
+[1, 4, 9]
