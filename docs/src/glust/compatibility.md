@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0096, see
+against the suite run of 2026-12-12 (Glust at patch 0098, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 86 of 86 suite cases pass, and all 196
+- Everything Nabokov uses works: 87 of 87 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0096: **86 of 86 pass**.
+Result on 2026-12-12, with patches 0001 to 0098: **87 of 87 pass**.
 
 | Case | Covers |
 |---|---|
@@ -99,6 +99,7 @@ Result on 2026-12-12, with patches 0001 to 0096: **86 of 86 pass**.
 | `deep_recursion` | One million nested calls |
 | `destructure_then_reuse` | A variable taken apart by a `let` tuple pattern stays usable afterwards (patch 0043) |
 | `curried_functions` | Functions that return functions that return functions (`fn(Int) -> fn() -> Int`, three levels), from named functions, closures and `case` arms; a curried named function passed as a value; a returned function passed to a function parameter (patch 0064) |
+| `dict_set_edges` | `dict` and `set` at their edges: a duplicate key in `from_list` (the last wins), `upsert`, `merge`, `combine`, `take`, `drop`, `map_values`, sets of every operation; `set.map` that maps two members to one value (patch 0097); `echo` of a set printing Gleam on Erlang's `Set(dict.from_list([#(1, []), ..]))` with Int members in number order (patch 0098, checked against the compiler's `echo` code, not by running Gleam). Order-dependent results are sorted first, because dict order differs (see below) |
 | `dicts` | `gleam/dict` |
 | `dynamic_messages` | `assert`, `let assert`, `echo` and `todo` with a message built at run time, not a literal (patch 0047) |
 | `function_values` | Mutual recursion, a generic record tree whose fields are functions, functions composed and returned, a block as a value, a `case` that returns functions |
@@ -174,17 +175,17 @@ Result on 2026-12-12, with patches 0001 to 0096: **86 of 86 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0096. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0098. Nabokov uses none
 of them.
 
 | Gap | What happens |
 |---|---|
 | Bit array segments whose size is not a constant whole number of bytes (such as `size(12)` or `size(n)`), `float`, `utf16`, `utf32` and `native` | Glust stops with "not supported yet". Integer segments of 8 to 64 bits, big or little, signed or not, work since patch 0071 |
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
-| `echo` of a `Set` | Printed, but not yet checked against Gleam on Erlang |
 | When a float is written with an exponent | Glust follows Erlang's `io_lib_format:fwrite_g` from memory (patch 0076). The exponent forms match a Gleam compiler snapshot; the switch point (`1000.0` is `1.0e3`, `1024.0` stays) is not checked against a real Erlang |
 | `dict.group`, `list.shuffle`, `list.sample`, `int.random`, `float.random` | Not in Glust's stdlib yet. The random ones need a random source, and Glust adds no crate without its owner |
 | Mutual recursion | A function calling itself in tail position runs as a loop, also as the last pipeline step (patch 0072). `even` calling `odd` calling `even` still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
+| `==` on sets and dicts | Two sets or dicts with the same members, built in another order, are not equal under Glust (`set.from_list([1, 2]) == set.from_list([2, 1])` is `False`); in Gleam they are equal. Both are Rust vectors and `==` compares them in order. A fix changes how sets and dicts are stored, which waits on Glust's owner (G0.85, with G0.33) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
 | Functions kept in lists, tuples or records | A record field holding a named function or a closure that captures nothing works (patches 0080, 0081). Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. A record of closures made by a function (`Counter(step: fn(n) { n + by })`) fails the same way See the open design question on function values |
@@ -203,7 +204,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 96 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 98 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

@@ -1,0 +1,32 @@
+[90msrc/dict_set_edges.gleam:10[39m
+dict.from_list([#("a", 10), #("b", 2), #("c", 3)])
+[90msrc/dict_set_edges.gleam:11[39m
+#(3, Ok(10), Error(Nil), ["a", "b", "c"], [2, 3, 10])
+[90msrc/dict_set_edges.gleam:12[39m
+dict.from_list([#("0", 0), #("a", 10), #("b", 2), #("c", 3)])
+[90msrc/dict_set_edges.gleam:13[39m
+dict.from_list([#("a", 11), #("b", 2), #("c", 3)])
+[90msrc/dict_set_edges.gleam:14[39m
+dict.from_list([#("a", 10), #("b", 2), #("c", 3), #("q", 0)])
+[90msrc/dict_set_edges.gleam:16[39m
+#(dict.from_list([#("a", 100), #("b", 2), #("c", 3), #("d", 4)]), dict.from_list([#("a", 110), #("b", 2), #("c", 3), #("d", 4)]))
+[90msrc/dict_set_edges.gleam:17[39m
+#(dict.from_list([#("a", 10), #("c", 3)]), dict.from_list([#("a", 10), #("c", 3)]), dict.from_list([#("b", 2), #("c", 3)]))
+[90msrc/dict_set_edges.gleam:18[39m
+15
+[90msrc/dict_set_edges.gleam:19[39m
+dict.from_list([#("a", "aa"), #("b", "bb"), #("c", "ccc")])
+[90msrc/dict_set_edges.gleam:20[39m
+#(True, True, True)
+[90msrc/dict_set_edges.gleam:22[39m
+dict.from_list([#(-1, "z"), #(2, "y"), #(10, "x")])
+[90msrc/dict_set_edges.gleam:24[39m
+#(Set(dict.from_list([#(1, []), #(2, []), #(3, [])])), 3, True, 2, Set(dict.from_list([#(0, []), #(1, [])])))
+[90msrc/dict_set_edges.gleam:26[39m
+#(Set(dict.from_list([#(1, []), #(2, []), #(3, []), #(4, [])])), Set(dict.from_list([#(2, []), #(3, [])])), Set(dict.from_list([#(1, [])])), Set(dict.from_list([#(1, []), #(4, [])])))
+[90msrc/dict_set_edges.gleam:27[39m
+#(True, True, Set(dict.from_list([#(2, [])])))
+[90msrc/dict_set_edges.gleam:28[39m
+#(Set(dict.from_list([#(0, []), #(1, []), #(2, []), #(3, [])])), Set(dict.from_list([#(2, []), #(3, [])])), Set(dict.from_list([#(1, [])])), Set(dict.from_list([#(2, []), #(3, [])])))
+[90msrc/dict_set_edges.gleam:29[39m
+#(Set(dict.from_list([#(-3, []), #(2, []), #(10, [])])), Set(dict.from_list([#("a", []), #("b", [])])), 1)

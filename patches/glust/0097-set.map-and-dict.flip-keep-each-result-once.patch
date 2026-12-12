@@ -1,0 +1,79 @@
+From a7796228ff0e7ebc441ec937a422b0221d59354e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 13:12:09 +0000
+Subject: [PATCH] set.map and dict.flip keep each result once
+
+set.map could return a set holding the same member twice when two
+members mapped to the same value, so size, to_list and fold were wrong.
+dict.flip had the same problem with two keys sharing a value. Both now
+build their result with from_list.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam_dict.rs | 15 ++++++++++++++-
+ crates/glust-stdlib/src/gleam_set.rs  | 15 ++++++++++++++-
+ 2 files changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/crates/glust-stdlib/src/gleam_dict.rs b/crates/glust-stdlib/src/gleam_dict.rs
+index f2c0fad..0e46344 100644
+--- a/crates/glust-stdlib/src/gleam_dict.rs
++++ b/crates/glust-stdlib/src/gleam_dict.rs
+@@ -98,7 +98,8 @@ pub fn drop<K: PartialEq, V>(mut dict: Vec<(K, V)>, keys: Vec<K>) -> Vec<(K, V)>
+ }
+ 
+ pub fn flip<K: PartialEq + Clone, V: PartialEq + Clone>(dict: Vec<(K, V)>) -> Vec<(V, K)> {
+-    dict.into_iter().map(|(k, v)| (v, k)).collect()
++    // Two keys can share a value; the flipped dict keeps that key once.
++    from_list(dict.into_iter().map(|(k, v)| (v, k)).collect())
+ }
+ 
+ pub fn any<K, V>(dict: Vec<(K, V)>, predicate: impl Fn(K, V) -> bool) -> bool {
+@@ -192,3 +193,15 @@ mod added_tests {
+         each(d, |_, _| ());
+     }
+ }
++
++#[cfg(test)]
++mod flip_tests {
++    use super::*;
++
++    #[test]
++    fn flip_keeps_each_new_key_once() {
++        let flipped = flip(vec![("a", 1), ("b", 1), ("c", 2)]);
++        assert_eq!(size(flipped.clone()), 2);
++        assert_eq!(get(flipped, 1), Ok("b"));
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_set.rs b/crates/glust-stdlib/src/gleam_set.rs
+index 68c9b1e..56a5126 100644
+--- a/crates/glust-stdlib/src/gleam_set.rs
++++ b/crates/glust-stdlib/src/gleam_set.rs
+@@ -56,7 +56,8 @@ pub fn map<K: PartialEq + Clone, U: PartialEq + Clone>(
+     set: Vec<K>,
+     fun: impl Fn(K) -> U,
+ ) -> Vec<U> {
+-    set.into_iter().map(fun).collect()
++    // Two members can map to the same value; a set keeps it once.
++    from_list(set.into_iter().map(fun).collect())
+ }
+ 
+ pub fn filter<K: PartialEq + Clone>(set: Vec<K>, predicate: impl Fn(K) -> bool) -> Vec<K> {
+@@ -129,3 +130,15 @@ mod empty_and_each_tests {
+         assert_eq!(seen.into_inner(), vec![1, 2]);
+     }
+ }
++
++#[cfg(test)]
++mod map_tests {
++    use super::*;
++
++    #[test]
++    fn map_keeps_each_value_once() {
++        let mapped = map(vec![3, 1, 2], |x| x % 2);
++        assert_eq!(size(mapped.clone()), 2);
++        assert!(contains(mapped.clone(), 0) && contains(mapped, 1));
++    }
++}
+-- 
+2.43.0
+

@@ -102,6 +102,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0094 | `string.trim`, `trim_start` and `trim_end` remove the characters Erlang's `string:trim` removes (Unicode's Pattern_White_Space). Rust's `str::trim` also removed a no-break space, the em space and the ideographic space, and kept the left-to-right and right-to-left marks. Stdlib unit test, compat case `unicode_spaces` |
 | 0095 | Test only: the stdlib interface test fails when a function on its Rust-only list is also declared in Gleam. `int.power`, `int.digits` and `int.undigits` had been declared since patch 0033 but were still listed as hidden, with a note that their signatures differ |
 | 0096 | Adds `list.min`, `list.pop`, `list.pop_map`, `list.permutations`, `list.combinations` and `list.group`, which were missing, so a program using them did not build. Each keeps Gleam's order: `min` keeps the first of equal items, `pop` keeps the order of the rest, `group` puts the latest item first. Stdlib unit tests, compat case `list_edges` |
+| 0097 | `set.map` could return a set holding one member twice when two members mapped to the same value, so `size`, `to_list` and `fold` were wrong. The Glust-only `dict.flip` had the same problem with two keys sharing a value. Both now build their result with `from_list`. Stdlib unit tests (fail before), compat case `dict_set_edges` |
+| 0098 | `echo` of a set prints as Gleam on Erlang does: a Gleam set is the record `Set(dict: Dict(member, Token))` with the token `[]`, so it prints `Set(dict.from_list([#(1, []), #(2, [])]))`. Glust printed `set.from_list([1, 2])` and sorted Int members as text, so `10` came before `2`. Stdlib unit test (fails before), compat case `dict_set_edges` |
 
 Apply them with:
 
