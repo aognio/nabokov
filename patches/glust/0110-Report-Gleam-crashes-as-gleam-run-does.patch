@@ -1,0 +1,449 @@
+From 8627d0c83cb5e5d59a63191f648206b79ad0a139 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 18:22:21 +0000
+Subject: [PATCH] Report Gleam crashes as gleam run does
+
+A failed assert or let assert, a panic or a todo used to stop the
+program with a Rust panic that named the generated .rs file, and exit
+status 101. Each crash site now calls gleam_inspect::crash with the
+Gleam file, module, function and line, Gleam's own default message,
+and for let assert the unmatched value as Gleam prints it. A panic hook
+installed by the generated main prints the report in the layout of
+the Gleam compiler's gleam@@main.erl, and the program exits with 1.
+Only the crash's own frame is listed; Erlang also lists the callers.
+Other Rust panics keep Rust's report and status 101.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs             |   4 +-
+ crates/glust-cli/tests/glust_test.rs     |  43 ++++++++
+ crates/glust-codegen/src/lib.rs          |   5 +
+ crates/glust-codegen/src/typed.rs        | 103 ++++++++++++-------
+ crates/glust-stdlib/src/gleam_inspect.rs | 124 +++++++++++++++++++++++
+ 5 files changed, 241 insertions(+), 38 deletions(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 4dae8eb..b1457b1 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -343,8 +343,10 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+         // space is reserved, not committed, until used). Gleam ignores what
+         // `main` returns, so the value is dropped with `let _` (a `Result`
+         // would otherwise give rustc's unused-result warning).
++        // A Gleam crash (`panic`, `todo`, a failed `assert`) is reported as
++        // `gleam run` reports it, and exits with status 1 as it does.
+         let entry = format!(
+-            "fn main() {{\n    let child = std::thread::Builder::new()\n        .stack_size(1 << 30)\n        .spawn(|| {{ let _ = {name}::{main_module}::main(); }})\n        .expect(\"spawn main thread\");\n    if child.join().is_err() {{\n        std::process::exit(101);\n    }}\n}}\n"
++            "fn main() {{\n    {name}::gleam_inspect::report_crashes();\n    let child = std::thread::Builder::new()\n        .stack_size(1 << 30)\n        .spawn(|| {{ let _ = {name}::{main_module}::main(); }})\n        .expect(\"spawn main thread\");\n    if child.join().is_err() {{\n        std::process::exit(if {name}::gleam_inspect::crashed() {{ 1 }} else {{ 101 }});\n    }}\n}}\n"
+         );
+         fs::write(src_dir.join("main.rs"), entry).context("write binary entrypoint")?;
+     }
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index e331fc7..d66ac0c 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -259,6 +259,49 @@ fn utf8_codepoint_patterns_read_characters() {
+     assert_eq!(stdout, "97,233,8364,128512\n97,bad\nbad\n\"ok\"\nnone\n");
+ }
+ 
++/// A failed `let assert` is reported as `gleam run` reports it (the
++/// Gleam compiler's `gleam@@main.erl`): Gleam's message, the unmatched
++/// value, and the Gleam file, function and line, with exit status 1. It
++/// used to be a Rust panic naming the generated `.rs` file, with status 101.
++#[test]
++fn a_failed_let_assert_is_reported_as_gleam_does() {
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    std::fs::write(
++        project.join("src/testing.gleam"),
++        "import gleam/int\nimport gleam/io\n\nfn parse(text: String) -> Int {\n  let assert Ok(n) = int.parse(text)\n  n\n}\n\npub fn main() {\n  io.println(int.to_string(parse(\"12\")))\n  io.println(int.to_string(parse(\"twelve\")))\n}\n",
++    )
++    .unwrap();
++    let output = Command::new(env!("CARGO_BIN_EXE_glust"))
++        .args(["build", "--path"])
++        .arg(&project)
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .env("GLUST_BUILD_DIR", work.path().join("build"))
++        .output()
++        .expect("run glust");
++    let stderr = String::from_utf8_lossy(&output.stderr);
++    assert!(output.status.success(), "{stderr}");
++    let cargo = Command::new("cargo")
++        .args(["build", "-q"])
++        .current_dir(work.path().join("build"))
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .output()
++        .expect("run cargo");
++    assert!(cargo.status.success(), "{}", String::from_utf8_lossy(&cargo.stderr));
++    let run = Command::new(work.path().join("target/debug/testing"))
++        .output()
++        .expect("run the program");
++    assert_eq!(String::from_utf8_lossy(&run.stdout), "12\n");
++    assert_eq!(
++        String::from_utf8_lossy(&run.stderr),
++        "\u{1b}[31;1mruntime error\u{1b}[39m: let assert\u{1b}[0m\n\n\
++         Pattern match failed, no pattern matched the value.\n\n\
++         unmatched value:\n  Error(Nil)\n\n\
++         stacktrace:\n  testing.parse\u{1b}[90m src/testing.gleam:5\u{1b}[0m\n\n"
++    );
++    assert_eq!(run.status.code(), Some(1));
++}
++
+ /// A program Gleam rejects must not build. The untyped fallback used to
+ /// take over after a type error, built this program (it ignores labels)
+ /// and left Gleam's error in a log line.
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index 3ef7ea5..e26f9b1 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -89,6 +89,9 @@ pub(crate) struct Context {
+     /// (`src/app.gleam`) and the byte offset where each of its lines starts.
+     pub(crate) echo_file: String,
+     pub(crate) line_starts: Vec<u32>,
++    /// The Gleam function being generated, for the place a crash report
++    /// names (`panic`, `todo`, `assert`, `let assert`).
++    pub(crate) current_function: std::cell::RefCell<String>,
+     /// Values imported by name (`import config.{limit as max}`): the name
+     /// used here, mapped to the module and the value's own name. Used to
+     /// find a constant again after Gleam's variant inference has turned it
+@@ -132,6 +135,7 @@ impl Context {
+             tail_calls: std::cell::RefCell::new(HashSet::new()),
+             echo_file: String::new(),
+             line_starts: Vec::new(),
++            current_function: std::cell::RefCell::new(String::new()),
+             unqualified_values: HashMap::new(),
+         };
+ 
+@@ -180,6 +184,7 @@ impl Context {
+             tail_calls: std::cell::RefCell::new(HashSet::new()),
+             echo_file: String::new(),
+             line_starts: Vec::new(),
++            current_function: std::cell::RefCell::new(String::new()),
+             unqualified_values: HashMap::new(),
+         };
+ 
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index bbac11a..a77fda4 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -161,6 +161,7 @@ fn generate_typed_module_inner(
+ 
+     for function in &module.definitions.functions {
+         let name = function.name.as_ref().map_or("", |(_, name)| name.as_str());
++        *ctx.current_function.borrow_mut() = name.to_string();
+         generate_function(&mut out, function, &ctx)
+             .context(at("function", name, function.location))?;
+         out.newline();
+@@ -1030,7 +1031,14 @@ fn emit_statements_in(
+             Statement::Assert(assert) => {
+                 // `assert bool_expr` — a plain boolean assertion.
+                 let value = expr_to_rust(&assert.value, generics, ctx)?;
+-                let fail = assert_panic(assert.message.as_ref(), generics, ctx)?;
++                let fail = crash_code(
++                    "assert",
++                    assert.message.as_ref(),
++                    assert.location.start,
++                    None,
++                    generics,
++                    ctx,
++                )?;
+                 let sep = if i == last { "" } else { ";" };
+                 out.push_line(format!("if !({value}) {{ {fail} }}{sep}"));
+             }
+@@ -1039,26 +1047,42 @@ fn emit_statements_in(
+     Ok(())
+ }
+ 
+-/// The `panic!` for a failed `assert` or `let assert`. A literal message is
+-/// written into the format string, as before; any other message is a
+-/// `String` expression, evaluated only when the assertion fails.
+-fn assert_panic(
++/// A Gleam crash (`panic`, `todo`, `assert`, `let assert`): a call to the
++/// runtime's `crash`, which reports it as `gleam run` does, with the Gleam
++/// file, module, function and line (Gleam's `gleam@@main.erl`). A message
++/// is a `String` expression, evaluated only when the program crashes.
++/// `value` is Rust code for the Gleam text of a `let assert`'s unmatched
++/// value.
++fn crash_code(
++    kind: &str,
+     message: Option<&TypedExpr>,
++    offset: u32,
++    value: Option<String>,
+     generics: &mut HashMap<u64, String>,
+     ctx: &Context,
+ ) -> Result<String> {
+-    Ok(match message {
+-        // The message goes in as an argument, never into the format string,
+-        // where `{` or `}` in it would be read as a placeholder.
++    let message = match message {
+         Some(TypedExpr::String { value, .. }) => {
+-            format!("panic!(\"assertion failed: {{}}\", {})", escape_string(value))
++            format!("Some({}.to_string())", escape_string(value))
+         }
+         Some(message) => format!(
+-            "panic!(\"assertion failed: {{}}\", {})",
++            "Some(std::string::String::from({}))",
+             expr_to_rust(message, generics, ctx)?
+         ),
+-        None => "panic!(\"assertion failed\")".to_string(),
+-    })
++        None => "None".to_string(),
++    };
++    let value = match value {
++        Some(code) => format!("Some({code})"),
++        None => "None".to_string(),
++    };
++    Ok(format!(
++        "crate::gleam_inspect::crash({}, {}, {}, {}, {}, {message}, {value})",
++        escape_string(kind),
++        escape_string(&ctx.echo_file),
++        escape_string(&ctx.current_module),
++        escape_string(&ctx.current_function.borrow()),
++        line_of(&ctx.line_starts, offset),
++    ))
+ }
+ 
+ /// Render `let assert pattern = value`, restructuring the rest of the block
+@@ -1081,7 +1105,23 @@ fn emit_assert(
+         AssignmentKind::Assert { message, .. } => message,
+         _ => unreachable!("called for a non-assert assignment"),
+     };
+-    let fail = assert_panic(message.as_ref(), generics, ctx)?;
++    // The report shows the value that did not match, as Gleam's does. The
++    // failing arm binds it by reference (`ref __unmatched`); a list subject
++    // is a slice there, so it is made a `Vec` again to be printed.
++    let unmatched = if is_list_pattern(&assignment.pattern) {
++        "&__unmatched.to_vec()"
++    } else {
++        "__unmatched"
++    };
++    let shown = inspect_code(unmatched, &assignment.value.type_(), &HashMap::new(), 0, ctx).ok();
++    let fail = crash_code(
++        "let assert",
++        message.as_ref(),
++        assignment.location.start,
++        shown,
++        generics,
++        ctx,
++    )?;
+     let mut renderer = PatternRender::new(ctx);
+ 
+     // A list pattern matches a `Vec` via slice patterns, which require a
+@@ -1147,7 +1187,7 @@ fn emit_assert(
+             arm.push_line("},");
+             out.push_line(arm.finish_inline());
+         }
+-        out.push_line(format!("_ => {fail},"));
++        out.push_line(format!("#[allow(unused_variables)] ref __unmatched => {fail},"));
+     }
+     out.push_line("}");
+     if tail {
+@@ -1588,25 +1628,12 @@ fn expr_code(
+         TypedExpr::TupleIndex { index, tuple, .. } => {
+             Ok(format!("{}.{index}", expr_to_rust(tuple, generics, ctx)?))
+         }
+-        TypedExpr::Todo { message, .. } => match message {
+-            Some(boxed) => {
+-                if let TypedExpr::String { value, .. } = boxed.as_ref() {
+-                    Ok(format!("todo!({})", escape_string(value)))
+-                } else {
+-                    // As for `panic`: the message is a value, not a format.
+-                    Ok(format!("todo!(\"{{}}\", {})", expr_to_rust(boxed, generics, ctx)?))
+-                }
+-            }
+-            None => Ok("todo!()".to_string()),
+-        },
+-        TypedExpr::Panic { message, .. } => match message {
+-            // `panic!` takes a format string; a Gleam message is a value.
+-            Some(message) => Ok(format!(
+-                "panic!(\"{{}}\", {})",
+-                expr_to_rust(message, generics, ctx)?
+-            )),
+-            None => Ok("panic!()".to_string()),
+-        },
++        TypedExpr::Todo {
++            message, location, ..
++        } => crash_code("todo", message.as_deref(), location.start, None, generics, ctx),
++        TypedExpr::Panic {
++            message, location, ..
++        } => crash_code("panic", message.as_deref(), location.start, None, generics, ctx),
+         TypedExpr::Echo {
+             expression,
+             message,
+@@ -5247,8 +5274,10 @@ mod tests {
+         // The subject is cloned, so `pair` can still be used afterwards.
+         assert!(code.contains("match pair.clone() {"), "{code}");
+         assert!(code.contains("(1i64, b) => {"), "{code}");
++        // A failed match crashes as Gleam does, naming the Gleam place and
++        // showing the unmatched value.
+         assert!(
+-            code.contains("_ => panic!(\"assertion failed\"),"),
++            code.contains("#[allow(unused_variables)] ref __unmatched => crate::gleam_inspect::crash(\"let assert\", \"src/main.gleam\", \"main\", \"get\", 2, None, Some(crate::gleam_inspect::tuple(vec!["),
+             "{code}"
+         );
+         assert!(code.contains("        b"), "{code}");
+@@ -5541,7 +5570,7 @@ mod tests {
+             "pub fn text() -> String {\n  \"one\ntwo\\f\"\n}\n\npub fn get(r: Result(Int, Nil)) -> Int {\n  let assert Ok(n) = r as \"need {n} 100%\"\n  n\n}\n",
+         );
+         assert!(code.contains(r#""one\ntwo\u{0C}".to_string()"#), "{code}");
+-        assert!(code.contains(r#"panic!("assertion failed: {}", "need {n} 100%")"#), "{code}");
++        assert!(code.contains(r#""get", 7, Some("need {n} 100%".to_string()), "#), "{code}");
+     }
+ 
+     #[test]
+@@ -5679,11 +5708,11 @@ mod tests {
+             "pub fn f(n: Int, why: String) -> Int {\n  assert n > 0 as why\n  let assert 1 = n as { \"bad \" <> why }\n  echo n as why\n  todo as why\n}\n",
+         );
+         assert!(
+-            code.contains("panic!(\"assertion failed: {}\", why)"),
++            code.contains("crate::gleam_inspect::crash(\"assert\", \"src/main.gleam\", \"main\", \"f\", 2, Some(std::string::String::from(why)), None)"),
+             "{code}"
+         );
+         assert!(code.contains("crate::gleam_inspect::echo(\"src/main.gleam\", 4, Some(&why), &(&__echo).to_string());"), "{code}");
+-        assert!(code.contains("todo!(\"{}\", why)"), "{code}");
++        assert!(code.contains("crate::gleam_inspect::crash(\"todo\", \"src/main.gleam\", \"main\", \"f\", 5, Some(std::string::String::from(why)), None)"), "{code}");
+     }
+ 
+     #[test]
+diff --git a/crates/glust-stdlib/src/gleam_inspect.rs b/crates/glust-stdlib/src/gleam_inspect.rs
+index 6122631..41d45db 100644
+--- a/crates/glust-stdlib/src/gleam_inspect.rs
++++ b/crates/glust-stdlib/src/gleam_inspect.rs
+@@ -16,6 +16,95 @@ pub fn echo(file: &str, line: u32, message: Option<&str>, value: &str) {
+     eprint!("\u{1b}[90m{file}:{line}\u{1b}[39m{message}\n{value}\n");
+ }
+ 
++/// A Gleam crash: a `panic`, `todo`, `assert` or `let assert` that failed.
++#[derive(Debug, Clone, PartialEq)]
++pub struct Crash {
++    /// `panic`, `todo`, `assert` or `let assert`.
++    pub kind: &'static str,
++    /// The source file as Gleam names it (`src/app.gleam`).
++    pub file: &'static str,
++    /// The Gleam module (`app`, `outline/parse`).
++    pub module: &'static str,
++    pub function: &'static str,
++    pub line: u32,
++    pub message: String,
++    /// The Gleam text of the value a `let assert` did not match.
++    pub value: Option<String>,
++}
++
++thread_local! {
++    static LAST_CRASH: std::cell::RefCell<Option<Crash>> = const { std::cell::RefCell::new(None) };
++}
++
++static CRASHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Stop the program for a Gleam crash. The panic carries the message (so a
++/// test runner that catches it can show it); the details wait in a
++/// thread-local for the hook that `report_crashes` installs.
++pub fn crash(
++    kind: &'static str,
++    file: &'static str,
++    module: &'static str,
++    function: &'static str,
++    line: u32,
++    message: Option<String>,
++    value: Option<String>,
++) -> ! {
++    let message = message.unwrap_or_else(|| default_message(kind).to_string());
++    let crash = Crash { kind, file, module, function, line, message: message.clone(), value };
++    LAST_CRASH.with(|last| *last.borrow_mut() = Some(crash));
++    std::panic::panic_any(message)
++}
++
++/// The message Gleam gives a crash that has no `as "..."` of its own
++/// (`compiler-core/src/erlang.rs`).
++pub fn default_message(kind: &str) -> &'static str {
++    match kind {
++        "panic" => "`panic` expression evaluated.",
++        "todo" => "`todo` expression evaluated. This code has not yet been implemented.",
++        "let assert" => "Pattern match failed, no pattern matched the value.",
++        _ => "Assertion failed.",
++    }
++}
++
++/// The report `gleam run` prints for a crash on Erlang (its
++/// `gleam@@main.erl`): the kind in red, the message, the unmatched value
++/// for `let assert`, then the stack trace. Glust has no Gleam stack trace,
++/// so only the frame where the crash happened is listed; Erlang lists the
++/// callers too.
++pub fn report(crash: &Crash) -> String {
++    let details = match &crash.value {
++        Some(value) => format!("unmatched value:\n  {value}\n\n"),
++        None => String::new(),
++    };
++    format!(
++        "\u{1b}[31;1mruntime error\u{1b}[39m: {}\u{1b}[0m\n\n{}\n\n{details}stacktrace:\n  {}.{}\u{1b}[90m {}:{}\u{1b}[0m\n\n",
++        crash.kind, crash.message, crash.module, crash.function, crash.file, crash.line
++    )
++}
++
++/// Install a panic hook that prints a Gleam crash as `gleam run` does. Any
++/// other panic (a Rust one, such as an integer overflow) keeps Rust's own
++/// report.
++pub fn report_crashes() {
++    let rust_report = std::panic::take_hook();
++    std::panic::set_hook(Box::new(move |info| {
++        match LAST_CRASH.with(|last| last.borrow_mut().take()) {
++            Some(crash) => {
++                CRASHED.store(true, std::sync::atomic::Ordering::SeqCst);
++                eprint!("{}", report(&crash));
++            }
++            None => rust_report(info),
++        }
++    }));
++}
++
++/// Whether the program stopped for a Gleam crash: `gleam run` then exits
++/// with status 1.
++pub fn crashed() -> bool {
++    CRASHED.load(std::sync::atomic::Ordering::SeqCst)
++}
++
+ pub fn bool(value: bool) -> String {
+     if value { "True" } else { "False" }.to_string()
+ }
+@@ -226,3 +315,38 @@ mod set_tests {
+         assert_eq!(set(Vec::new(), false), "Set(dict.from_list([]))");
+     }
+ }
++
++#[cfg(test)]
++mod crash_tests {
++    use super::*;
++
++    /// The layout of `gleam@@main.erl` in the Gleam compiler: red kind,
++    /// message, unmatched value (only for `let assert`), stack trace frame
++    /// with the place in grey.
++    #[test]
++    fn a_crash_report_follows_gleam_run() {
++        let crash = Crash {
++            kind: "let assert",
++            file: "src/app.gleam",
++            module: "app/parse",
++            function: "line",
++            line: 12,
++            message: default_message("let assert").to_string(),
++            value: Some("Error(Nil)".to_string()),
++        };
++        assert_eq!(
++            report(&crash),
++            "\u{1b}[31;1mruntime error\u{1b}[39m: let assert\u{1b}[0m\n\n\
++             Pattern match failed, no pattern matched the value.\n\n\
++             unmatched value:\n  Error(Nil)\n\n\
++             stacktrace:\n  app/parse.line\u{1b}[90m src/app.gleam:12\u{1b}[0m\n\n"
++        );
++        let panic = Crash { kind: "panic", value: None, message: "boom".into(), ..crash };
++        assert_eq!(
++            report(&panic),
++            "\u{1b}[31;1mruntime error\u{1b}[39m: panic\u{1b}[0m\n\nboom\n\n\
++             stacktrace:\n  app/parse.line\u{1b}[90m src/app.gleam:12\u{1b}[0m\n\n"
++        );
++        assert_eq!(default_message("todo"), "`todo` expression evaluated. This code has not yet been implemented.");
++    }
++}
+-- 
+2.43.0
+

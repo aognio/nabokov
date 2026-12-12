@@ -1,0 +1,16 @@
+[90msrc/crash_reports.gleam:30[39m
+3
+[90msrc/crash_reports.gleam:31[39m
+12
+[90msrc/crash_reports.gleam:32[39m
+4
+[31;1mruntime error[39m: let assert[0m
+
+Pattern match failed, no pattern matched the value.
+
+unmatched value:
+  Error(Nil)
+
+stacktrace:
+  crash_reports.parse[90m src/crash_reports.gleam:15[0m
+

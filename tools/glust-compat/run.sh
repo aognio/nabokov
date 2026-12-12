@@ -5,6 +5,7 @@
 # are built once and binaries can run even where the repo's disk forbids
 # running programs. Set GLUST_COMPAT_TARGET to choose the folder.
 # A case may also have expected_stderr.txt (for `echo`), compared exactly.
+# A case that crashes on purpose has expected_exit.txt with the exit status.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 export CARGO_TARGET_DIR="${GLUST_COMPAT_TARGET:-${TMPDIR:-/tmp}/glust-compat-target}"
@@ -21,7 +22,9 @@ for c in "${cases[@]}"; do
     if (cd "$build" && cargo build -q >>"$log" 2>&1); then
       k=ok; r=fail
       bin="$CARGO_TARGET_DIR/debug/$c"
-      if out=$(cd "$dir" && timeout 20 "$bin" 2>"$dir/.stderr"); then r=ok; fi
+      out=$(cd "$dir" && timeout 20 "$bin" 2>"$dir/.stderr"); status=$?
+      want=0; [ -f "$dir/expected_exit.txt" ] && want=$(cat "$dir/expected_exit.txt")
+      [ "$status" -eq "$want" ] && r=ok
       cat "$dir/.stderr" >>"$log"
       if [ "$out" == "$(cat "$dir/expected.txt")" ]; then o=match; else o=diff; fi
       if [ -f "$dir/expected_stderr.txt" ] && ! cmp -s "$dir/.stderr" "$dir/expected_stderr.txt"; then o=diff; fi

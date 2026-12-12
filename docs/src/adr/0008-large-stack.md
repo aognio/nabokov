@@ -10,7 +10,9 @@ Rust recursion, and one million nested calls overflowed the default stack.
 ## Decision
 
 Generated programs run `main` on a thread with a 1 GiB stack and exit with
-code 101 if it panics (patch 0001).
+code 101 if it panics (patch 0001). Since patch 0110 a Gleam crash
+(`panic`, `todo`, a failed `assert`) exits with code 1 and Gleam's own report,
+as `gleam run` does; other panics keep 101.
 
 ## Consequences
 

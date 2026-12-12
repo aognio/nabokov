@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0109, see
+against the suite run of 2026-12-12 (Glust at patch 0110, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 121 of 121 suite cases pass, and all 196
+- Everything Nabokov uses works: 122 of 122 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0109: **121 of 121 pass**.
+Result on 2026-12-12, with patches 0001 to 0110: **122 of 122 pass**.
 
 | Case | Covers |
 |---|---|
@@ -158,6 +158,7 @@ Result on 2026-12-12, with patches 0001 to 0109: **121 of 121 pass**.
 | `sort_and_group` | Sorting records with `order.break_tie`, `lazy_break_tie` and `order.reverse`; `list.group`, `dict.upsert`, `filter`, `map_values`, `fold`, `merge`, `drop`; `list.unique`, `list.max` with ties, `chunk`, `sized_chunk`, `window_by_2` |
 | `generic_containers` | An opaque generic stack used with two element types; a two-parameter record and a generic variant type mapped to another type; a type alias for a dict of lists; `option.then`, `or`, `values`, `all`; `result.all`, `partition`, `values`, `flatten`, `unwrap_both`, `lazy_or`; `list.try_map`, `key_find`, `index_fold` |
 | `outline_program` | A small scene outline tool in three modules (`outline/model`, `outline/parse` and main): parses lines of day, tags and text split by a bar with `use` and `result.try`, collects line errors with `result.partition`, an alternative pattern binding a shared label (`Character(name:) \| Place(name:)`), a module constant default, a stable sort into a timeline, a labelled capture as a filter, and tag counts in a dict |
+| `crash_reports` | A program that ends with a failed `let assert` (patch 0110): the report on standard error matches `gleam run` byte for byte, and the exit status is 1 (the case's `expected_exit.txt`). `let assert` on a list pattern with a message, `assert`, `todo as` and `panic as` sit in branches that do not run |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
@@ -209,7 +210,7 @@ Result on 2026-12-12, with patches 0001 to 0109: **121 of 121 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0109. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0110. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -221,7 +222,7 @@ of them.
 | Mutual recursion | A function calling itself in tail position runs as a loop, also as the last pipeline step (patch 0072). `even` calling `odd` calling `even` still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
 | `==` on sets and dicts | Two sets or dicts with the same members, built in another order, are not equal under Glust (`set.from_list([1, 2]) == set.from_list([2, 1])` is `False`); in Gleam they are equal. Both are Rust vectors and `==` compares them in order. A fix changes how sets and dicts are stored, which waits on Glust's owner (G0.85, with G0.33) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
-| Crash messages | A failed `assert`, `let assert`, `panic` or `todo` stops the program in both, but under Glust as a Rust panic (`thread '<unnamed>' panicked at src/x.rs:6:46: assertion failed: need three`, exit code 101), naming the generated Rust file instead of the Gleam line. Gleam on Erlang prints its own runtime error report; its exact text and exit code are not checked here |
+| Crash messages | Since patch 0110 a failed `assert` or `let assert`, a `panic` or a `todo` prints Gleam's own report (`runtime error: let assert`, the message, the unmatched value, the Gleam file and line) and exits with 1, as `gleam run` does. Two differences remain: the stack trace lists only the function where the crash happened (Erlang lists the callers too), and inside an anonymous function it names the enclosing function (Erlang names the closure, such as `-main/0-fun-0-`). Other failures, such as an integer overflow, are still Rust panics with exit code 101 |
 | Very large integers | Gleam's `Int` has no limit; Glust's is a 64-bit `i64`. A number past about 9.2 × 10^18 stops the program with "attempt to add with overflow" (in release builds too since patch 0102), `int.parse` of a longer number gives `Error(Nil)`, an `Int` literal that does not fit is refused by rustc, and `float.round` or `float.truncate` of a larger `Float` stops (patch 0104). Arbitrary precision needs a big-integer type, which waits on Glust's owner (G0.92) |
 | Very large floats | Gleam on Erlang has no infinite `Float` and stops with `badarith`; Glust stops too since patches 0103 (operators) and 0105 (stdlib functions such as `float.power`, `float.sum` and `float.exponential`), with "float overflow: the result is too large for a Float". Before, it printed `inf`. The message text differs from Erlang's |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
@@ -241,7 +242,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 109 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 110 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

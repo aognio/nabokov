@@ -42,7 +42,8 @@ Nabokov is also a test of Glust. When Glust gets something wrong:
 
 1. Make the smallest Gleam program that shows it, as a case in
    `tools/glust-compat/cases/` (`gleam.toml`, `src/` and `expected.txt`;
-   add `expected_stderr.txt` when standard error must match too).
+   add `expected_stderr.txt` when standard error must match too, and
+   `expected_exit.txt` when the program is meant to stop with a crash).
 2. Fix Glust with the smallest general change, with a regression test in
    Glust that fails before the fix.
 3. Save the fix as the next patch in `patches/glust/`
