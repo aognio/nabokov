@@ -564,10 +564,10 @@ check "demo refuses to load twice" "$(bash "$here/examples/demo/load.sh" "$tmp/s
 check "demo content" "$(python3 -I "$here/examples/demo/check_demo.py" "$n" "$tmp/saffron.db")" "demo ok: 19 artifacts, 4 sources"
 check "demo passes doctor --replay" "$(code "$n" doctor --replay "${demo[@]}")" 0
 
-# nabokov serve (N7.1): read-only pages over the demo. --requests 6 makes it
+# nabokov serve (N7.1): read-only pages over the demo. --requests 7 makes it
 # stop by itself; the database file must be the same afterwards.
 before="$(cksum < "$tmp/saffron.db")"
-"$n" serve --db "$tmp/saffron.db" --port 0 --requests 6 >"$tmp/serve.out" 2>"$tmp/serve.err" & spid=$!
+"$n" serve --db "$tmp/saffron.db" --port 0 --requests 7 >"$tmp/serve.out" 2>"$tmp/serve.err" & spid=$!
 for _ in $(seq 50); do grep -q '^serving' "$tmp/serve.out" && break; sleep 0.1; done
 port="$(sed -n 's|^serving http://127.0.0.1:\([0-9]*\)/ (read-only)$|\1|p' "$tmp/serve.out")"
 check "serve prints its address" "$([ -n "$port" ] && echo yes)" yes
@@ -582,6 +582,8 @@ check "serve search keeps the words" "$(echo "$srch" | grep -o 'value="Varga Ose
 check "serve search finds hits" "$(echo "$srch" | grep -c '<li><a href="/projects/The%20Saffron%20Table/artifacts/' | sed 's/^[1-9][0-9]*$/some/')" some
 check "serve detail shows where it came from" "$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table/artifacts/NOT-000001" | grep -o '<h2>Where it came from</h2><ul><li>SRC-000001 ')" \
   '<h2>Where it came from</h2><ul><li>SRC-000001 '
+check "serve filters, sorts and shows cards" "$(web "http://127.0.0.1:$port/projects/The%20Saffron%20Table?kind=research_note&sort=title&view=cards" | grep -o '[0-9]* of 19 artifacts\.\|<article class="card">' | sort | uniq -c | awk '{print $1}' | tr '\n' ' ')" \
+  "$(n_notes=$("$n" list --kind research_note "${demo[@]}" | wc -l | tr -d ' '); echo "1 $n_notes ")"
 check "serve refuses POST" "$(web -o /dev/null -w '%{http_code}' -X POST -d x "http://127.0.0.1:$port/")" 405
 wait "$spid"; check "serve stops after --requests" "$?" 0
 check "serve leaves the database as it was" "$(cksum < "$tmp/saffron.db")" "$before"

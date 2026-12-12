@@ -1,5 +1,6 @@
 import gleam/bit_array
 import gleam/option.{None, Some}
+import gleam/list
 import gleam/string
 import glust_http
 import glust_sqlite
@@ -8,6 +9,7 @@ import nabokov/store
 import nabokov/web
 import nabokov_core/artifact.{NewArtifact}
 import nabokov_core/details
+import nabokov_core/filter
 import nabokov_core/kinds
 import nabokov_core/link
 
@@ -53,7 +55,7 @@ pub fn routes_test() {
 pub fn home_lists_projects_with_encoded_links_test() {
   let db = sample()
   let assert #(200, body) = get(db, "/", "")
-  let assert True = string.contains(body, "<a href=\"/projects/Sea%20%26%20Sky\">Sea &amp; Sky</a>")
+  let assert True = string.contains(body, "<a href=\"/projects/Sea%20%26%20Sky\">Sea &amp; Sky</a> (2 artifacts)")
   let _ = glust_sqlite.close(db)
   Nil
 }
@@ -65,9 +67,12 @@ pub fn project_page_lists_and_filters_test() {
   let assert True = string.contains(all, "<td>Dusk</td>")
   let assert True = string.contains(all, "<td>Lamp as clock</td>")
   let assert #(200, ideas) = get(db, "/projects/Sea%20%26%20Sky", "kind=idea")
-  let assert True = string.contains(ideas, "1 artifact of kind idea.")
-  let assert False = string.contains(ideas, "Dusk")
+  let assert True = string.contains(ideas, "1 of 2 artifacts.")
+  let assert False = string.contains(ideas, "<td>Dusk</td>")
+  let assert True = string.contains(ideas, "<option value=\"idea\" selected>idea</option>")
   let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky", "kind=poem")
+  let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky", "sort=size")
+  let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky", "view=grid")
   let _ = glust_sqlite.close(db)
   Nil
 }
@@ -121,6 +126,37 @@ pub fn old_revisions_can_be_shown_test() {
   let assert #(400, _) = get(db, page, "revision=two")
   let assert #(200, two) = get(db, page, "revision=2")
   let assert False = string.contains(two, "This is revision")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn tags_sort_and_cards_test() {
+  let db = sample()
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(idea) = service.find(db, project, "2")
+  let assert Ok(tag) = artifact.parse_tag("place:coast")
+  let assert Ok(_) = service.update(db, idea, service.Changes(None, None, None, [tag], []), ctx)
+  let assert #(200, tagged) = get(db, "/projects/Sea%20%26%20Sky", "tag=place%3Acoast")
+  let assert True = string.contains(tagged, "1 of 2 artifacts.")
+  let assert True = string.contains(tagged, "<td>Lamp as clock</td>")
+  let assert #(400, _) = get(db, "/projects/Sea%20%26%20Sky", "tag=coast")
+  let assert #(200, by_title) = get(db, "/projects/Sea%20%26%20Sky", "sort=title")
+  let assert Ok(#(before, _)) = string.split_once(by_title, "Lamp as clock")
+  let assert True = string.contains(before, "<td>Dusk</td>")
+  let assert #(200, cards) = get(db, "/projects/Sea%20%26%20Sky", "view=cards")
+  let assert True = string.contains(cards, "<article class=\"card\"><h2><a href=\"/projects/Sea%20%26%20Sky/artifacts/IDE-000002\">IDE-000002</a> Lamp as clock</h2>")
+  let assert True = string.contains(cards, "<p>The keeper&#39;s lamp marks time.</p>")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn sort_by_title_ignores_case_test() {
+  let db = sample()
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(all) = service.list_artifacts(db, project, filter.everything())
+  let assert ["Dusk", "Lamp as clock"] = list.map(web.sort(all, "title"), fn(a) { a.title })
+  let assert [1, 2] = list.map(web.sort(all, "number"), fn(a) { a.number })
   let _ = glust_sqlite.close(db)
   Nil
 }

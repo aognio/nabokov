@@ -209,8 +209,9 @@ nabokov serve --db novel.db            # http://127.0.0.1:8080/
 nabokov serve --db novel.db --port 0   # any free port; the first line says which
 ```
 
-The pages are the project list, a project's artifacts (with a search box and
-a link on each kind to show only that kind), and an artifact with its facts,
+The pages are the project list (with counts), a project's artifacts (search,
+filters by kind, tag and canon, sorting by number, title or last change, and
+a list or card view), and an artifact with its facts,
 text, links, where it came from, the compositions that hold it, and its
 revisions (each one can be opened to read its old text). It listens on 127.0.0.1 only, opens the database read-only,
 and answers only GET, so a page can never change the repository. There is no

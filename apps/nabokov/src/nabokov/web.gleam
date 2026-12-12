@@ -7,6 +7,8 @@
 //// author text goes through `url.escape_html` before it reaches a page.
 import gleam/int
 import gleam/list
+import gleam/order
+import gleam/result
 import gleam/option.{Some}
 import gleam/string
 import glust_http.{type Request, type Response}
@@ -48,10 +50,17 @@ pub fn route(method: String, path: String) -> Route {
 
 /// What a project page shows: every artifact, those of one kind, or the
 /// hits of a search.
+/// The choices on a project page, as the query gives them. "" means not
+/// chosen.
+pub type Browse {
+  Browse(words: String, kind: String, tag: String, canon: String, sort: String, view: String)
+}
+
+/// What a project page shows: artifacts (all, or those the filters let
+/// through, out of `total`), or the hits of a search.
 pub type Listing {
-  All(artifacts: List(Artifact))
-  OfKind(kind: String, artifacts: List(Artifact))
-  Hits(words: String, hits: List(store.Hit), total: Int)
+  Shown(artifacts: List(Artifact), total: Int)
+  Hits(hits: List(store.Hit), more: Bool)
 }
 
 const search_limit = 50
@@ -85,7 +94,18 @@ pub fn handle(db: Connection, request: Request) -> Response {
     NotFound -> error_page(404, "There is no page at this address.")
     Home ->
       case service.list_projects(db) {
-        Ok(projects) -> glust_http.html(200, home_page(projects))
+        Ok(projects) ->
+          glust_http.html(
+            200,
+            home_page(
+              list.map(projects, fn(p) {
+                case store.count_artifacts(db, p.id) {
+                  Ok(n) -> #(p, n)
+                  Error(_) -> #(p, -1)
+                }
+              }),
+            ),
+          )
         Error(failure) -> failure_page(failure)
       }
     ProjectPage(name) ->
@@ -93,8 +113,8 @@ pub fn handle(db: Connection, request: Request) -> Response {
         Error(failure), _ -> failure_page(failure)
         _, Error(Nil) -> error_page(400, "The query has a broken %-escape.")
         Ok(project), Ok(query) ->
-          case listing(db, project, query) {
-            Ok(shown) -> glust_http.html(200, project_page(project, shown))
+          case listing(db, project, browse_of(query)) {
+            Ok(#(choices, shown)) -> glust_http.html(200, project_page(project, choices, shown))
             Error(failure) -> failure_page(failure)
           }
       }
@@ -115,27 +135,82 @@ pub fn handle(db: Connection, request: Request) -> Response {
   }
 }
 
-fn listing(db: Connection, project: Project, query: List(#(String, String))) -> Result(Listing, Failure) {
-  case first(query, "q"), first(query, "kind") {
-    Ok(words), _ if words != "" ->
-      case service.search(db, project, words, filter.everything(), search_limit) {
-        Ok(#(hits, total)) -> Ok(Hits(words, hits, total))
-        Error(failure) -> Error(failure)
-      }
-    _, Ok(code) if code != "" ->
-      case kinds.parse_kind(code) {
-        Error(message) -> Error(Usage(message))
-        Ok(kind) ->
-          case service.list_artifacts(db, project, filter.Filter(..filter.everything(), kind: Some(kind))) {
-            Ok(found) -> Ok(OfKind(code, found))
+/// The page's choices from the query. Unknown keys are ignored.
+pub fn browse_of(query: List(#(String, String))) -> Browse {
+  let get = fn(key) {
+    case first(query, key) {
+      Ok(value) -> string.trim(value)
+      Error(Nil) -> ""
+    }
+  }
+  Browse(get("q"), get("kind"), get("tag"), get("canon"), get("sort"), get("view"))
+}
+
+/// The filter the choices ask for, or why it cannot be made.
+pub fn filter_of(choices: Browse) -> Result(filter.Filter, String) {
+  let none = filter.everything()
+  use kind <- result.try(case choices.kind {
+    "" -> Ok(none.kind)
+    code -> result.map(kinds.parse_kind(code), Some)
+  })
+  use tags <- result.try(case choices.tag {
+    "" -> Ok([])
+    code -> result.map(artifact.parse_tag(code), fn(t) { [t] })
+  })
+  use canon <- result.try(case choices.canon {
+    "" -> Ok(none.canon)
+    code -> result.map(kinds.parse_canon(code), Some)
+  })
+  use _ <- result.try(case choices.sort {
+    "" | "number" | "title" | "updated" -> Ok(Nil)
+    other -> Error("sort is number, title or updated, not " <> other)
+  })
+  use _ <- result.try(case choices.view {
+    "" | "list" | "cards" -> Ok(Nil)
+    other -> Error("view is list or cards, not " <> other)
+  })
+  Ok(filter.Filter(..none, kind: kind, tags: tags, canon: canon))
+}
+
+fn listing(db: Connection, project: Project, choices: Browse) -> Result(#(Browse, Listing), Failure) {
+  case filter_of(choices) {
+    Error(message) -> Error(Usage(message))
+    Ok(wanted) ->
+      case choices.words {
+        "" ->
+          case service.list_artifacts(db, project, filter.everything()) {
+            Ok(all) ->
+              Ok(#(choices, Shown(sort(filter.apply(wanted, all), choices.sort), list.length(all))))
+            Error(failure) -> Error(failure)
+          }
+        words ->
+          case service.search(db, project, words, wanted, search_limit) {
+            Ok(#(hits, total)) -> Ok(#(choices, Hits(hits, total > list.length(hits))))
             Error(failure) -> Error(failure)
           }
       }
-    _, _ ->
-      case service.list_artifacts(db, project, filter.everything()) {
-        Ok(found) -> Ok(All(found))
-        Error(failure) -> Error(failure)
-      }
+  }
+}
+
+/// Number order is the order they were made; "updated" puts the most
+/// recently changed first.
+pub fn sort(artifacts: List(Artifact), by: String) -> List(Artifact) {
+  case by {
+    "title" ->
+      list.sort(artifacts, fn(a, b) {
+        case string.compare(string.lowercase(a.title), string.lowercase(b.title)) {
+          order.Eq -> int.compare(a.number, b.number)
+          other -> other
+        }
+      })
+    "updated" ->
+      list.sort(artifacts, fn(a, b) {
+        case string.compare(b.updated_at, a.updated_at) {
+          order.Eq -> int.compare(a.number, b.number)
+          other -> other
+        }
+      })
+    _ -> artifacts
   }
 }
 
@@ -193,53 +268,95 @@ pub fn error_page(status: Int, message: String) -> Response {
   glust_http.html(status, layout(int.to_string(status), "<p>" <> url.escape_html(message) <> "</p>" <> home_link()))
 }
 
-pub fn home_page(projects: List(Project)) -> String {
+pub fn home_page(projects: List(#(Project, Int))) -> String {
   let items = case projects {
     [] -> "<p>No projects yet. Make one with <code>nabokov project create NAME</code>.</p>"
     _ ->
       "<ul>"
       <> string.concat(
-        list.map(projects, fn(p) { "<li><a href=\"" <> project_href(p.name) <> "\">" <> url.escape_html(p.name) <> "</a></li>" }),
+        list.map(projects, fn(pair) {
+          let #(p, count) = pair
+          let counted = case count {
+            -1 -> ""
+            1 -> " (1 artifact)"
+            n -> " (" <> int.to_string(n) <> " artifacts)"
+          }
+          "<li><a href=\"" <> project_href(p.name) <> "\">" <> url.escape_html(p.name) <> "</a>" <> counted <> "</li>"
+        }),
       )
       <> "</ul>"
   }
   layout("Projects", "<h1>Projects</h1>" <> items)
 }
 
-pub fn project_page(project: Project, shown: Listing) -> String {
-  let name = url.escape_html(project.name)
-  let search_form =
-    "<form method=\"get\" action=\""
-    <> project_href(project.name)
-    <> "\"><input name=\"q\" aria-label=\"Search\" value=\""
-    <> url.escape_html(searched(shown))
-    <> "\"> <button>Search</button></form>"
+pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String {
   let body = case shown {
-    All(artifacts) -> count_line(list.length(artifacts), "") <> artifact_table(project, artifacts)
-    OfKind(code, artifacts) ->
-      count_line(list.length(artifacts), " of kind " <> url.escape_html(code))
-      <> artifact_table(project, artifacts)
-      <> "<p><a href=\""
-      <> project_href(project.name)
-      <> "\">Show every kind</a></p>"
-    Hits(_, hits, total) -> hit_list(project, hits, total)
+    Shown(artifacts, total) -> {
+      let filtered = choices.kind != "" || choices.tag != "" || choices.canon != ""
+      let line = case filtered {
+        True -> "<p>" <> int.to_string(list.length(artifacts)) <> " of " <> plural(total, "artifact") <> ".</p>"
+        False -> "<p>" <> plural(total, "artifact") <> ".</p>"
+      }
+      line
+      <> case choices.view {
+        "cards" -> artifact_cards(project, artifacts)
+        _ -> artifact_table(project, artifacts)
+      }
+    }
+    Hits(hits, more) -> hit_list(project, hits, more)
   }
-  layout(project.name, "<h1>" <> name <> "</h1>" <> search_form <> body <> home_link())
+  layout(
+    project.name,
+    "<h1>" <> url.escape_html(project.name) <> "</h1>" <> controls(project, choices) <> body <> home_link(),
+  )
 }
 
-fn searched(shown: Listing) -> String {
-  case shown {
-    Hits(words, _, _) -> words
-    _ -> ""
+fn plural(n: Int, noun: String) -> String {
+  case n {
+    1 -> "1 " <> noun
+    _ -> int.to_string(n) <> " " <> noun <> "s"
   }
 }
 
-fn count_line(count: Int, what: String) -> String {
-  let noun = case count {
-    1 -> " artifact"
-    _ -> " artifacts"
-  }
-  "<p>" <> int.to_string(count) <> noun <> what <> ".</p>"
+/// One GET form for search, filters, sort and view.
+fn controls(project: Project, choices: Browse) -> String {
+  "<form method=\"get\" action=\""
+  <> project_href(project.name)
+  <> "\"><p><input name=\"q\" aria-label=\"Search words\" placeholder=\"Search\" value=\""
+  <> url.escape_html(choices.words)
+  <> "\"> "
+  <> choice("kind", "Kind", ["", ..list.map(kinds.all_kinds(), kinds.kind_code)], choices.kind)
+  <> " "
+  <> choice("canon", "Canon", ["", ..list.map(kinds.all_canon(), kinds.canon_code)], choices.canon)
+  <> " <input name=\"tag\" aria-label=\"Tag\" placeholder=\"facet:value\" size=\"12\" value=\""
+  <> url.escape_html(choices.tag)
+  <> "\"> "
+  <> choice("sort", "Sort", ["number", "title", "updated"], choices.sort)
+  <> " "
+  <> choice("view", "View", ["list", "cards"], choices.view)
+  <> " <button>Show</button></p></form>"
+}
+
+fn choice(name: String, label: String, options: List(String), current: String) -> String {
+  "<select name=\""
+  <> name
+  <> "\" aria-label=\""
+  <> label
+  <> "\">"
+  <> string.concat(
+    list.map(options, fn(o) {
+      let shown = case o {
+        "" -> "any " <> string.lowercase(label)
+        _ -> o
+      }
+      let selected = case o == current {
+        True -> " selected"
+        False -> ""
+      }
+      "<option value=\"" <> url.escape_html(o) <> "\"" <> selected <> ">" <> url.escape_html(shown) <> "</option>"
+    }),
+  )
+  <> "</select>"
 }
 
 fn artifact_table(project: Project, artifacts: List(Artifact)) -> String {
@@ -249,18 +366,13 @@ fn artifact_table(project: Project, artifacts: List(Artifact)) -> String {
       "<table><tr><th>Ref</th><th>Kind</th><th>Title</th><th>Canon</th></tr>"
       <> string.concat(
         list.map(artifacts, fn(a) {
-          let code = kinds.kind_code(a.kind)
           "<tr><td><a href=\""
           <> artifact_href(project.name, a)
           <> "\">"
           <> artifact.alias(a)
-          <> "</a></td><td><a href=\""
-          <> project_href(project.name)
-          <> "?"
-          <> url.query_to_string([#("kind", code)])
-          <> "\">"
-          <> code
           <> "</a></td><td>"
+          <> kind_link(project, a)
+          <> "</td><td>"
           <> url.escape_html(a.title)
           <> "</td><td>"
           <> kinds.canon_code(a.canon)
@@ -271,10 +383,39 @@ fn artifact_table(project: Project, artifacts: List(Artifact)) -> String {
   }
 }
 
-fn hit_list(project: Project, hits: List(store.Hit), total: Int) -> String {
-  let shown = list.length(hits)
-  let more = case total > shown {
-    True -> "<p>Showing the best " <> int.to_string(shown) <> "; there are more.</p>"
+fn kind_link(project: Project, a: Artifact) -> String {
+  let code = kinds.kind_code(a.kind)
+  "<a href=\"" <> project_href(project.name) <> "?" <> url.query_to_string([#("kind", code)]) <> "\">" <> code <> "</a>"
+}
+
+/// Cards: the title and the start of the text, about 200 characters.
+fn artifact_cards(project: Project, artifacts: List(Artifact)) -> String {
+  string.concat(
+    list.map(artifacts, fn(a) {
+      let start = case string.length(a.content) > 200 {
+        True -> string.trim_end(string.slice(a.content, 0, 200)) <> "..."
+        False -> a.content
+      }
+      "<article class=\"card\"><h2><a href=\""
+      <> artifact_href(project.name, a)
+      <> "\">"
+      <> artifact.alias(a)
+      <> "</a> "
+      <> url.escape_html(a.title)
+      <> "</h2><p><small>"
+      <> kind_link(project, a)
+      <> ", "
+      <> kinds.canon_code(a.canon)
+      <> "</small></p><p>"
+      <> url.escape_html(start)
+      <> "</p></article>"
+    }),
+  )
+}
+
+fn hit_list(project: Project, hits: List(store.Hit), more: Bool) -> String {
+  let more_line = case more {
+    True -> "<p>Showing the best " <> int.to_string(list.length(hits)) <> "; there are more.</p>"
     False -> ""
   }
   case hits {
@@ -295,7 +436,7 @@ fn hit_list(project: Project, hits: List(store.Hit), total: Int) -> String {
         }),
       )
       <> "</ol>"
-      <> more
+      <> more_line
   }
 }
 
@@ -419,7 +560,8 @@ fn layout(title: String, body: String) -> String {
   <> url.escape_html(title)
   <> " - Nabokov</title><style>body{font-family:Georgia,serif;max-width:44em;margin:2em auto;padding:0 1em;line-height:1.5}"
   <> "table{border-collapse:collapse}td,th{padding:.2em .6em;text-align:left;border-bottom:1px solid #ddd}"
-  <> "dl{display:grid;grid-template-columns:auto 1fr;gap:0 1em}dd{margin:0}small{color:#555}</style></head><body>"
+  <> "dl{display:grid;grid-template-columns:auto 1fr;gap:0 1em}dd{margin:0}small{color:#555}"
+  <> ".card{border:1px solid #ddd;border-radius:6px;padding:0 1em;margin:1em 0}.card h2{font-size:1.1em}</style></head><body>"
   <> body
   <> "</body></html>"
 }
