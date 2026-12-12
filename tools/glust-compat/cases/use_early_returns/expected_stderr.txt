@@ -1,0 +1,26 @@
+[90msrc/use_early_returns.gleam:47[39m
+True
+[90msrc/use_early_returns.gleam:48[39m
+["dawn", "storm", "harbor"]
+[90msrc/use_early_returns.gleam:49[39m
+3
+[90msrc/use_early_returns.gleam:51[39m
+[4, 5, 6]
+[90msrc/use_early_returns.gleam:53[39m
+[#("dawn", True), #("storm", True), #("harbor", False)]
+[90msrc/use_early_returns.gleam:54[39m
+2
+[90msrc/use_early_returns.gleam:69[39m
+"16"
+[90msrc/use_early_returns.gleam:70[39m
+2
+[90msrc/use_early_returns.gleam:72[39m
+2
+[90msrc/use_early_returns.gleam:73[39m
+["storm", "harbor"]
+[90msrc/use_early_returns.gleam:74[39m
+"Tide"
+[90msrc/use_early_returns.gleam:76[39m
+["harbor", "storm", "dawn"]
+[90msrc/use_early_returns.gleam:77[39m
+["dawn", "storm", "harbor"]
