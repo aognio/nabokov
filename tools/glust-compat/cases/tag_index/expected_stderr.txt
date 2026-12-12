@@ -1,0 +1,14 @@
+[90msrc/tag_index.gleam:83[39m
+["lolita", "motel", "pale", "road", "zembla"]
+[90msrc/tag_index.gleam:84[39m
+Some([3, 4, 5])
+[90msrc/tag_index.gleam:86[39m
+"4 1950-07-04 [road,motel] A key on a wooden tag.\n3 1951-01-15 [lolita,road] Miles of asphalt.\n5 1952-05-30 [zembla,road] A king in exile drives."
+[90msrc/tag_index.gleam:88[39m
+[4]
+[90msrc/tag_index.gleam:90[39m
+[3, 1, 5]
+[90msrc/tag_index.gleam:92[39m
+0
+[90msrc/tag_index.gleam:99[39m
+[#("road", 3), #("lolita", 2), #("motel", 2), #("zembla", 2), #("pale", 1)]
