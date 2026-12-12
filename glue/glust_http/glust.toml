@@ -1,0 +1,5 @@
+[package]
+name = "glust_http"
+version = "0.1.0"
+
+# No crates: the port uses Rust std only (std::net). Spike for task G1.1.

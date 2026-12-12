@@ -1,0 +1,7 @@
+name = "hello_server"
+version = "0.1.0"
+target = "erlang"
+
+[dependencies]
+glust_http = { path = "../.." }
+glust_fs = { path = "../../../glust_fs" }

@@ -1,0 +1,4 @@
+name = "glust_http"
+version = "0.1.0"
+description = "A small blocking HTTP/1.1 server on localhost for Glust programs, over Rust std"
+target = "erlang"
