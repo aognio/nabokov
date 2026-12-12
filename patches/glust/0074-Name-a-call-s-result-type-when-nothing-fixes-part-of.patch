@@ -1,0 +1,106 @@
+From 02afbbffa5f3c8539553adda2f22487b263daa20 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 00:11:05 +0000
+Subject: [PATCH] Name a call's result type when nothing fixes part of it
+
+`dict.is_empty(dict.new())` leaves the key and value types free after
+Gleam's inference, so rustc stopped with E0282 (type annotations
+needed). A call whose result type has such free parts is now wrapped as
+`std::convert::identity::<T>(call)` with the free parts as `()`, as
+Glust already did for `None` and `[]`. Function types are left alone,
+since a closure is not a fn pointer.
+
+Regression: unit test a_call_whose_result_type_is_free_is_named
+(failed before) and fixtures_stdlib/src/dicts_and_sets.gleam
+nothing_yet (E0282 before).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs             | 43 ++++++++++++++++++-
+ .../fixtures_stdlib/src/dicts_and_sets.gleam  |  5 +++
+ 2 files changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index f4bf53a..5536149 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -1327,7 +1327,11 @@ fn expr_code(
+                 }
+                 return tail_jump(arguments, generics, ctx);
+             }
+-            render_call(fun, arguments, type_, generics, ctx)
++            let call = render_call(fun, arguments, type_, generics, ctx)?;
++            Ok(match free_call_type(type_, generics, ctx) {
++                Some(ty) => format!("std::convert::identity::<{ty}>({call})"),
++                None => call,
++            })
+         }
+         TypedExpr::BinOp {
+             operator,
+@@ -2170,6 +2174,35 @@ fn match_subject(code: &str) -> String {
+     code.to_string()
+ }
+ 
++/// The Rust type to name a call's result with, when the result's type has
++/// a part nothing fixes: `dict.is_empty(dict.new())` leaves the key and
++/// value free, and Rust cannot infer them. The free parts become `()`, as
++/// for `None` and `[]`. Function types are left alone, since a closure is
++/// not a `fn` pointer.
++fn free_call_type(type_: &Type, generics: &HashMap<u64, String>, ctx: &Context) -> Option<String> {
++    if mentions_function(type_) {
++        return None;
++    }
++    let mut known = generics.clone();
++    default_unbound_to_unit(type_, &mut known);
++    if known.len() == generics.len() {
++        return None;
++    }
++    rust_type_params(type_, &known, &ctx.current_module, ctx).ok()
++}
++
++fn mentions_function(type_: &Type) -> bool {
++    match type_ {
++        Type::Fn { .. } => true,
++        Type::Named { arguments, .. } => arguments.iter().any(|a| mentions_function(a)),
++        Type::Tuple { elements, .. } => elements.iter().any(|e| mentions_function(e)),
++        Type::Var { type_ } => match &*type_.borrow() {
++            TypeVar::Link { type_ } => mentions_function(type_),
++            _ => false,
++        },
++    }
++}
++
+ /// `None` whose element type nothing fixes, as in
+ /// `option.to_result(None, "missing")`, leaves Rust nothing to infer, so it
+ /// is named, with `()` for the free part: `None::<()>`. `None` with a known
+@@ -5008,6 +5041,14 @@ mod tests {
+         assert!(!code.contains("go(_pipe"), "{code}");
+     }
+ 
++    #[test]
++    fn a_call_whose_result_type_is_free_is_named() {
++        let code = compile(
++            "fn fresh() -> Result(a, b) {\n  todo\n}\n\nfn known(r: Result(a, b)) -> Bool {\n  case r {\n    Ok(_) -> True\n    Error(_) -> False\n  }\n}\n\npub fn f() -> Bool {\n  known(fresh())\n}\n",
++        );
++        assert!(code.contains("std::convert::identity::<Result<(), ()>>(fresh())"), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+diff --git a/crates/glust-codegen/tests/fixtures_stdlib/src/dicts_and_sets.gleam b/crates/glust-codegen/tests/fixtures_stdlib/src/dicts_and_sets.gleam
+index 862e6f5..aa0ffbb 100644
+--- a/crates/glust-codegen/tests/fixtures_stdlib/src/dicts_and_sets.gleam
++++ b/crates/glust-codegen/tests/fixtures_stdlib/src/dicts_and_sets.gleam
+@@ -33,3 +33,8 @@ pub fn facts(a: Set(Int)) -> Bool {
+ pub fn visit(a: Set(Int)) -> Nil {
+   set.each(a, fn(x) { x })
+ }
++
++// Nothing fixes the key, value or member types here (patch 0074).
++pub fn nothing_yet() -> Bool {
++  dict.is_empty(dict.new()) && set.is_empty(set.new()) && dict.size(dict.from_list([])) == 0
++}
+-- 
+2.43.0
+

@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-11 (Glust at patch 0072, see
+against the suite run of 2026-12-11 (Glust at patch 0074, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 63 of 63 suite cases pass, and all 196
+- Everything Nabokov uses works: 64 of 64 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-11).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-11, with patches 0001 to 0072: **63 of 63 pass**.
+Result on 2026-12-11, with patches 0001 to 0074: **64 of 64 pass**.
 
 | Case | Covers |
 |---|---|
@@ -111,6 +111,7 @@ Result on 2026-12-11, with patches 0001 to 0072: **63 of 63 pass**.
 | `markup_parser` | A small markup parser: three mutually recursive functions over `string.pop_grapheme`, a recursive custom type, generic `Tree(a)` and `Stack(a)` with `map_tree`, `dict.upsert` inside `list.index_fold`, tuple field access on a call (`spans(..).0`) |
 | `piped_tail_calls` | Self tail calls as the last pipeline step, `|> go(n - 1)` and `|> go(rest, _)`, 50 million rounds each (patch 0072) |
 | `everyday_patterns` | String prefix patterns, alternatives, guards with `&&`, label shorthand, `Heading(..)`, `as`, list shapes, multi-subject alternatives that bind the same name, bit array headers with `version:8`, `16`, `16-little`, `signed`, `size(32)` and literals like `300:16`, nested tuple-and-list patterns, an opaque type, module constants, `let assert` (patch 0071) |
+| `everyday_collections` | `gleam/dict` and `gleam/set` with Gleam's labels (`delete(from:, delete:)`, `merge(into:, from:)`, `insert(into:, this:)`, `union(of:, and:)`, `difference(from:, minus:)` and more), `set.is_empty`, `set.each`, `dict.is_empty(dict.new())` with nothing fixing the types, sets inside records, `set.fold` inside `list.fold` with `dict.upsert` (patches 0073, 0074) |
 | `everyday_helpers` | Sorting with `order.break_tie` and `order.reverse` (stable), `gleam/option` helpers, `use` with `result.try`, `result.unwrap(or:)`, `result.partition` (reversed, as in Gleam), `try_recover`, `list.map_fold`, `fold_until`, `window`, `combination_pairs`, `key_pop`, `interleave`, `strict_zip`, `try_each` (patch 0069) |
 | `everyday_sets_pairs` | `gleam/set` (size, contains, intersection, union), `gleam/pair` on tuples, `order.negate`, `int.sum`, `product`, `clamp`, `modulo`, `remainder`, `floor_divide`, `power`, `/` and `%` on negatives, division by zero, `string.length` and `byte_size` on accented text (patch 0068) |
 | `everyday_shapes` | Ordinary Gleam from outside Nabokov: `use x <- result.try`, `use <- bool.guard(when:, return:)`, label shorthand, opaque types, type aliases, a tuple accumulator, `<>` patterns, `let assert` (patch 0059) |
@@ -151,7 +152,7 @@ Result on 2026-12-11, with patches 0001 to 0072: **63 of 63 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0072. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0074. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -159,7 +160,7 @@ of them.
 | Bit array segments whose size is not a constant whole number of bytes (such as `size(12)` or `size(n)`), `float`, `utf16`, `utf32` and `native` | Glust stops with "not supported yet". Integer segments of 8 to 64 bits, big or little, signed or not, work since patch 0071 |
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | `echo` of a `Set`, and floats in exponent form | Printed, but not yet checked against Gleam on Erlang |
-| `list.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
+| `list.group`, `dict.group`, `list.shuffle`, `list.sample`, `int.random`, bitwise `int` functions | Not in Glust's stdlib yet |
 | Mutual recursion | A function calling itself in tail position runs as a loop, also as the last pipeline step (patch 0072). `even` calling `odd` calling `even` still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
@@ -179,7 +180,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 72 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 74 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
