@@ -32,7 +32,7 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N4 MCP server | M2 | 7 of 7 |
 | N5 Import, compositions, context and export | M2 | 9 of 9 |
 | N6 Demo project and R1 release | M2 | 6 of 7 |
-| G1 Glust for networking (HTTP) | M3 | 0 of 3 |
+| G1 Glust for networking (HTTP) | M3 | 1 of 3 |
 | N7 to N12 | M3 to M7 | not started |
 
 ## Left before R1
