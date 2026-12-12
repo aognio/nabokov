@@ -2,7 +2,7 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0094, see
+against the suite run of 2026-12-12 (Glust at patch 0095, see
 [Glust patches](patches.md)).
 
 ## Summary
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0094: **84 of 84 pass**.
+Result on 2026-12-12, with patches 0001 to 0095: **84 of 84 pass**.
 
 | Case | Covers |
 |---|---|
@@ -172,7 +172,7 @@ Result on 2026-12-12, with patches 0001 to 0094: **84 of 84 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0094. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0095. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -201,7 +201,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 94 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 95 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

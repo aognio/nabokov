@@ -1,0 +1,54 @@
+From c004f222f0c9a1e17b60165d88c04f897a3a9b3c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 12:59:26 +0000
+Subject: [PATCH] Keep the stdlib's Rust-only list honest
+
+int.power, int.digits and int.undigits have been declared in gleam/int
+since the stdlib functions were added, but stayed on the list of Rust
+functions Gleam must not see, with a note saying their signatures
+differ. The interface test now fails when a listed function is also
+declared, and the three stale entries are gone.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/tests/interfaces.rs | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/crates/glust-stdlib/tests/interfaces.rs b/crates/glust-stdlib/tests/interfaces.rs
+index 27f3d04..76d6f98 100644
+--- a/crates/glust-stdlib/tests/interfaces.rs
++++ b/crates/glust-stdlib/tests/interfaces.rs
+@@ -13,11 +13,8 @@ use std::path::Path;
+ /// Their Rust signatures differ from Gleam's stdlib, so exposing them would
+ /// mislead. Fix the signature before removing an entry.
+ const RUST_ONLY: &[&str] = &[
+-    "int::power",     // Gleam: power(Int, of: Float) -> Result(Float, Nil)
+     "int::random",    // Gleam: random(max: Int) -> Int
+-    "int::digits",    // Gleam: digits(Int, base: Int) -> Result(List(Int), Nil)
+-    "int::undigits",  // Gleam: undigits(List(Int), base: Int) -> Result(Int, Nil)
+-    "int::to_base",   // Gleam: to_base_string(Int, base: Int) -> Result(String, Nil)
++    "int::to_base",   // helper; Gleam has to_base_string(Int, base: Int) -> Result(String, Nil)
+     "int::byte_size", // not in Gleam's gleam/int
+     "int::bit_size",  // not in Gleam's gleam/int
+ ];
+@@ -85,10 +82,13 @@ fn gleam_declarations_and_rust_implementations_match() {
+         }
+         for name in &rust {
+             let key = format!("{module}::{name}");
+-            if !todo.contains(name)
+-                && !gleam_bodied.contains(name)
+-                && !RUST_ONLY.contains(&key.as_str())
+-            {
++            let declared = todo.contains(name) || gleam_bodied.contains(name);
++            if declared && RUST_ONLY.contains(&key.as_str()) {
++                problems.push(format!(
++                    "{key}: listed in RUST_ONLY but gleam/{module}.gleam declares it; take it off the list"
++                ));
++            }
++            if !declared && !RUST_ONLY.contains(&key.as_str()) {
+                 problems.push(format!(
+                     "{module}.{name}: gleam_{module}.rs has it but gleam/{module}.gleam does not declare it"
+                 ));
+-- 
+2.43.0
+
