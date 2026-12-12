@@ -1,0 +1,107 @@
+From 29366e10494b28e806f42579511fff0418846704 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 01:30:02 +0000
+Subject: [PATCH] Warn about an unused Result once, as Gleam does
+
+Gleam already warns when a statement drops a Result. rustc then warned
+again about the generated code, pointing into a .rs file. A function
+whose body drops a Result now carries #[allow(unused_must_use)].
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/lib.rs   |  6 ++++++
+ crates/glust-codegen/src/typed.rs | 19 +++++++++++++++++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index 499b4df..af03cfc 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -65,6 +65,10 @@ pub(crate) struct Context {
+     /// type, whose arms are `Rc<dyn Fn>`; its type parameters are then
+     /// `'static` (see `typed::fn_case`).
+     pub(crate) uses_dyn_fn: std::cell::Cell<bool>,
++    /// Whether the function being generated drops a `Result` value as a
++    /// statement. Gleam warns about that itself, so rustc's own
++    /// `unused_must_use` warning on the generated code is turned off there.
++    pub(crate) discards_result: std::cell::Cell<bool>,
+     /// Set while a call renders its callee, so a named function that
+     /// returns a function is called as itself, not through the boxing
+     /// closure it becomes as a value (see `typed::boxing_function_value`).
+@@ -118,6 +122,7 @@ impl Context {
+             boxed_bindings: std::cell::RefCell::new(HashSet::new()),
+             uses_unbox: std::cell::Cell::new(false),
+             uses_dyn_fn: std::cell::Cell::new(false),
++            discards_result: std::cell::Cell::new(false),
+             callee: std::cell::Cell::new(false),
+             function_params: std::cell::RefCell::new(HashSet::new()),
+             tail_calls: std::cell::RefCell::new(HashSet::new()),
+@@ -164,6 +169,7 @@ impl Context {
+             boxed_bindings: std::cell::RefCell::new(HashSet::new()),
+             uses_unbox: std::cell::Cell::new(false),
+             uses_dyn_fn: std::cell::Cell::new(false),
++            discards_result: std::cell::Cell::new(false),
+             callee: std::cell::Cell::new(false),
+             function_params: std::cell::RefCell::new(HashSet::new()),
+             tail_calls: std::cell::RefCell::new(HashSet::new()),
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 91004a1..a4abac3 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -579,6 +579,7 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     // The body comes first: it decides whether the parameters must be
+     // `'static` (a `case` of function type, see `fn_case`).
+     let outer_dyn_fn = ctx.uses_dyn_fn.replace(false);
++    let outer_discards = ctx.discards_result.replace(false);
+     let params = function
+         .arguments
+         .iter()
+@@ -602,6 +603,7 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     let emitted = emit_statements(&mut body, &function.body, &mut generics, ctx);
+     ctx.tail_calls.replace(outer_tail_calls);
+     let with_static = ctx.uses_dyn_fn.replace(outer_dyn_fn);
++    let discards_result = ctx.discards_result.replace(outer_discards);
+     ctx.function_params.replace(outer_params);
+     let generic_decl = declare(with_static);
+     emitted?;
+@@ -619,6 +621,10 @@ fn generate_function(out: &mut Emitter, function: &TypedFunction, ctx: &Context)
+     if loops {
+         out.push_line("#[allow(unused_mut, unused_variables)]");
+     }
++    if discards_result {
++        // Gleam has already warned about the unused `Result`.
++        out.push_line("#[allow(unused_must_use)]");
++    }
+     out.push_line(format!(
+         "{publicity}fn {name}{generic_decl}({}) -> {return_ty} {{",
+         args.iter()
+@@ -910,6 +916,9 @@ fn emit_statements(
+     for (i, statement) in statements.iter().enumerate() {
+         match statement {
+             Statement::Expression(expr) => {
++                if i != last && expr.type_().is_result() {
++                    ctx.discards_result.set(true);
++                }
+                 let code = match ctx.block_start.get() {
+                     Some(start) if i == last => block_result(expr, start, generics, ctx)?,
+                     _ => expr_to_rust(expr, generics, ctx)?,
+@@ -5292,6 +5301,16 @@ mod tests {
+         assert!(code.contains(r#"panic!("assertion failed: {}", "need {n} 100%")"#), "{code}");
+     }
+ 
++    #[test]
++    fn an_unused_result_is_warned_about_once() {
++        let code = compile(
++            "fn check(x: Int) -> Result(Int, Nil) {\n  case x > 0 {\n    True -> Ok(x)\n    False -> Error(Nil)\n  }\n}\n\npub fn main() -> Int {\n  check(1)\n  let f = fn() {\n    check(2)\n    3\n  }\n  f()\n}\n\npub fn last() -> Result(Int, Nil) {\n  check(4)\n}\n",
++        );
++        assert!(code.contains("#[allow(unused_must_use)]\npub fn main"), "{code}");
++        assert!(!code.contains("#[allow(unused_must_use)]\nfn check"), "{code}");
++        assert!(!code.contains("#[allow(unused_must_use)]\npub fn last"), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+-- 
+2.43.0
+

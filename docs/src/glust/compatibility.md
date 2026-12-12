@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0085, see
+against the suite run of 2026-12-12 (Glust at patch 0086, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 75 of 75 suite cases pass, and all 196
+- Everything Nabokov uses works: 76 of 76 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0085: **75 of 75 pass**.
+Result on 2026-12-12, with patches 0001 to 0086: **76 of 76 pass**.
 
 | Case | Covers |
 |---|---|
@@ -152,6 +152,7 @@ Result on 2026-12-12, with patches 0001 to 0085: **75 of 75 pass**.
 | `pipe_from_variable` | A pipeline that starts from a variable or a record field leaves it usable afterwards (patch 0044) |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
+| `stdlib_wide` | About 60 less common stdlib functions: constructor and labelled captures, `string.split_once`, `pad_start`, `capitalise`, `int.digits`, `to_base16`, `list.interleave`, `key_set`, `sized_chunk`, `scan`, `combination_pairs`, `order.reverse`, `dict.upsert`, `merge`, `drop`, `take`; nine `echo` lines of `Result` values build with no rustc warning (patch 0086) |
 | `stdlib_lists` | `gleam/list`, `gleam/int` and `gleam/option` functions added in patch 0033, called with Gleam's labels, on custom types too; a `None` whose type nothing fixes (patch 0034) |
 | `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
 | `strings` | Escapes and string functions |
@@ -163,7 +164,7 @@ Result on 2026-12-12, with patches 0001 to 0085: **75 of 75 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0085. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0086. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -192,7 +193,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 85 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 86 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
