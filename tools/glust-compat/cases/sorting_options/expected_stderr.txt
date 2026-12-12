@@ -1,0 +1,24 @@
+[90msrc/sorting_options.gleam:42[39m
+["Lolita", "Pnin", "Pale Fire", "Ada"]
+[90msrc/sorting_options.gleam:43[39m
+["Pale Fire", "Lolita", "Pnin", "Ada"]
+[90msrc/sorting_options.gleam:44[39m
+Error("bad year in X")
+[90msrc/sorting_options.gleam:45[39m
+Error("wrong field count: only one field")
+[90msrc/sorting_options.gleam:46[39m
+Error("a")
+[90msrc/sorting_options.gleam:47[39m
+[Some(10), None, Some(8), Some(8)]
+[90msrc/sorting_options.gleam:48[39m
+[5, 4, 4]
+[90msrc/sorting_options.gleam:49[39m
+13
+[90msrc/sorting_options.gleam:51[39m
+[#(1950, "Lolita"), #(1950, "Pnin"), #(1960, "Pale Fire"), #(1960, "Ada")]
+[90msrc/sorting_options.gleam:52[39m
+#(Lt, 7, Gt)
+[90msrc/sorting_options.gleam:53[39m
+Ok(1969)
+[90msrc/sorting_options.gleam:54[39m
+"great first"
