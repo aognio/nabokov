@@ -1,0 +1,14 @@
+[90msrc/order_validation.gleam:50[39m
+[Ok(Order(1, "pen", 3, 2)), Error("quantity must be positive"), Error("not a number: x"), Error("empty item"), Ok(Order(5, "lamp", 2, 10))]
+[90msrc/order_validation.gleam:52[39m
+["empty item", "not a number: x", "quantity must be positive"]
+[90msrc/order_validation.gleam:53[39m
+26
+[90msrc/order_validation.gleam:57[39m
+[4, 5]
+[90msrc/order_validation.gleam:59[39m
+[4, 5]
+[90msrc/order_validation.gleam:60[39m
+[20, 4]
+[90msrc/order_validation.gleam:62[39m
+5
