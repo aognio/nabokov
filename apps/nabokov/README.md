@@ -204,9 +204,10 @@ promotion is refused and points to `--into ENT`, which attaches the tagged
 artifacts to that entity instead. `entity get` shows each attached artifact
 and how it was attached (`author`, `agent:NAME`, or `tag:character:Ilse`).
 
-Entities are in the project export (`entities.jsonl`). Not built yet:
-relationships between entities (N8.2), entities in `doctor --replay`, MCP
-tools and web pages for entities (N8.6).
+Entities are in the project export (`entities.jsonl`), and AI clients use
+them over MCP (`entity_get`, `entity_create`, `entity_mention`). Not built
+yet: relationships between entities (N8.2), entities in `doctor --replay`
+(N5.9a), and web pages for entities (N8.6).
 
 ## Comparing and restoring revisions
 
@@ -236,7 +237,7 @@ FAIL  replay matches stored state: 1 differences: SCN-000001: title is "Changed 
 ```
 
 Plain `doctor` stays fast and does not replay. Conversations, sources,
-spans, compositions and entities are not replayed yet.
+spans, compositions and entities are not replayed yet (task N5.9a); doctor checks entities against their events.
 
 `doctor` opens the database read-only, so a check never changes the file:
 `doctor --db backup.db` leaves a backup exactly as it was, and a path with no
