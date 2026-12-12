@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0105, see
+against the suite run of 2026-12-12 (Glust at patch 0106, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 108 of 108 suite cases pass, and all 196
+- Everything Nabokov uses works: 109 of 109 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0105: **108 of 108 pass**.
+Result on 2026-12-12, with patches 0001 to 0106: **109 of 109 pass**.
 
 | Case | Covers |
 |---|---|
@@ -145,6 +145,7 @@ Result on 2026-12-12, with patches 0001 to 0105: **108 of 108 pass**.
 | `imported_constructors` | Constructors imported by name, as values, in patterns and as functions |
 | `int_bases` | `gleam/int` at its edges: `to_base_string` and `base_parse` with bases 1 and 37, negative numbers in base 16, `digits` and `undigits` (negative numbers, digits too large), `floor_divide`, `modulo` and `remainder` with negative and zero divisors, `/` and `%` on negatives, shifts of negative numbers |
 | `chapter_timeline` | A fifth small program: chapters with word, sentence and longest-word counts, padded report rows, point-of-view groups with `dict.upsert`, gaps between days with `list.window_by_2`, `list.reduce`, and a sort with `order.break_tie` |
+| `expr_parser` | A sixth small program: a tokenizer and a recursive-descent parser that evaluates integer expressions, with `use` over `result.try`, alternative list patterns with `as`, a guard in a `case` on strings, labelled shorthand in a constructor pattern, `string.inspect` of error values, and a `main` that returns a `Result` (patch 0106) |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
@@ -196,7 +197,7 @@ Result on 2026-12-12, with patches 0001 to 0105: **108 of 108 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0105. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0106. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -228,7 +229,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 105 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 106 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

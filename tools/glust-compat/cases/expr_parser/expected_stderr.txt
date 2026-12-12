@@ -1,0 +1,4 @@
+[90msrc/expr_parser.gleam:174[39m
+Ok([Num(12), Star, LParen, Num(3), Plus, Num(45), RParen])
+[90msrc/expr_parser.gleam:175[39m
+Ok(Bin("*", Lit(2), Lit(3)))

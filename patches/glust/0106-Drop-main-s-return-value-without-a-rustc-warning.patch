@@ -1,0 +1,71 @@
+From 65c3afc7f40ebec7d19e477bb99f319a19150410 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 17:07:07 +0000
+Subject: [PATCH] Drop main's return value without a rustc warning
+
+Gleam ignores what main returns. The generated main.rs called main() as a
+statement, so a main returning a Result gave rustc's unused-result
+warning. It now uses let _ =.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs         |  6 ++++--
+ crates/glust-cli/tests/glust_test.rs | 24 ++++++++++++++++++++++++
+ 2 files changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index c90cb2d..4dae8eb 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -340,9 +340,11 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+     if let Some(main_module) = main_module {
+         // Gleam loops by recursion, and the generated Rust has no tail-call
+         // elimination, so `main` runs on a thread with a large stack (address
+-        // space is reserved, not committed, until used).
++        // space is reserved, not committed, until used). Gleam ignores what
++        // `main` returns, so the value is dropped with `let _` (a `Result`
++        // would otherwise give rustc's unused-result warning).
+         let entry = format!(
+-            "fn main() {{\n    let child = std::thread::Builder::new()\n        .stack_size(1 << 30)\n        .spawn(|| {{ {name}::{main_module}::main(); }})\n        .expect(\"spawn main thread\");\n    if child.join().is_err() {{\n        std::process::exit(101);\n    }}\n}}\n"
++            "fn main() {{\n    let child = std::thread::Builder::new()\n        .stack_size(1 << 30)\n        .spawn(|| {{ let _ = {name}::{main_module}::main(); }})\n        .expect(\"spawn main thread\");\n    if child.join().is_err() {{\n        std::process::exit(101);\n    }}\n}}\n"
+         );
+         fs::write(src_dir.join("main.rs"), entry).context("write binary entrypoint")?;
+     }
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index 42633c8..2b63302 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -198,6 +198,30 @@ fn a_float_overflow_stops_the_program() {
+     assert!(stderr.contains("float overflow"), "{stderr}");
+ }
+ 
++/// Gleam ignores what `main` returns. A `main` that returns a `Result`
++/// gave rustc's "unused `Result`" warning in the generated `main.rs`,
++/// where Gleam is silent.
++#[test]
++fn a_main_that_returns_a_result_builds_without_warnings() {
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    std::fs::write(
++        project.join("src/testing.gleam"),
++        "import gleam/io\n\npub fn main() -> Result(Int, Nil) {\n  io.println(\"hi\")\n  Ok(1)\n}\n",
++    )
++    .unwrap();
++    let output = Command::new(env!("CARGO_BIN_EXE_glust"))
++        .args(["build", "--path"])
++        .arg(&project)
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .env("GLUST_BUILD_DIR", work.path().join("build"))
++        .output()
++        .expect("run glust");
++    let stderr = String::from_utf8_lossy(&output.stderr);
++    assert!(output.status.success(), "{stderr}");
++    assert!(!stderr.contains("warning: unused"), "{stderr}");
++}
++
+ /// A program Gleam rejects must not build. The untyped fallback used to
+ /// take over after a type error, built this program (it ignores labels)
+ /// and left Gleam's error in a log line.
+-- 
+2.43.0
+
