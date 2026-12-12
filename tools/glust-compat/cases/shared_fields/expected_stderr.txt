@@ -1,0 +1,12 @@
+[90msrc/shared_fields.gleam:49[39m
+[Circle("c", 3.0), Rect("r", 3.0, 3.0), Dot("d")]
+[90msrc/shared_fields.gleam:50[39m
+["c", "r", "d"]
+[90msrc/shared_fields.gleam:57[39m
+[Scene(1, "New", 800, "port"), Letter(2, "New", 121, "Tomas", "Ines")]
+[90msrc/shared_fields.gleam:59[39m
+920
+[90msrc/shared_fields.gleam:66[39m
+Letter(3, "Reply", 90, "Ines", "Odile")
+[90msrc/shared_fields.gleam:67[39m
+"Odile"
