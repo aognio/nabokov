@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0098, see
+against the suite run of 2026-12-12 (Glust at patch 0099, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 87 of 87 suite cases pass, and all 196
+- Everything Nabokov uses works: 88 of 88 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0098: **87 of 87 pass**.
+Result on 2026-12-12, with patches 0001 to 0099: **88 of 88 pass**.
 
 | Case | Covers |
 |---|---|
@@ -146,6 +146,7 @@ Result on 2026-12-12, with patches 0001 to 0098: **87 of 87 pass**.
 | `labelled_arguments` | Record calls with positional, labelled and mixed arguments (patch 0030) |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
 | `list_edges` | List functions at their edges: `range` counting down, negative counts for `take`, `drop`, `split` and `repeat`, ragged `transpose` and `interleave`, `permutations` keeping duplicates, `combinations`, `unique`, `pop`, `pop_map`, `chunk`, `reduce` of an empty list, `group` putting the latest item first, `min` (patch 0096 adds `min`, `pop`, `pop_map`, `permutations`, `combinations` and `group`) |
+| `math_helpers` | `int` and `float` helpers at their edges: `power` and `square_root` errors, `floor_divide`, `modulo` and `remainder` with negative numbers and zero, `digits` of a negative number, `to_base_string`, `round` of halves away from zero, `to_precision`, `logarithm`, `loosely_equals`, `order` helpers; `clamp` with the bounds the other way round (patch 0099) |
 | `modules` | Imports between modules |
 | `number_string_edges` | Edge cases with Gleam's own answers: division and `%` by zero give 0, `%` on negatives, `int.modulo`, `floor_divide`, `float.round(-2.5)`, `int.parse("+5")`, `float.parse("1")` is an error, negative `string.slice`, `split` and `replace` with an empty pattern (patch 0093), padding, `\u{0000}` in `echo`, a discarded tuple of Results with no rustc warning (patch 0092) |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
@@ -175,7 +176,7 @@ Result on 2026-12-12, with patches 0001 to 0098: **87 of 87 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0098. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0099. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -204,7 +205,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 98 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 99 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

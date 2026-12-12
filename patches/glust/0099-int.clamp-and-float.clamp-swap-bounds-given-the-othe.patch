@@ -1,0 +1,93 @@
+From f03539d296b4f7b9a1f0e8fd46975166b8b1b732 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 13:21:27 +0000
+Subject: [PATCH] int.clamp and float.clamp swap bounds given the other way
+ round
+
+Gleam's clamp swaps the bounds when min is not below max, so the result
+always lies between them: int.clamp(5, min: 10, max: 0) is 5. Glust
+applied max then min and returned 0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam_float.rs | 20 +++++++++++++++++++-
+ crates/glust-stdlib/src/gleam_int.rs   | 23 +++++++++++++++++++++--
+ 2 files changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index c57ab22..a725942 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -134,8 +134,14 @@ pub fn max(a: f64, b: f64) -> f64 {
+     if a > b { a } else { b }
+ }
+ 
++/// Gleam's `float.clamp`. When the bounds come the other way round, Gleam
++/// swaps them, so the result is always between the two bounds.
+ pub fn clamp(x: f64, min_bound: f64, max_bound: f64) -> f64 {
+-    min(max(x, min_bound), max_bound)
++    if min_bound >= max_bound {
++        max(min(x, min_bound), max_bound)
++    } else {
++        max(min(x, max_bound), min_bound)
++    }
+ }
+ 
+ pub fn negate(x: f64) -> f64 {
+@@ -251,3 +257,15 @@ mod patch_0075_tests {
+         assert!(matches!(loosely_compare(1.0, 2.0, 0.1), crate::gleam_order::Order::Lt));
+     }
+ }
++
++#[cfg(test)]
++mod clamp_tests {
++    use super::*;
++
++    #[test]
++    fn clamp_with_bounds_the_other_way_round_stays_between_them() {
++        assert_eq!(clamp(1.5, 2.0, 3.0), 2.0);
++        assert_eq!(clamp(2.5, 3.0, 2.0), 2.5);
++        assert_eq!(clamp(9.0, 3.0, 2.0), 3.0);
++    }
++}
+diff --git a/crates/glust-stdlib/src/gleam_int.rs b/crates/glust-stdlib/src/gleam_int.rs
+index 27156f9..645cd5d 100644
+--- a/crates/glust-stdlib/src/gleam_int.rs
++++ b/crates/glust-stdlib/src/gleam_int.rs
+@@ -56,8 +56,14 @@ pub fn compare(a: i64, b: i64) -> crate::gleam_order::Order {
+     }
+ }
+ 
+-pub fn clamp(x: i64, from: i64, to: i64) -> i64 {
+-    x.max(from).min(to)
++/// Gleam's `int.clamp`. When the bounds come the other way round, Gleam
++/// swaps them, so the result is always between the two bounds.
++pub fn clamp(x: i64, min_bound: i64, max_bound: i64) -> i64 {
++    if min_bound >= max_bound {
++        x.min(min_bound).max(max_bound)
++    } else {
++        x.min(max_bound).max(min_bound)
++    }
+ }
+ 
+ pub fn parse(string: String) -> Result<i64, ()> {
+@@ -351,3 +357,16 @@ mod patch_0075_tests {
+         assert_eq!(bitwise_shift_right(5, 100), 0);
+     }
+ }
++
++#[cfg(test)]
++mod clamp_tests {
++    use super::*;
++
++    #[test]
++    fn clamp_with_bounds_the_other_way_round_stays_between_them() {
++        assert_eq!(clamp(15, 0, 10), 10);
++        assert_eq!(clamp(5, 10, 0), 5);
++        assert_eq!(clamp(15, 10, 0), 10);
++        assert_eq!(clamp(-3, 10, 0), 0);
++    }
++}
+-- 
+2.43.0
+
