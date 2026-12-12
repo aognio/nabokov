@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0101, see
 
 ## Summary
 
-- Everything Nabokov uses works: 97 of 97 suite cases pass, and all 196
+- Everything Nabokov uses works: 100 of 100 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0101: **97 of 97 pass**.
+Result on 2026-12-12, with patches 0001 to 0101: **100 of 100 pass**.
 
 | Case | Covers |
 |---|---|
@@ -146,6 +146,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **97 of 97 pass**.
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
 | `labelled_arguments` | Record calls with positional, labelled and mixed arguments (patch 0030) |
+| `list_helpers` | Less common list, option and result helpers: `window`, `window_by_2`, `chunk`, `sized_chunk`, `scan`, `transpose`, `interleave`, the `key_*` functions, `strict_zip`, `fold_until`, `try_fold`, `map_fold`, `index_fold`, `map2`, `option.values`, `option.all`, `result.partition` (both lists reversed), `order.reverse` |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
 | `list_edges` | List functions at their edges: `range` counting down, negative counts for `take`, `drop`, `split` and `repeat`, ragged `transpose` and `interleave`, `permutations` keeping duplicates, `combinations`, `unique`, `pop`, `pop_map`, `chunk`, `reduce` of an empty list, `group` putting the latest item first, `min` (patch 0096 adds `min`, `pop`, `pop_map`, `permutations`, `combinations` and `group`) |
 | `math_helpers` | `int` and `float` helpers at their edges: `power` and `square_root` errors, `floor_divide`, `modulo` and `remainder` with negative numbers and zero, `digits` of a negative number, `to_base_string`, `round` of halves away from zero, `to_precision`, `logarithm`, `loosely_equals`, `order` helpers; `clamp` with the bounds the other way round (patch 0099) |
@@ -157,6 +158,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **97 of 97 pass**.
 | `number_parsing` | `float.parse` and `int.parse` on exponents, `inf` and `NaN`, signs, leading zeros, underscores, spaces and a missing whole or decimal part, plus the largest Int; `int.base_parse` with bases 16, 2, 36 and the invalid base 1. No bug found |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
+| `recursion_shapes` | A binary search tree (insert, in-order walk with an accumulator, depth), tail recursion over a million steps, mutual recursion, Collatz, Ackermann, flattening nested lists, digits of a number |
 | `recursive_types` | Types that hold themselves: directly (`Node(left: Tree, ..)`), through an `Option`, through another type (`Wrapped` and `Shape`), generically, and imported from another module; nested patterns below them, guards, `let`, field access, record update, a constructor passed as a function (patch 0051) |
 | `record_update_boxed` | Record update (`Link(..c, next: End)`) and a labelled pattern with `..` on a record whose field is boxed (patch 0051) |
 | `closure_arms` | A `case` (and a `True`/`False` case) whose arms return different closures, one capturing a variable, a call, or a function argument; generic and higher-order (patch 0052) |
@@ -167,6 +169,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **97 of 97 pass**.
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
 | `stdlib_wide` | About 60 less common stdlib functions: constructor and labelled captures, `string.split_once`, `pad_start`, `capitalise`, `int.digits`, `to_base16`, `list.interleave`, `key_set`, `sized_chunk`, `scan`, `combination_pairs`, `order.reverse`, `dict.upsert`, `merge`, `drop`, `take`; nine `echo` lines of `Result` values build with no rustc warning (patch 0086) |
 | `stdlib_lists` | `gleam/list`, `gleam/int` and `gleam/option` functions added in patch 0033, called with Gleam's labels, on custom types too; a `None` whose type nothing fixes (patch 0034) |
+| `string_functions` | Padding edge cases, `capitalise`, `uppercase` of "straße", `split` and `split_once` edges, `crop`, `drop_start`, `drop_end`, negative `slice`, `first`, `last`, `pop_grapheme`, `inspect` of escapes, `to_option`, overlapping `replace` |
 | `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
 | `order_validation` | `use` with `result.try` and with a callback that guards, labelled arguments in any order, label shorthand in a constructor and a pattern, `result.partition`, function captures `add(3, _)` and `int.subtract(_, 1)`, `let assert` |
 | `rust_names` | Gleam names that Rust also uses: types named `Option`, `Default`, `Iterator`, `Debug`, `Rc` and `Clone` (patch 0089), a type's own constructors `Some` and `Ok` (patch 0090), functions named `drop`, `clone`, `vec` and `println`, and locals named `string`, `list` and `option` beside those modules |
