@@ -1,0 +1,24 @@
+[90msrc/everyday_nesting.gleam:50[39m
+[100, 200]
+[90msrc/everyday_nesting.gleam:51[39m
+"words: many"
+[90msrc/everyday_nesting.gleam:52[39m
+"kitchen (ground)"
+[90msrc/everyday_nesting.gleam:56[39m
+["kitchen (ground)", "attic (3)", "Night (nowhere)"]
+[90msrc/everyday_nesting.gleam:59[39m
+Scene("Dawn", Some(Place("attic", 3)), ["calm"], 101)
+[90msrc/everyday_nesting.gleam:60[39m
+100
+[90msrc/everyday_nesting.gleam:61[39m
+["Night", "Storm", "Dawn"]
+[90msrc/everyday_nesting.gleam:65[39m
+20
+[90msrc/everyday_nesting.gleam:66[39m
+21
+[90msrc/everyday_nesting.gleam:68[39m
+#([3], "two", 1)
+[90msrc/everyday_nesting.gleam:70[39m
+"Saffron/calm"
+[90msrc/everyday_nesting.gleam:71[39m
+"high attic"

@@ -1,0 +1,14 @@
+[90msrc/everyday_use.gleam:54[39m
+Ok("Dawn (120)")
+[90msrc/everyday_use.gleam:55[39m
+Error(Invalid("words", "many"))
+[90msrc/everyday_use.gleam:56[39m
+Error(Invalid("words", "negative"))
+[90msrc/everyday_use.gleam:57[39m
+Error(Missing("title"))
+[90msrc/everyday_use.gleam:58[39m
+12
+[90msrc/everyday_use.gleam:59[39m
+["zero0", "minus-2", "plus5"]
+[90msrc/everyday_use.gleam:60[39m
+Ok("never")
