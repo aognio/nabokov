@@ -1,0 +1,16 @@
+[90msrc/recursive_data.gleam:90[39m
+[1, 3, 4, 5, 7, 8, 9]
+[90msrc/recursive_data.gleam:91[39m
+3
+[90msrc/recursive_data.gleam:92[39m
+37
+[90msrc/recursive_data.gleam:94[39m
+7
+[90msrc/recursive_data.gleam:103[39m
+6
+[90msrc/recursive_data.gleam:104[39m
+4
+[90msrc/recursive_data.gleam:113[39m
+JArr([JBool(False), JArr([])])
+[90msrc/recursive_data.gleam:114[39m
+Node(Leaf, "x", Leaf)

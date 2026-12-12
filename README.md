@@ -16,7 +16,7 @@ Glust with the local patches 0001 to 0107.
 | `libs/nabokov_core/` | Nabokov's domain rules in pure Gleam |
 | `libs/jtd/` | JSON Type Definition (RFC 8927) validation in pure Gleam |
 | `glue/` | Glue packages: generic needs over Rust crates, a separate layer |
-| `tools/` | `build.sh`, `test.sh`, `glue-test.sh`, and the Glust compatibility suite (112 of 112 pass) |
+| `tools/` | `build.sh`, `test.sh`, `glue-test.sh`, and the Glust compatibility suite (113 of 113 pass) |
 | `patches/glust/` | Local Glust fixes as patch files |
 | `docs/` | Documentation as an mdBook (`mdbook build docs`) |
 | `.tool-versions` | asdf pins: Rust 1.97.1, mdBook 0.5.4 |

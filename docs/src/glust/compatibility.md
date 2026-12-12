@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0107, see
 
 ## Summary
 
-- Everything Nabokov uses works: 112 of 112 suite cases pass, and all 196
+- Everything Nabokov uses works: 113 of 113 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0107: **112 of 112 pass**.
+Result on 2026-12-12, with patches 0001 to 0107: **113 of 113 pass**.
 
 | Case | Covers |
 |---|---|
@@ -149,6 +149,7 @@ Result on 2026-12-12, with patches 0001 to 0107: **112 of 112 pass**.
 | `text_bytes` | Bit array patterns that read text: `utf8_codepoint` at the front, in the middle and twice in a row, with guards, on bad UTF-8 (a lone lead byte, a surrogate); `bytes-size(2)` and `bytes-size(3)` pieces; building with `utf8_codepoint`; `echo` and `string.inspect` of bit arrays that are or are not valid UTF-8 (patch 0107) |
 | `csv_reader` | A seventh small program: a CSV reader with quoted fields and doubled quotes, a state machine over `string.pop_grapheme` with a two-subject `case`, alternatives and a guard, `string.split_once`, `list.index_map` with `use` over `result.try`, records with an `Option` field matched by label shorthand, `result.partition`, `list.group`, errors printed with `string.inspect`, non-ASCII text and an emoji |
 | `shared_fields` | Fields shared by every variant of a type (`s.name`, `f.words`), variant inference after a `case` (`Circle(..) as c -> c.radius`, `s.radius` in a `Circle(..)` arm), record update of a multi-variant type once narrowed, label shorthand in an update (`Scene(..f, title:)`), and Gleam's own unreachable-pattern warning |
+| `recursive_data` | A generic binary search tree (insert with guards, an in-order fold with a function argument, depth with label shorthand and `..`), two mutually recursive types (`Block` and `Item`, through lists and an `Option`), and a JSON-like type holding a `Dict` of itself, encoded to text and printed with `echo` |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
