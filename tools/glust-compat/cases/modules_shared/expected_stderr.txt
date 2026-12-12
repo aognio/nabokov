@@ -1,0 +1,12 @@
+[90msrc/modules_shared.gleam:15[39m
+["Open draft", "Middle v2", "End final"]
+[90msrc/modules_shared.gleam:22[39m
+[#("Open", 120), #("Middle", 900), #("End", 50)]
+[90msrc/modules_shared.gleam:24[39m
+1070
+[90msrc/modules_shared.gleam:25[39m
+[Tag("a"), Tag("b")]
+[90msrc/modules_shared.gleam:30[39m
+[#("x", 1)]
+[90msrc/modules_shared.gleam:31[39m
+Ok(Scene("End", 50, Final(1), Tag("c")))
