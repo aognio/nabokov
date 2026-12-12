@@ -1,0 +1,26 @@
+[90msrc/nested_generics.gleam:53[39m
+Some(11)
+[90msrc/nested_generics.gleam:54[39m
+None
+[90msrc/nested_generics.gleam:55[39m
+[3, 2]
+[90msrc/nested_generics.gleam:56[39m
+Ok(Some([#("a", 1), #("b", 2)]))
+[90msrc/nested_generics.gleam:58[39m
+#("a", 1)
+[90msrc/nested_generics.gleam:62[39m
+Ok(7)
+[90msrc/nested_generics.gleam:63[39m
+Error("empty y")
+[90msrc/nested_generics.gleam:64[39m
+Error("bad z")
+[90msrc/nested_generics.gleam:65[39m
+Error("missing w")
+[90msrc/nested_generics.gleam:66[39m
+[#(1, Some("a")), #(2, None), #(3, None)]
+[90msrc/nested_generics.gleam:68[39m
+[Some(Ok(#(1, ["q"]))), None, Some(Error(Nil))]
+[90msrc/nested_generics.gleam:69[39m
+[#(1, ["q"])]
+[90msrc/nested_generics.gleam:70[39m
+Batch([Added("x"), Removed("y")])
