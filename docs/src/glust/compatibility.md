@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0091, see
 
 ## Summary
 
-- Everything Nabokov uses works: 80 of 80 suite cases pass, and all 196
+- Everything Nabokov uses works: 82 of 82 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0091: **80 of 80 pass**.
+Result on 2026-12-12, with patches 0001 to 0091: **82 of 82 pass**.
 
 | Case | Covers |
 |---|---|
@@ -102,6 +102,7 @@ Result on 2026-12-12, with patches 0001 to 0091: **80 of 80 pass**.
 | `dicts` | `gleam/dict` |
 | `dynamic_messages` | `assert`, `let assert`, `echo` and `todo` with a message built at run time, not a literal (patch 0047) |
 | `function_values` | Mutual recursion, a generic record tree whose fields are functions, functions composed and returned, a block as a value, a `case` that returns functions |
+| `flags_and_bits` | `@internal` and `@deprecated` functions, `int.bitwise_*`, the `gleam/bool` functions, `list.each`, `list.index_map`, discard patterns in tuples and lists |
 | `fold_until` | `list.fold_until` with `Continue` and `Stop`, qualified and imported by name, with labels (patch 0062) |
 | `floats` | `float.to_string` on whole and fractional numbers (patch 0022) |
 | `float_rounding` | `float.floor` and `float.ceiling` return a `Float`; `float.round` and `float.truncate` return an `Int` (patch 0049) |
@@ -158,6 +159,7 @@ Result on 2026-12-12, with patches 0001 to 0091: **80 of 80 pass**.
 | `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
 | `order_validation` | `use` with `result.try` and with a callback that guards, labelled arguments in any order, label shorthand in a constructor and a pattern, `result.partition`, function captures `add(3, _)` and `int.subtract(_, 1)`, `let assert` |
 | `rust_names` | Gleam names that Rust also uses: types named `Option`, `Default`, `Iterator`, `Debug`, `Rc` and `Clone` (patch 0089), a type's own constructors `Some` and `Ok` (patch 0090), functions named `drop`, `clone`, `vec` and `println`, and locals named `string`, `list` and `option` beside those modules |
+| `sorting_options` | Stable `list.sort` with `order.lazy_break_tie` and `order.negate`, `Option` helpers (`map`, `values`, `from_result`, `to_result`), `list.try_map`, `result.all`, `list.max`, a record pattern with a guard in a list pattern |
 | `strings` | Escapes and string functions |
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tail_calls` | Self tail calls run as loops: a 50,000,000-round count, a 20,000-item list walk, tail calls through `case`, blocks and `let assert`, with a shadowed, a discarded and a function argument (patch 0066) |
