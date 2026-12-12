@@ -1,0 +1,18 @@
+[90msrc/shadowed_names.gleam:17[39m
+#(13, 1)
+[90msrc/shadowed_names.gleam:25[39m
+4.0
+[90msrc/shadowed_names.gleam:29[39m
+[1, 2]
+[90msrc/shadowed_names.gleam:33[39m
+["1a"]
+[90msrc/shadowed_names.gleam:37[39m
+303
+[90msrc/shadowed_names.gleam:45[39m
+[11, 21]
+[90msrc/shadowed_names.gleam:49[39m
+[11]
+[90msrc/shadowed_names.gleam:56[39m
+[11]
+[90msrc/shadowed_names.gleam:60[39m
+Ok(12)
