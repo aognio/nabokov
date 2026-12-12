@@ -23,6 +23,7 @@ import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/source.{type Source}
 import nabokov_core/span.{type Span}
+import nabokov_core/composition.{type Composition}
 import nabokov_core/dates
 
 /// The pages the server knows.
@@ -32,6 +33,8 @@ pub type Route {
   ArtifactPage(project: String, reference: String)
   SourcesPage(project: String)
   SourcePage(project: String, reference: String)
+  CompositionsPage(project: String)
+  CompositionPage(project: String, reference: String)
   NotFound
   MethodNotAllowed
   BadPath
@@ -49,6 +52,8 @@ pub fn route(method: String, path: String) -> Route {
         Ok(["projects", name, "artifacts", reference]) -> ArtifactPage(name, reference)
         Ok(["projects", name, "sources"]) -> SourcesPage(name)
         Ok(["projects", name, "sources", reference]) -> SourcePage(name, reference)
+        Ok(["projects", name, "compositions"]) -> CompositionsPage(name)
+        Ok(["projects", name, "compositions", reference]) -> CompositionPage(name, reference)
         Ok(_) -> NotFound
       }
   }
@@ -146,6 +151,28 @@ pub fn handle(db: Connection, request: Request) -> Response {
               }
               glust_http.html(200, source_page(project, found, messages))
             }
+          }
+      }
+    CompositionsPage(name) ->
+      case service.find_project(db, name) {
+        Error(failure) -> failure_page(failure)
+        Ok(project) ->
+          case service.list_compositions(db, project) {
+            Ok(found) -> glust_http.html(200, compositions_page(project, found))
+            Error(failure) -> failure_page(failure)
+          }
+      }
+    CompositionPage(name, reference) ->
+      case service.find_project(db, name) {
+        Error(failure) -> failure_page(failure)
+        Ok(project) ->
+          case service.find_composition(db, project, reference) {
+            Error(failure) -> failure_page(failure)
+            Ok(c) ->
+              case service.view_composition(db, project, c) {
+                Ok(views) -> glust_http.html(200, composition_page(project, c, views))
+                Error(failure) -> failure_page(failure)
+              }
           }
       }
     ArtifactPage(name, reference) ->
@@ -341,7 +368,9 @@ pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String
       <> url.escape_html(project.name)
       <> "</h1><p><a href=\""
       <> project_href(project.name)
-      <> "/sources\">Sources and conversations</a></p>"
+      <> "/sources\">Sources and conversations</a> · <a href=\""
+      <> project_href(project.name)
+      <> "/compositions\">Compositions</a></p>"
       <> controls(project, choices)
       <> body
       <> home_link(),
@@ -671,6 +700,107 @@ pub fn source_page(project: Project, s: Source, messages: option.Option(List(sto
       <> facts
       <> paragraphs(s.notes)
       <> conversation,
+  )
+}
+
+pub fn compositions_page(project: Project, found: List(Composition)) -> String {
+  let rows = case found {
+    [] -> "<p>No compositions yet.</p>"
+    _ ->
+      "<table><tr><th>Ref</th><th>Form</th><th>Title</th><th>Items</th></tr>"
+      <> string.concat(
+        list.map(found, fn(c) {
+          "<tr><td><a href=\""
+          <> project_href(project.name)
+          <> "/compositions/"
+          <> composition.alias(c)
+          <> "\">"
+          <> composition.alias(c)
+          <> "</a></td><td>"
+          <> composition.form_code(c.form)
+          <> "</td><td>"
+          <> url.escape_html(c.title)
+          <> "</td><td>"
+          <> int.to_string(list.length(c.items))
+          <> "</td></tr>"
+        }),
+      )
+      <> "</table>"
+  }
+  layout(project.name <> " compositions", back_to(project) <> "<h1>Compositions</h1>" <> rows)
+}
+
+/// A composition read in order: a contents list, then each item's text as
+/// the composition shows it (its pinned revision, or the latest).
+pub fn composition_page(project: Project, c: Composition, views: List(service.ItemView)) -> String {
+  let state = fn(v: service.ItemView) {
+    case v.item.pin {
+      option.None -> "latest, revision " <> int.to_string(v.shown_revision)
+      Some(r) if r == v.latest_revision -> "pinned to revision " <> int.to_string(r)
+      Some(r) -> "pinned to revision " <> int.to_string(r) <> " of " <> int.to_string(v.latest_revision)
+    }
+  }
+  let contents = case views {
+    [] -> "<p>No items yet.</p>"
+    _ ->
+      "<ol>"
+      <> string.concat(
+        list.map(views, fn(v) {
+          "<li><a href=\"#i"
+          <> int.to_string(v.position)
+          <> "\">"
+          <> url.escape_html(v.title)
+          <> "</a> <small>"
+          <> v.alias
+          <> ", "
+          <> state(v)
+          <> "</small></li>"
+        }),
+      )
+      <> "</ol>"
+  }
+  let texts =
+    string.concat(
+      list.map(views, fn(v) {
+        let note = case v.item.note {
+          "" -> ""
+          n -> "<p><small>Note: " <> url.escape_html(n) <> "</small></p>"
+        }
+        "<section id=\"i"
+        <> int.to_string(v.position)
+        <> "\"><h2>"
+        <> int.to_string(v.position)
+        <> ". "
+        <> url.escape_html(v.title)
+        <> " <small><a href=\""
+        <> project_href(project.name)
+        <> "/artifacts/"
+        <> v.alias
+        <> "\">"
+        <> v.alias
+        <> "</a></small></h2>"
+        <> note
+        <> paragraphs(v.content)
+        <> "</section>"
+      }),
+    )
+  layout(
+    composition.alias(c) <> " " <> c.title,
+    back_to(project)
+      <> "<h1>"
+      <> composition.alias(c)
+      <> " "
+      <> url.escape_html(c.title)
+      <> "</h1><p>"
+      <> composition.form_code(c.form)
+      <> ", "
+      <> plural(list.length(views), "item")
+      <> ", version "
+      <> int.to_string(c.version)
+      <> "</p>"
+      <> paragraphs(c.notes)
+      <> contents
+      <> texts,
   )
 }
 

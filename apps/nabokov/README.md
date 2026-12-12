@@ -215,7 +215,9 @@ a list or card view), and an artifact with its facts,
 text, links, where it came from, the compositions that hold it, and its
 revisions (each one can be opened to read its old text). Each project also has
 a sources page; an imported conversation shows its messages, and an artifact's
-"where it came from" links to the message it was taken from. It listens on 127.0.0.1 only, opens the database read-only,
+"where it came from" links to the message it was taken from. A compositions
+page lists them, and each one reads in order: a contents list, then each
+item's text as the composition shows it (pinned revision or latest). It listens on 127.0.0.1 only, opens the database read-only,
 and answers only GET, so a page can never change the repository. There is no
 login: anyone on the same computer can read it while it runs. Stop it with
 Ctrl-C. `--requests N` stops it after N requests, for scripts.

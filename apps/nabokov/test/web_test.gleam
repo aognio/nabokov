@@ -10,6 +10,7 @@ import nabokov/web
 import nabokov_core/artifact.{NewArtifact}
 import nabokov_core/details
 import nabokov_core/filter
+import nabokov_core/composition
 import nabokov_core/conversation
 import nabokov_core/kinds
 import nabokov_core/source
@@ -180,6 +181,29 @@ pub fn sources_and_conversations_test() {
   let assert #(200, talk) = get(db, "/projects/Sea%20%26%20Sky/sources/2", "")
   let assert True = string.contains(talk, "<section id=\"m2\"><h3>2. Bo<small></small></h3><p>On the &lt;hill&gt;.</p></section>")
   let assert #(404, _) = get(db, "/projects/Sea%20%26%20Sky/sources/SRC-000009", "")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn compositions_read_in_order_test() {
+  let db = sample()
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(c) = service.create_composition(db, project, "Chapter <one>", "chapter", "", ctx)
+  let ref = composition.alias(c)
+  let assert Ok(_) =
+    service.change_composition(db, project, ref, service.AddItem("SCN-000001", composition.PinCurrent, "", None), ctx)
+  let assert Ok(_) =
+    service.change_composition(db, project, ref, service.AddItem("IDE-000002", composition.FollowLatest, "start here", Some(1)), ctx)
+  let assert #(200, list_page) = get(db, "/projects/Sea%20%26%20Sky/compositions", "")
+  let assert True = string.contains(list_page, "<td>Chapter &lt;one&gt;</td><td>2</td>")
+  let assert #(200, page) = get(db, "/projects/Sea%20%26%20Sky/compositions/CMP-000001", "")
+  let assert Ok(#(first, rest)) = string.split_once(page, "<section id=\"i1\">")
+  let assert True = string.contains(first, "SCN-000001, pinned to revision 2</small>")
+  let assert True = string.contains(rest, "<p><small>Note: start here</small></p><p>The keeper&#39;s lamp marks time.</p>")
+  let assert Ok(#(_, second)) = string.split_once(rest, "<section id=\"i2\">")
+  let assert True = string.contains(second, "<p>The lamp holds.</p>")
+  let assert #(404, _) = get(db, "/projects/Sea%20%26%20Sky/compositions/CMP-000009", "")
   let _ = glust_sqlite.close(db)
   Nil
 }
