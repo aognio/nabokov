@@ -1,0 +1,20 @@
+[90msrc/everyday_types.gleam:87[39m
+5
+[90msrc/everyday_types.gleam:88[39m
+Some(Scene("s2", Some(Scene("s3", None, None)), Some(Chapter("Aside", Scene("a1", Some(Scene("a2", None, None)), None)))))
+[90msrc/everyday_types.gleam:97[39m
+235
+[90msrc/everyday_types.gleam:98[39m
+[1, 2, 3, 4]
+[90msrc/everyday_types.gleam:105[39m
+Note(1, 120, "rain")
+[90msrc/everyday_types.gleam:107[39m
+#(1, 2, 2)
+[90msrc/everyday_types.gleam:112[39m
+Note(100, 120, "rain")
+[90msrc/everyday_types.gleam:115[39m
+[1, 3, 4, 5, 7, 8, 9]
+[90msrc/everyday_types.gleam:116[39m
+3
+[90msrc/everyday_types.gleam:118[39m
+["m", "z"]

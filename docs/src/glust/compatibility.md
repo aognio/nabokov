@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0085, see
 
 ## Summary
 
-- Everything Nabokov uses works: 74 of 74 suite cases pass, and all 196
+- Everything Nabokov uses works: 75 of 75 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0085: **74 of 74 pass**.
+Result on 2026-12-12, with patches 0001 to 0085: **75 of 75 pass**.
 
 | Case | Covers |
 |---|---|
@@ -114,6 +114,7 @@ Result on 2026-12-12, with patches 0001 to 0085: **74 of 74 pass**.
 | `everyday_constants` | An opaque type in its own module, type aliases, record and list constants, a constant used again after `let Scene(title: t, ..) = opening` or a `case` on it (also one imported by name with `as`), label shorthand in patterns and constructors, `bool.guard` and `lazy_guard` with `use`, `bool.and`, `or`, `nand`, `nor`, `exclusive_or`, `exclusive_nor` (patches 0077, 0078) |
 | `everyday_phantoms` | Phantom types from another module (`Text(Draft)` and `Text(Final)`, with `pub type Draft` having no constructors), a function generic over the phantom stage, lists of phantom-typed values, a two-parameter generic record with `swap` and `map_first` by record update, a hand-written `traverse` with `use` and `result.try`/`result.map`, `compose` and `twice` returning closures, `Result(List(Option(Int)), String)` (patch 0083) |
 | `everyday_literals` | Integer literals with `_`, `0xFF`, `0o17`, `0b1010`; float literals with exponents; string escapes `\t`, `\"`, `\\`, `\f`, `\u{1F600}`, a combining accent, a line break typed inside a literal; labelled arguments in any order and mixed with positional ones, label shorthand in a constructor, `shift(_, by: 5)` captures, `list.fold(over:, from:, with:)`; integer division and remainder by zero and of negatives, `int.remainder`, `modulo`, `floor_divide`, `divide`, `to_base_string` and friends; `let assert ... as` with braces in the message (patch 0084) |
+| `everyday_types` | Two types that hold each other directly (`Chapter` and `Scene`), a field read on a type with several variants (`fragment.id`), a generic binary tree with guards and record updates, `let assert` with a list tail, an `as` pattern then a record update on it |
 | `everyday_use` | `use` with `result.try`, `bool.guard`, `list.fold` (two callback arguments), `list.map`, `list.find` and `list.each`; a function with no annotations whose types Gleam infers; a user type named `Error` beside `Result`'s `Error` |
 | `everyday_nesting` | Nested record update (`Book(..book, opening: Scene(..book.opening, ...))`), `Option` of records in patterns with label shorthand and a literal field, constants built from constants and `<>`, shadowing, a function called where it is written, nested tuple patterns, `let assert` on a nested record with a list pattern, sorting by two keys |
 | `large_data` | A 200,000-element list through `map`, `filter` and `fold`; 100,000 string appends by recursion and by `fold`; 100,000 `string_tree` appends (patch 0085); counting 50,000 words in a dict |
