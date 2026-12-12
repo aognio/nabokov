@@ -108,6 +108,8 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0100 | A closure parameter hides a list-pattern variable of the same name. In `[from, to, cost] -> { use cost <- result.try(..) ... }` an inner closure captured the `Int` parameter `cost` but dereferenced it as if it were the pattern's reference, and rustc failed with E0614. Codegen unit test (fails before), compat case `shortest_paths` |
 | 0101 | A `let` or `let assert` binding hides a list-pattern variable of the same name, as case clauses already did. After `[a, b] -> { let a = a * 10 ... }` a closure capturing the owned `Int` `a` dereferenced it as the pattern's reference (rustc E0614). Codegen unit test (fails before), compat case `shadowed_names` |
 | 0102 | Release builds keep Rust's integer overflow check. Gleam's `Int` has no limit and Glust's is 64 bits; past the limit a debug build stopped but a release build wrapped around to a wrong number (`max + 1` printed `-9223372036854775808`). The generated `Cargo.toml` now sets `overflow-checks = true` for release. CLI test builds a release program and runs it (fails before) |
+| 0103 | Float arithmetic stops on a result too large to represent. Gleam on Erlang has no infinite `Float` (`1.0e308 *. 10.0` raises `badarith`); the generated Rust gave `inf` and went on. `+.`, `-.`, `*.` and `/.` now check that the result is finite and panic with "float overflow". CLI test builds and runs a program (fails before) |
+| 0104 | `float.round` and `float.truncate` stop past the `Int` limit instead of quietly giving it (`float.truncate(1.0e20)` gave `9223372036854775807`; Gleam gives `100000000000000000000`). Stdlib unit tests (fail before) |
 
 Apply them with:
 

@@ -1,0 +1,77 @@
+From 8c4a8da10cb5b1c6c522b26b94718ba33d3178d1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 14:36:33 +0000
+Subject: [PATCH] float.round and float.truncate stop past the Int limit
+
+Gleam's Int has no limit, so float.truncate(1.0e20) is
+100000000000000000000. Ours is an i64 and the cast quietly gave
+9223372036854775807. Stop instead, as Int overflow does since the
+release overflow-check change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam_float.rs | 41 ++++++++++++++++++++++++--
+ 1 file changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index a725942..506d210 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -34,11 +34,23 @@ pub fn ceiling(x: f64) -> f64 {
+ }
+ 
+ pub fn round(x: f64) -> i64 {
+-    x.round() as i64
++    whole_to_int(x.round())
+ }
+ 
+ pub fn truncate(x: f64) -> i64 {
+-    x.trunc() as i64
++    whole_to_int(x.trunc())
++}
++
++/// Gleam's `Int` has no limit, so `float.round(1.0e20)` is
++/// 100000000000000000000. Ours is an `i64`, and `as` would quietly give
++/// the nearest limit instead. Stop, as an `Int` overflow does (patch 0102).
++fn whole_to_int(x: f64) -> i64 {
++    // 2^63 is exact as an f64; every whole f64 below it fits.
++    if x >= -9_223_372_036_854_775_808.0 && x < 9_223_372_036_854_775_808.0 {
++        x as i64
++    } else {
++        panic!("attempt to convert a Float too large for an Int: {x}")
++    }
+ }
+ 
+ pub fn absolute_value(x: f64) -> f64 {
+@@ -269,3 +281,28 @@ mod clamp_tests {
+         assert_eq!(clamp(9.0, 3.0, 2.0), 3.0);
+     }
+ }
++
++#[cfg(test)]
++mod whole_to_int_tests {
++    use super::*;
++
++    #[test]
++    fn a_whole_float_that_fits_converts() {
++        assert_eq!(round(2.5), 3);
++        assert_eq!(round(-2.5), -3);
++        assert_eq!(truncate(-7.9), -7);
++        assert_eq!(truncate(-9.223372036854775808e18), i64::MIN);
++    }
++
++    #[test]
++    #[should_panic(expected = "too large for an Int")]
++    fn truncate_past_the_int_limit_stops() {
++        truncate(1.0e20);
++    }
++
++    #[test]
++    #[should_panic(expected = "too large for an Int")]
++    fn round_past_the_int_limit_stops() {
++        round(-1.0e20);
++    }
++}
+-- 
+2.43.0
+
