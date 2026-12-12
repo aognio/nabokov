@@ -109,6 +109,26 @@ pub fn file_database_uses_wal_test() {
   let assert Ok(Nil) = glust_sqlite.close(db)
 }
 
+pub fn open_read_only_does_not_write_test() {
+  let path = "/tmp/glust_sqlite_read_only_test.db"
+  let assert Ok(db) = glust_sqlite.open(path)
+  let assert Ok(_) = glust_sqlite.query(db, "PRAGMA journal_mode = DELETE", [])
+  let assert Ok(Nil) = glust_sqlite.execute_batch(db, "DROP TABLE IF EXISTS t; CREATE TABLE t (x INTEGER);")
+  let assert Ok(1) = glust_sqlite.execute(db, "INSERT INTO t (x) VALUES (?)", [Int(7)])
+  let assert Ok(Nil) = glust_sqlite.close(db)
+
+  let assert Ok(copy) = glust_sqlite.open_read_only(path)
+  let assert Ok([[Text("delete")]]) = glust_sqlite.query(copy, "PRAGMA journal_mode", [])
+  let assert Ok([[Int(7)]]) = glust_sqlite.query(copy, "SELECT x FROM t", [])
+  let assert Error(SqlError(_)) = glust_sqlite.execute(copy, "INSERT INTO t (x) VALUES (8)", [])
+  let assert Ok(Nil) = glust_sqlite.close(copy)
+}
+
+pub fn open_read_only_does_not_create_a_file_test() {
+  let assert Error(SqlError(_)) = glust_sqlite.open_read_only("/tmp/glust_sqlite_no_such_dir/none.db")
+  let assert Error(SqlError(_)) = glust_sqlite.open_read_only("/tmp/glust_sqlite_never_created.db")
+}
+
 fn list_length(items: List(a)) -> Int {
   case items {
     [] -> 0

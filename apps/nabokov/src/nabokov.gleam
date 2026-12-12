@@ -131,7 +131,7 @@ fn run(a: Args) -> Result(String, Failure) {
         mcp.serve(db, version)
         Ok("")
       })
-    ["doctor"] -> with_db(a, fn(db) { doctor(db, args.has(a, "replay"), args.has(a, "json")) })
+    ["doctor"] -> with_db_read_only(a, fn(db) { doctor(db, args.has(a, "replay"), args.has(a, "json")) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
     ["source", "add"] -> with_project(a, fn(db, project) { add_source(db, project, a) })
@@ -282,6 +282,24 @@ fn with_db(a: Args, body: fn(Connection) -> Result(String, Failure)) -> Result(S
       let _ = glust_sqlite.close(db)
       result
     }
+  }
+}
+
+/// For checks: open the database as it is, read-only, so a check never
+/// migrates or changes the file (GL0.8). A missing file is an error.
+fn with_db_read_only(a: Args, body: fn(Connection) -> Result(String, Failure)) -> Result(String, Failure) {
+  let path = db_path(a)
+  case glust_fs.kind(path) {
+    glust_fs.File ->
+      case glust_sqlite.open_read_only(path) {
+        Error(glust_sqlite.SqlError(message)) -> Error(Storage("cannot open " <> path <> ": " <> message))
+        Ok(db) -> {
+          let result = body(db)
+          let _ = glust_sqlite.close(db)
+          result
+        }
+      }
+    _ -> Error(Storage("no database at " <> path))
   }
 }
 
@@ -1563,12 +1581,12 @@ fn backup(db: Connection, path: String) -> Result(String, Failure) {
   }
 }
 
-/// Open a backup as it is (no migrations) and run the doctor checks on it.
-/// Returns what it holds.
+/// Open a backup as it is (read-only: no migrations, and the file is not
+/// changed) and run the doctor checks on it. Returns what it holds.
 fn checked(path: String) -> Result(List(#(String, Int)), Failure) {
   case glust_fs.kind(path) {
     glust_fs.File ->
-      case glust_sqlite.open(path) {
+      case glust_sqlite.open_read_only(path) {
         Error(glust_sqlite.SqlError(message)) ->
           Error(Refused(path <> " is not a usable Nabokov backup: " <> message))
         Ok(copy) -> {
@@ -1631,7 +1649,7 @@ fn keep_old(target: String) -> Result(String, Failure) {
 fn replace_with(path: String, target: String, note: String) -> Result(String, Failure) {
   let staged = target <> ".restoring"
   let _ = glust_fs.delete_file(staged)
-  case glust_sqlite.open(path) {
+  case glust_sqlite.open_read_only(path) {
     Error(glust_sqlite.SqlError(message)) -> Error(Storage(message))
     Ok(copy) -> {
       let written = store.backup_into(copy, staged)

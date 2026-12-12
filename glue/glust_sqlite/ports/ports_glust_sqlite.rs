@@ -6,7 +6,7 @@
 
 use crate::glust_sqlite::Value;
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params_from_iter, Connection};
+use rusqlite::{params_from_iter, Connection, OpenFlags};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -36,13 +36,26 @@ pub fn open(path: String) -> Result<i64, String> {
     }
     conn.pragma_update(None, "foreign_keys", "ON")
         .map_err(|e| e.to_string())?;
+    Ok(register(conn))
+}
+
+/// Open an existing file without writing to it: no file is created, no
+/// pragma that writes is set (so a rollback-journal file keeps its journal
+/// mode and gets no `-wal` or `-shm` files), and statements that write fail.
+pub fn open_read_only(path: String) -> Result<i64, String> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(&path, flags).map_err(|e| format!("open {path}: {e}"))?;
+    Ok(register(conn))
+}
+
+fn register(conn: Connection) -> i64 {
     let id = NEXT_ID.with(|next| {
         let id = next.get();
         next.set(id + 1);
         id
     });
     CONNECTIONS.with(|conns| conns.borrow_mut().insert(id, conn));
-    Ok(id)
+    id
 }
 
 pub fn close(id: i64) -> Result<(), String> {

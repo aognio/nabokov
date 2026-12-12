@@ -21,6 +21,7 @@ let assert Ok(rows) = glust_sqlite.query(db, "SELECT id, title FROM notes", [])
 | Function | What it does |
 |---|---|
 | `open(path)` | Opens or creates a database. Files use WAL; `":memory:"` is private and in memory. Foreign keys are on. |
+| `open_read_only(path)` | Opens an existing file without writing to it, for example to check a backup: no file is created, the journal mode stays as it is, and statements that write fail. |
 | `close(connection)` | Closes it. Using it afterwards is an error. |
 | `execute(connection, sql, with: params)` | One statement with `?` parameters; returns the rows changed. |
 | `execute_batch(connection, sql)` | Several statements without parameters, for a schema. |

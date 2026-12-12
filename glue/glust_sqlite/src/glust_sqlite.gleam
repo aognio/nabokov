@@ -25,6 +25,9 @@ pub type SqlError {
 @external(erlang, "ports_glust_sqlite", "open")
 fn port_open(path: String) -> Result(Int, String)
 
+@external(erlang, "ports_glust_sqlite", "open_read_only")
+fn port_open_read_only(path: String) -> Result(Int, String)
+
 @external(erlang, "ports_glust_sqlite", "close")
 fn port_close(id: Int) -> Result(Nil, String)
 
@@ -45,6 +48,16 @@ fn port_query(
 /// in-memory database. Files use WAL journaling; foreign keys are enforced.
 pub fn open(path: String) -> Result(Connection, SqlError) {
   case port_open(path) {
+    Ok(id) -> Ok(Connection(id))
+    Error(message) -> Error(SqlError(message))
+  }
+}
+
+/// Open an existing database file without writing to it, for example to
+/// check a backup. No file is created, the journal mode is left as it is, and
+/// statements that write fail with an error.
+pub fn open_read_only(path: String) -> Result(Connection, SqlError) {
+  case port_open_read_only(path) {
     Ok(id) -> Ok(Connection(id))
     Error(message) -> Error(SqlError(message))
   }

@@ -195,6 +195,11 @@ FAIL  replay matches stored state: 1 differences: SCN-000001: title is "Changed 
 Plain `doctor` stays fast and does not replay. Conversations, sources,
 spans and compositions are not replayed yet.
 
+`doctor` opens the database read-only, so a check never changes the file:
+`doctor --db backup.db` leaves a backup exactly as it was, and a path with no
+database is an error (exit 3), not a new empty database. `backup` and
+`restore` check the backup the same way.
+
 ## Exporting a project
 
 `export DIR` writes the whole project to a new folder as plain files: each

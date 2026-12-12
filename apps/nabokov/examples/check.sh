@@ -194,6 +194,14 @@ check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
 check "backup passes doctor" "$("$n" doctor --db "$tmp/one.bak" | grep -c '^FAIL')" "0"
+# GL0.8: checking a backup does not change it (read-only open: the journal
+# mode stays as VACUUM INTO left it, and no -wal or -shm file appears).
+sum_before="$(cksum < "$tmp/one.bak")"
+"$n" doctor --db "$tmp/one.bak" >/dev/null
+check "doctor leaves a backup unchanged" "$(cksum < "$tmp/one.bak")" "$sum_before"
+check "doctor makes no -wal or -shm next to a backup" "$(ls "$tmp" | grep -c 'one.bak-')" "0"
+check "doctor on a missing database" "$(code "$n" doctor --db "$tmp/missing.db")" 3
+check "doctor creates no missing database" "$(ls "$tmp" | grep -c 'missing.db')" "0"
 # NFR-008: the search index is found through artifact_search_rows.
 cp "$tmp/one.bak" "$tmp/unindexed.db"
 python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM artifact_search_rows WHERE rowid IN (SELECT rowid FROM artifact_search_rows LIMIT 1)"); c.commit()' "$tmp/unindexed.db"
