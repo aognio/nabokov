@@ -99,6 +99,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0091 | A build stops when type analysis fails, as `gleam build` does. The untyped Milestone 1 pipeline used to take over after any type error; it does not type-check, so it built programs Gleam rejects (`half(off: 10)` for `fn half(of n: Int)`) and left Gleam's error in a log line. It now runs only when `GLUST_UNTYPED_FALLBACK=1` asks for it. CLI test |
 | 0092 | A discarded tuple that holds a `Result` (`echo #(int.parse(a), int.parse(b))` as a statement) gets no rustc warning. rustc looks inside tuples and warned once per element, where Gleam says nothing. Unit test, compat case `number_string_edges` |
 | 0093 | `string.replace` and `string_tree.replace` with an empty pattern leave the string as it is, as on Erlang (`string:split` returns the whole string for an empty pattern). Rust's `str::replace` put the replacement between every character, which is the JavaScript answer. Stdlib unit tests, compat case `number_string_edges` |
+| 0094 | `string.trim`, `trim_start` and `trim_end` remove the characters Erlang's `string:trim` removes (Unicode's Pattern_White_Space). Rust's `str::trim` also removed a no-break space, the em space and the ideographic space, and kept the left-to-right and right-to-left marks. Stdlib unit test, compat case `unicode_spaces` |
 
 Apply them with:
 

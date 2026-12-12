@@ -1,0 +1,12 @@
+[90msrc/unicode_spaces.gleam:4[39m
+" nbsp "
+[90msrc/unicode_spaces.gleam:5[39m
+" em　"
+[90msrc/unicode_spaces.gleam:6[39m
+"plain"
+[90msrc/unicode_spaces.gleam:7[39m
+"lrm"
+[90msrc/unicode_spaces.gleam:8[39m
+"x "
+[90msrc/unicode_spaces.gleam:9[39m
+"del\u{007F} nel\u{0085} nbsp  crlf\r\n"

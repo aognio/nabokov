@@ -8,7 +8,7 @@ in Gleam and compiled to a native program with Glust (Gleam to Rust).
 Status (2026-12-11): the first slice works end to end. The `nabokov` command
 captures, revises, classifies, tags, links, searches and decides canon on
 artifacts, and registers sources, in a local SQLite file. Building it needs
-Glust with the local patches 0001 to 0093.
+Glust with the local patches 0001 to 0094.
 
 | Folder | What it is |
 |------|------------|
@@ -16,7 +16,7 @@ Glust with the local patches 0001 to 0093.
 | `libs/nabokov_core/` | Nabokov's domain rules in pure Gleam |
 | `libs/jtd/` | JSON Type Definition (RFC 8927) validation in pure Gleam |
 | `glue/` | Glue packages: generic needs over Rust crates, a separate layer |
-| `tools/` | `build.sh`, `test.sh`, `glue-test.sh`, and the Glust compatibility suite (83 of 83 pass) |
+| `tools/` | `build.sh`, `test.sh`, `glue-test.sh`, and the Glust compatibility suite (84 of 84 pass) |
 | `patches/glust/` | Local Glust fixes as patch files |
 | `docs/` | Documentation as an mdBook (`mdbook build docs`) |
 | `.tool-versions` | asdf pins: Rust 1.97.1, mdBook 0.5.4 |
