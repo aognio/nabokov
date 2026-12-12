@@ -87,6 +87,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0079 | A user type named `Box`, `Vec`, `Option`, `Result` or `String` no longer hides Rust's own: boxing always writes `std::boxed::Box`, and the built-in types are written with their full `std::` path when the module defines a type of the same name. Two unit tests, fixtures `typed_named_box.gleam` and `typed_named_vec.gleam`, compat case `everyday_generics` |
 | 0080 | A function kept in a field is called through parentheses: `rule.check(text)` is `(rule.check)(text)` in Rust, and `pair.0(pair.1)` is `(pair.0)(pair.1)`. Unit test, fixture `typed_field_functions.gleam`, compat case `everyday_generics` |
 | 0081 | A type with a function field carries `#[allow(unpredictable_function_pointer_comparisons)]`, so its derived `==` builds without the rustc warning, as `==` does in Gleam. Unit test |
+| 0082 | A variable or field printed by `echo` and used again (`echo names`, then `list.length(names)`) is cloned, as a call argument is, instead of moved into the echo. Unit test, fixture `typed_echo_reuse.gleam`, compat case `everyday_machines` |
 
 Apply them with:
 

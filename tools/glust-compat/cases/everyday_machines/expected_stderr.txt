@@ -1,0 +1,46 @@
+[90msrc/everyday_machines.gleam:55[39m
+["dawn", "storm"]
+[90msrc/everyday_machines.gleam:56[39m
+["open night while in storm", "bad turn from x", "close with nothing open"]
+[90msrc/everyday_machines.gleam:57[39m
+Error("cannot read: jump")
+[90msrc/everyday_machines.gleam:58[39m
+Ok(36)
+[90msrc/everyday_machines.gleam:59[39m
+Error("words")
+[90msrc/everyday_machines.gleam:60[39m
+Error("too heavy")
+[90msrc/everyday_machines.gleam:62[39m
+[#("storm", 9), #("dawn", 3), #("night", 3), #("fog", 1)]
+[90msrc/everyday_machines.gleam:65[39m
+[3, 2, 1]
+[90msrc/everyday_machines.gleam:67[39m
+["dawn", "storm", "night", "fog"]
+[90msrc/everyday_machines.gleam:68[39m
+[#("dawn", 1), #("storm", 2), #("night", 3), #("fog", 4)]
+[90msrc/everyday_machines.gleam:69[39m
+[#(3, 9), #(9, 3), #(3, 1)]
+[90msrc/everyday_machines.gleam:70[39m
+[[1, 2], [3, 4], [5]]
+[90msrc/everyday_machines.gleam:71[39m
+[[1, 1], [2], [3, 3, 3]]
+[90msrc/everyday_machines.gleam:72[39m
+#([3, 9, 3, 1], [])
+[90msrc/everyday_machines.gleam:73[39m
+Ok(3)
+[90msrc/everyday_machines.gleam:74[39m
+4
+[90msrc/everyday_machines.gleam:75[39m
+Ok(#("", "dawn storm"))
+[90msrc/everyday_machines.gleam:76[39m
+[1, 3, 6]
+[90msrc/everyday_machines.gleam:77[39m
+Ok(9)
+[90msrc/everyday_machines.gleam:78[39m
+[1, 2, 3]
+[90msrc/everyday_machines.gleam:79[39m
+[1, 10, 2, 20, 30]
+[90msrc/everyday_machines.gleam:80[39m
+Gt
+[90msrc/everyday_machines.gleam:81[39m
+True

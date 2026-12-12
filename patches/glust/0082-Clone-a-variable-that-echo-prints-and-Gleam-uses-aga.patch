@@ -1,0 +1,84 @@
+From 3cfe5e19b479e1c77266427b9b49244aad1401f6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 00:50:45 +0000
+Subject: [PATCH] Clone a variable that echo prints and Gleam uses again
+
+echo hands its value back, so Glust wrote let __echo = names; and the
+variable moved into the echo block. A later use of names (or of a field
+such as m.seen) then failed rustc with E0382. The echoed expression is
+now rendered like a call argument, so a non-Copy variable or field is
+cloned.
+
+Test: an_echoed_variable_can_be_used_again; fixture
+typed_echo_reuse.gleam (3 E0382 errors without the fix).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs             | 15 +++++++++++++-
+ .../tests/fixtures/typed_echo_reuse.gleam     | 20 +++++++++++++++++++
+ 2 files changed, 34 insertions(+), 1 deletion(-)
+ create mode 100644 crates/glust-codegen/tests/fixtures/typed_echo_reuse.gleam
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 7f30f04..0e7db79 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -1450,8 +1450,12 @@ fn expr_code(
+             location,
+             ..
+         } => {
++            // `echo` hands its value back, so a variable or field it names
++            // is moved into it. Gleam may use that variable again
++            // (`echo names` then `list.length(names)`), so it is cloned as
++            // a call argument would be.
+             let value = match expression {
+-                Some(expr) => Some(expr_to_rust(expr, generics, ctx)?),
++                Some(expr) => Some(owned_expr(expr, generics, ctx)?),
+                 None => None,
+             };
+             echo_to_rust(value, type_, message.as_deref(), *location, generics, ctx)
+@@ -5149,6 +5153,15 @@ mod tests {
+         assert!(code[at..].trim_start_matches(allow).trim_start().starts_with("pub struct Rule"), "{code}");
+     }
+ 
++    #[test]
++    fn an_echoed_variable_can_be_used_again() {
++        let code = compile(
++            "pub fn twice(names: List(String), pair: #(List(Int), Int)) -> Int {\n  echo names\n  echo pair.0\n  case names {\n    [] -> pair.1\n    _ -> pair.1 + 1\n  }\n}\n",
++        );
++        assert!(code.contains("let __echo = names.clone();"), "{code}");
++        assert!(code.contains("let __echo = pair.0.clone();"), "{code}");
++    }
++
+     #[test]
+     fn list_tail_pattern_is_a_slice_binding() {
+         let code = compile(
+diff --git a/crates/glust-codegen/tests/fixtures/typed_echo_reuse.gleam b/crates/glust-codegen/tests/fixtures/typed_echo_reuse.gleam
+new file mode 100644
+index 0000000..3644a87
+--- /dev/null
++++ b/crates/glust-codegen/tests/fixtures/typed_echo_reuse.gleam
+@@ -0,0 +1,20 @@
++//// A variable or field printed by `echo` and used again (patch 0082).
++pub type Machine {
++  Machine(seen: List(String), count: Int)
++}
++
++pub fn twice(names: List(String)) -> List(String) {
++  echo names
++  ["first", ..names]
++}
++
++pub fn fields(m: Machine) -> Machine {
++  echo m.seen
++  Machine(..m, count: m.count + 1)
++}
++
++pub fn pairs(pair: #(List(Int), Int)) -> #(List(Int), Int) {
++  let #(xs, n) = pair
++  echo xs
++  #(xs, n)
++}
+-- 
+2.43.0
+
