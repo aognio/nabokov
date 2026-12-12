@@ -1,0 +1,108 @@
+From c0a6bc981b62bb4ef4998873264a1efad10e9051 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 23:33:42 +0000
+Subject: [PATCH] Say that glust build without --release only checks
+
+Without --release, glust build runs cargo check and makes no binary, but
+the log said "running `cargo debug`" and "build succeeded (debug)", which
+read as if a debug binary had been built, so an old binary was run by
+mistake. The log and the help now say what happens.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/src/main.rs         | 29 +++++++++++++++++++---------
+ crates/glust-cli/tests/glust_test.rs | 23 ++++++++++++++++++++++
+ 2 files changed, 43 insertions(+), 9 deletions(-)
+
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index 7b84df6..c87e6fe 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -25,12 +25,13 @@ enum Commands {
+         /// Path to the .gleam file
+         path: PathBuf,
+     },
+-    /// Build the Gleam package to native code
++    /// Compile the Gleam package to Rust and check it; with --release,
++    /// build a native binary
+     Build {
+         /// Path to the project directory (default: current directory)
+         #[arg(long)]
+         path: Option<PathBuf>,
+-        /// Build in release mode
++        /// Build a release binary (without it, `cargo check` only)
+         #[arg(long)]
+         release: bool,
+     },
+@@ -351,9 +352,15 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+         fs::write(src_dir.join("main.rs"), entry).context("write binary entrypoint")?;
+     }
+ 
+-    // Build.
+-    let profile = if release { "release" } else { "debug" };
+-    info!("running `cargo {profile}` in {}", build_dir.as_str());
++    // Build. Without --release this only type-checks the generated Rust
++    // (`cargo check`, fast) and makes no binary; the log says so, because
++    // "debug" used to read as if a debug binary had been built.
++    let profile = if release { "release" } else { "check" };
++    info!(
++        "running `cargo {}` in {}",
++        if release { "build --release" } else { "check" },
++        build_dir.as_str()
++    );
+     let status = std::process::Command::new("cargo")
+         .arg(if release { "build" } else { "check" })
+         .arg(if release { "--release" } else { "--quiet" })
+@@ -364,10 +371,14 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+     if !status.success() {
+         bail!("cargo {profile} failed");
+     }
+-    info!(
+-        "build succeeded ({profile}); project generated at {}",
+-        build_dir.as_str()
+-    );
++    if release {
++        info!("build succeeded (release); project generated at {}", build_dir.as_str());
++    } else {
++        info!(
++            "check succeeded; no binary was built (use --release, or run `cargo build` in {})",
++            build_dir.as_str()
++        );
++    }
+     Ok(())
+ }
+ 
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index 6e8ea5d..f120566 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -635,3 +635,26 @@ fn only_src_test_and_dev_belong_to_a_package() {
+     );
+     assert!(stdout.contains("1 passed, 0 failed"), "{stdout}");
+ }
++
++/// `glust build` without `--release` only type-checks the generated Rust
++/// (`cargo check`) and makes no binary. It used to log "running `cargo
++/// debug`" and "build succeeded (debug)", which read as if a debug binary
++/// had been built, so an old binary was run by mistake.
++#[test]
++fn a_debug_build_says_it_only_checks() {
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    let output = Command::new(env!("CARGO_BIN_EXE_glust"))
++        .args(["build", "--path"])
++        .arg(&project)
++        .env("CARGO_TARGET_DIR", work.path().join("target"))
++        .env("GLUST_BUILD_DIR", work.path().join("build"))
++        .output()
++        .expect("run glust");
++    // The log goes to standard output.
++    let log = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
++    assert!(output.status.success(), "{log}");
++    assert!(log.contains("running `cargo check`"), "{log}");
++    assert!(log.contains("no binary was built"), "{log}");
++    assert!(!log.contains("cargo debug"), "{log}");
++}
+-- 
+2.43.0
+
