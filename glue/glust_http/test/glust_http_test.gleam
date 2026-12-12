@@ -82,3 +82,10 @@ pub fn closed_listener_is_an_error_test() {
   let assert Error(glust_http.HttpError(_)) = glust_http.port(listener)
   let assert Error(glust_http.HttpError(_)) = glust_http.close(listener)
 }
+
+pub fn statuses_used_by_forms_have_their_names_test() {
+  let #(_, conflict) = exchange("GET / HTTP/1.1\r\n\r\n", fn(_) { glust_http.text(409, "stale") })
+  let assert True = string.starts_with(conflict, "HTTP/1.1 409 Conflict\r\n")
+  let #(_, media) = exchange("GET / HTTP/1.1\r\n\r\n", fn(_) { glust_http.text(415, "form") })
+  let assert True = string.starts_with(media, "HTTP/1.1 415 Unsupported Media Type\r\n")
+}
