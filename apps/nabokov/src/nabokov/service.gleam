@@ -20,6 +20,7 @@ import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
 import nabokov_core/diff
+import nabokov_core/entity.{type Entity}
 import nabokov_core/export
 import nabokov_core/replay
 import nabokov_core/conversation.{type Format, type Imported, type Parsed}
@@ -1475,6 +1476,263 @@ pub fn replay_check(db: Connection) -> store.Finding {
           }
         }
       }
+    }
+  }
+}
+
+// Entities (FR-ENT-001 to FR-ENT-004) -----------------------------------------
+
+/// What the command line or MCP gives to make an entity: codes as typed.
+pub type EntityAsk {
+  EntityAsk(
+    kind: String,
+    name: String,
+    reality: String,
+    names: List(entity.Name),
+    notes: String,
+    based_on: Option(String),
+  )
+}
+
+pub fn create_entity(db: Connection, project: Project, ask: EntityAsk, ctx: Context) -> Result(Entity, Failure) {
+  use kind <- then(entity.parse_kind(ask.kind) |> usage_error)
+  use reality <- then(entity.parse_reality(ask.reality) |> usage_error)
+  use base <- then(case ask.based_on {
+    None -> Ok(None)
+    Some(reference) -> find_entity(db, project, reference) |> some_entity
+  })
+  let draft = entity.Draft(kind, ask.name, reality, ask.names, ask.notes, base)
+  make_entity(db, project, draft, ctx, fn(_) { [] })
+}
+
+fn make_entity(
+  db: Connection,
+  project: Project,
+  draft: entity.Draft,
+  ctx: Context,
+  mentions: fn(Entity) -> List(store.Mention),
+) -> Result(Entity, Failure) {
+  let id = glust_uuid.v7()
+  let event_id = glust_uuid.v7()
+  // The core's refusals (an empty name, a real entity based on another)
+  // come back from the build closure as plain messages.
+  case entity.create(ctx, project.id, 1, draft, id, event_id) {
+    Error(message) -> Error(Usage(message))
+    Ok(_) ->
+      case
+        store.create_entity(
+          db,
+          project.id,
+          fn(number) { entity.create(ctx, project.id, number, draft, id, event_id) },
+          mentions,
+        )
+      {
+        Ok(made) -> Ok(made)
+        Error(message) -> Error(Storage(message))
+      }
+  }
+}
+
+fn usage_error(outcome: Result(a, String)) -> Result(a, Failure) {
+  case outcome {
+    Ok(value) -> Ok(value)
+    Error(message) -> Error(Usage(message))
+  }
+}
+
+fn some_entity(outcome: Result(Entity, Failure)) -> Result(Option(Entity), Failure) {
+  case outcome {
+    Ok(e) -> Ok(Some(e))
+    Error(f) -> Error(f)
+  }
+}
+
+/// Find an entity by `CHR-000042`, `42` or its id.
+pub fn find_entity(db: Connection, project: Project, reference: String) -> Result(Entity, Failure) {
+  case entity.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get_entity(db, project.id, r) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+/// Entities by number; of one kind when `kind` is not "".
+pub fn list_entities(db: Connection, project: Project, kind: String) -> Result(List(Entity), Failure) {
+  use _ <- then(case kind {
+    "" -> Ok(entity.Person)
+    k -> entity.parse_kind(k) |> usage_error
+  })
+  case store.list_entities(db, project.id, kind) {
+    Ok(all) -> Ok(all)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Entities whose name, alias, historical name or external id holds the
+/// words, ignoring case and spacing (FR-ENT-003). Each comes with the name
+/// that matched.
+pub fn search_entities(db: Connection, project: Project, words: String) -> Result(List(#(Entity, String)), Failure) {
+  case entity.fold(words) {
+    "" -> Error(Usage("say what to look for"))
+    folded ->
+      case store.search_entities(db, project.id, folded) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Storage(message))
+      }
+  }
+}
+
+pub fn change_entity_names(
+  db: Connection,
+  project: Project,
+  reference: String,
+  add: List(entity.Name),
+  remove: List(String),
+  ctx: Context,
+) -> Result(Entity, Failure) {
+  use e <- then(find_entity(db, project, reference))
+  use #(changed, evt) <- then(entity.change_names(ctx, e, add, remove, glust_uuid.v7()) |> refused)
+  case store.save_entity_names(db, changed, evt) {
+    Ok(_) -> Ok(changed)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// The artifact mentions the entity, attached by the author.
+pub fn mention_entity(
+  db: Connection,
+  project: Project,
+  reference: String,
+  artifact_ref: String,
+  ctx: Context,
+) -> Result(#(Entity, Artifact), Failure) {
+  use e <- then(find_entity(db, project, reference))
+  use a <- then(find(db, project, artifact_ref))
+  use already <- then(entities_of(db, project, a))
+  case list.any(already, fn(other) { other.id == e.id }) {
+    True -> Error(Refused(artifact.alias(a) <> " already mentions " <> entity.alias(e)))
+    False -> {
+      let m = store.Mention(a.id, "author", ctx.now, entity.mention(ctx, e, a.id, "author", glust_uuid.v7()))
+      case store.add_mentions(db, e, [m]) {
+        Ok(_) -> Ok(#(e, a))
+        Error(message) -> Error(Storage(message))
+      }
+    }
+  }
+}
+
+pub fn unmention_entity(
+  db: Connection,
+  project: Project,
+  reference: String,
+  artifact_ref: String,
+  ctx: Context,
+) -> Result(#(Entity, Artifact), Failure) {
+  use e <- then(find_entity(db, project, reference))
+  use a <- then(find(db, project, artifact_ref))
+  case store.remove_mention(db, e, a.id, entity.unmention(ctx, e, a.id, glust_uuid.v7())) {
+    Ok(_) -> Ok(#(e, a))
+    Error(message) -> Error(Refused(message))
+  }
+}
+
+/// The artifacts that mention an entity, with how each was attached.
+pub fn mentions_of(db: Connection, project: Project, e: Entity) -> Result(List(#(Artifact, String)), Failure) {
+  case store.mentions_of(db, project.id, e.id) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+pub fn entities_of(db: Connection, project: Project, a: Artifact) -> Result(List(Entity), Failure) {
+  case store.entities_of(db, project.id, a.id) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// What to do when a tag is promoted.
+pub type Promotion {
+  /// Make a new entity named after the tag value. The kind comes from the
+  /// facet unless given; a character is fictional unless said otherwise,
+  /// any other kind needs `reality`.
+  NewEntity(kind: Option(String), reality: Option(String))
+  /// Attach the tagged artifacts to an entity that already exists.
+  IntoEntity(reference: String)
+}
+
+/// Promote a tag such as `character:Ilse` to an entity (FR-ENT-004): every
+/// artifact with the tag is attached to the entity, in the same transaction
+/// as the entity itself. The tags stay, so nothing that finds artifacts by
+/// tag changes. Returns the entity and how many artifacts were attached.
+pub fn promote_tag(
+  db: Connection,
+  project: Project,
+  tag_input: String,
+  how: Promotion,
+  ctx: Context,
+) -> Result(#(Entity, Int), Failure) {
+  use tag <- then(artifact.parse_tag(tag_input) |> usage_error)
+  let code = artifact.tag_code(tag)
+  use tagged <- then(case store.with_tag(db, project.id, code) {
+    Ok([]) -> Error(Refused("no artifact has the tag " <> code))
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  })
+  let via = "tag:" <> code
+  let mention = fn(e: Entity, a: Artifact) {
+    store.Mention(a.id, via, ctx.now, entity.mention(ctx, e, a.id, via, glust_uuid.v7()))
+  }
+  case how {
+    IntoEntity(reference) -> {
+      use e <- then(find_entity(db, project, reference))
+      use held <- then(mentions_of(db, project, e))
+      let held_ids = list.map(held, fn(pair) { pair.0.id })
+      case list.filter(tagged, fn(a) { !list.contains(held_ids, a.id) }) {
+        [] -> Error(Refused("every artifact with the tag " <> code <> " already mentions " <> entity.alias(e)))
+        new ->
+          case store.add_mentions(db, e, list.map(new, fn(a) { mention(e, a) })) {
+            Ok(_) -> Ok(#(e, list.length(new)))
+            Error(message) -> Error(Storage(message))
+          }
+      }
+    }
+    NewEntity(kind, reality) -> {
+      use kind <- then(case kind {
+        Some(k) -> entity.parse_kind(k) |> usage_error
+        None ->
+          case entity.kind_of_facet(tag.facet) {
+            Ok(k) -> Ok(k)
+            Error(Nil) -> Error(Usage("the facet " <> tag.facet <> " does not say what kind of entity this is; give --kind"))
+          }
+      })
+      use reality <- then(case reality, kind {
+        Some(r), _ -> entity.parse_reality(r) |> usage_error
+        None, entity.Character -> Ok(entity.Fictional)
+        None, _ -> Error(Usage("say whether " <> tag.value <> " is real or fictional: give --reality"))
+      })
+      let name = entity.name_of_tag_value(tag.value)
+      // Keep the tag value as an alias when it reads differently, so a
+      // search for it still finds the entity.
+      let names = case entity.fold(name) == entity.fold(tag.value) {
+        True -> []
+        False -> [entity.Name(entity.Alias, tag.value)]
+      }
+      use same <- then(search_entities(db, project, name))
+      use _ <- then(case list.find(same, fn(pair) { entity.fold(pair.1) == entity.fold(name) }) {
+        Ok(#(e, _)) ->
+          Error(Refused(
+            entity.alias(e) <> " is already called " <> name <> "; to attach the tagged artifacts to it, give --into "
+            <> entity.alias(e),
+          ))
+        Error(Nil) -> Ok(Nil)
+      })
+      let draft = entity.Draft(kind, name, reality, names, "", None)
+      use made <- then(make_entity(db, project, draft, ctx, fn(e) { list.map(tagged, fn(a) { mention(e, a) }) }))
+      Ok(#(made, list.length(tagged)))
     }
   }
 }

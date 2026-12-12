@@ -14,6 +14,7 @@ import nabokov_core/composition.{type Composition, Composition}
 import nabokov_core/conversation.{type Imported, type Message}
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
+import nabokov_core/entity.{type Entity}
 import nabokov_core/event.{type DomainEvent}
 import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
 import nabokov_core/json
@@ -2105,5 +2106,323 @@ pub fn replay_inputs(
         Error(message), _, _ | _, Error(message), _ | _, _, Error(message) -> Error(message)
       }
     }
+  }
+}
+
+// Entities (FR-ENT-001 to FR-ENT-004) ---------------------------------------
+
+/// Reserve the project's next entity number, store what `build` makes from
+/// it, and the mentions `then` asks for, with every event, in one
+/// transaction. A promoted tag (FR-ENT-004) makes the entity and attaches
+/// every tagged artifact at once, or nothing at all.
+pub fn create_entity(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Entity, DomainEvent), String),
+  then: fn(Entity) -> List(Mention),
+) -> Result(Entity, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_entity_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(e, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_entity_number = ? WHERE project_id = ?", [
+                  Int(e.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO entities (id, project_id, number, kind, name, folded, reality, based_on, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(e.id),
+                    Text(e.project_id),
+                    Int(e.number),
+                    Text(entity.kind_code(e.kind)),
+                    Text(e.name),
+                    Text(entity.fold(e.name)),
+                    Text(entity.reality_code(e.reality)),
+                    maybe_text(e.based_on),
+                    Text(e.notes),
+                    Text(e.created_by),
+                    Text(e.created_at),
+                    Text(e.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(insert_names(tx, e))
+              use _ <- sql_then(append(tx, evt))
+              use _ <- sql_then(insert_mentions(tx, e, then(e)))
+              Ok(e)
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(e) -> Ok(e)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// An artifact to attach to an entity, how, and the event that says so.
+pub type Mention {
+  Mention(artifact_id: String, via: String, at: String, event: DomainEvent)
+}
+
+fn insert_names(tx: Connection, e: Entity) -> Result(Nil, glust_sqlite.SqlError) {
+  list.index_fold(e.names, Ok(Nil), fn(done, n, i) {
+    use _ <- sql_then(done)
+    glust_sqlite.execute(
+      tx,
+      "INSERT INTO entity_names (entity_id, position, kind, value, folded) VALUES (?, ?, ?, ?, ?)",
+      [Text(e.id), Int(i + 1), Text(entity.name_kind_code(n.kind)), Text(n.value), Text(entity.fold(n.value))],
+    )
+    |> result_nil_sql
+  })
+}
+
+fn insert_mentions(tx: Connection, e: Entity, mentions: List(Mention)) -> Result(Nil, glust_sqlite.SqlError) {
+  list.fold(mentions, Ok(Nil), fn(done, m) {
+    use _ <- sql_then(done)
+    use _ <- sql_then(
+      glust_sqlite.execute(
+        tx,
+        "INSERT INTO entity_mentions (entity_id, artifact_id, via, created_at) VALUES (?, ?, ?, ?)",
+        [Text(e.id), Text(m.artifact_id), Text(m.via), Text(m.at)],
+      ),
+    )
+    append(tx, m.event) |> result_nil_sql
+  })
+}
+
+fn result_nil_sql(outcome: Result(a, glust_sqlite.SqlError)) -> Result(Nil, glust_sqlite.SqlError) {
+  case outcome {
+    Ok(_) -> Ok(Nil)
+    Error(e) -> Error(e)
+  }
+}
+
+/// Store an entity's new names with their event.
+pub fn save_entity_names(db: Connection, e: Entity, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(glust_sqlite.execute(tx, "DELETE FROM entity_names WHERE entity_id = ?", [Text(e.id)]))
+      use _ <- sql_then(insert_names(tx, e))
+      use _ <- sql_then(
+        glust_sqlite.execute(tx, "UPDATE entities SET updated_at = ? WHERE id = ?", [Text(e.updated_at), Text(e.id)]),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Attach artifacts to an entity, with their events, in one transaction.
+pub fn add_mentions(db: Connection, e: Entity, mentions: List(Mention)) -> Result(Nil, String) {
+  case glust_sqlite.transaction(db, fn(tx) { insert_mentions(tx, e, mentions) }) {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+pub fn remove_mention(db: Connection, e: Entity, artifact_id: String, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.execute(tx, "DELETE FROM entity_mentions WHERE entity_id = ? AND artifact_id = ?", [
+          Text(e.id),
+          Text(artifact_id),
+        ])
+      {
+        Ok(1) -> append(tx, evt) |> result_nil_sql
+        Ok(_) -> Error(SqlError("the artifact does not mention " <> entity.alias(e)))
+        Error(err) -> Error(err)
+      }
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+const entity_columns = "id, project_id, number, kind, name, reality, based_on, notes, created_by, created_at, updated_at"
+
+pub fn get_entity(db: Connection, project_id: String, reference: entity.Reference) -> Result(Entity, String) {
+  let #(where, key, shown) = case reference {
+    entity.ByNumber(n) -> #("number = ?", Int(n), "number " <> ids.format_number(n))
+    entity.ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> entity_columns <> " FROM entities WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      key,
+    ])
+  {
+    Ok([row]) -> entity_of_row(db, row)
+    Ok(_) -> Error("no entity " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Entities of a project by number, of one kind when `kind` is not "".
+pub fn list_entities(db: Connection, project_id: String, kind: String) -> Result(List(Entity), String) {
+  let #(filter, params) = case kind {
+    "" -> #("", [Text(project_id)])
+    k -> #(" AND kind = ?", [Text(project_id), Text(k)])
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> entity_columns <> " FROM entities WHERE project_id = ?" <> filter <> " ORDER BY number", params)
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> list.try_map(rows, fn(row) { entity_of_row(db, row) })
+  }
+}
+
+/// Entities whose name or other names hold `folded` (already folded), with
+/// the name that matched (FR-ENT-003).
+pub fn search_entities(db: Connection, project_id: String, folded: String) -> Result(List(#(Entity, String)), String) {
+  let pattern = "%" <> like_escape(folded) <> "%"
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT e.id, e.name, (SELECT n.value FROM entity_names n WHERE n.entity_id = e.id AND n.folded LIKE ?2 ESCAPE '\\' ORDER BY n.position LIMIT 1) FROM entities e WHERE e.project_id = ?1 AND (e.folded LIKE ?2 ESCAPE '\\' OR EXISTS (SELECT 1 FROM entity_names n WHERE n.entity_id = e.id AND n.folded LIKE ?2 ESCAPE '\\')) ORDER BY e.number",
+      [Text(project_id), Text(pattern)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(id), Text(name), other] ->
+            case get_entity(db, project_id, entity.ByMachineId(id)) {
+              Ok(e) ->
+                case string.contains(entity.fold(name), folded), other {
+                  True, _ -> Ok(#(e, name))
+                  False, Text(value) -> Ok(#(e, value))
+                  False, _ -> Ok(#(e, name))
+                }
+              Error(message) -> Error(message)
+            }
+          _ -> Error("unexpected row in entity search")
+        }
+      })
+  }
+}
+
+fn like_escape(text: String) -> String {
+  text |> string.replace("\\", "\\\\") |> string.replace("%", "\\%") |> string.replace("_", "\\_")
+}
+
+/// The artifacts that mention an entity, by artifact number, with how each
+/// was attached.
+pub fn mentions_of(db: Connection, project_id: String, entity_id: String) -> Result(List(#(Artifact, String)), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT m.via, " <> prefixed_columns("a") <> " FROM entity_mentions m JOIN artifacts a ON a.id = m.artifact_id WHERE m.entity_id = ? AND a.project_id = ? ORDER BY a.number",
+      [Text(entity_id), Text(project_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(via), ..rest] -> result_map(to_artifact(rest), fn(a) { #(a, via) })
+          _ -> Error("unexpected row in mentions")
+        }
+      })
+  }
+}
+
+/// The entities an artifact mentions, by entity number.
+pub fn entities_of(db: Connection, project_id: String, artifact_id: String) -> Result(List(Entity), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT e.id FROM entity_mentions m JOIN entities e ON e.id = m.entity_id WHERE m.artifact_id = ? AND e.project_id = ? ORDER BY e.number",
+      [Text(artifact_id), Text(project_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(id)] -> get_entity(db, project_id, entity.ByMachineId(id))
+          _ -> Error("unexpected row in mentions")
+        }
+      })
+  }
+}
+
+fn prefixed_columns(table: String) -> String {
+  string.split(columns, ", ") |> list.map(fn(c) { table <> "." <> c }) |> string.join(", ")
+}
+
+fn result_map(outcome: Result(a, String), f: fn(a) -> b) -> Result(b, String) {
+  case outcome {
+    Ok(value) -> Ok(f(value))
+    Error(message) -> Error(message)
+  }
+}
+
+fn entity_of_row(db: Connection, row: List(Value)) -> Result(Entity, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(kind),
+      Text(name),
+      Text(reality),
+      based_on,
+      Text(notes),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case entity.parse_kind(kind), entity.parse_reality(reality), names_of(db, id) {
+        Ok(k), Ok(r), Ok(names) ->
+          Ok(entity.Entity(
+            id: id,
+            project_id: project_id,
+            number: number,
+            kind: k,
+            name: name,
+            names: names,
+            reality: r,
+            based_on: optional_text(based_on),
+            notes: notes,
+            created_by: created_by,
+            created_at: created_at,
+            updated_at: updated_at,
+          ))
+        Error(message), _, _ | _, Error(message), _ | _, _, Error(message) -> Error(message)
+      }
+    _ -> Error("unexpected row in entities")
+  }
+}
+
+fn names_of(db: Connection, entity_id: String) -> Result(List(entity.Name), String) {
+  case
+    glust_sqlite.query(db, "SELECT kind, value FROM entity_names WHERE entity_id = ? ORDER BY position", [
+      Text(entity_id),
+    ])
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(kind), Text(value)] -> result_map(entity.parse_name_kind(kind), fn(k) { entity.Name(k, value) })
+          _ -> Error("unexpected row in entity names")
+        }
+      })
   }
 }

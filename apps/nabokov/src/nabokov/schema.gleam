@@ -18,6 +18,7 @@ pub fn migrations() -> List(Migration) {
     Migration(9, "compositions", migration_0009),
     Migration(10, "indexes for large projects", migration_0010),
     Migration(11, "where each artifact is in the search index", migration_0011),
+    Migration(12, "entities", migration_0012),
   ]
 }
 
@@ -289,4 +290,47 @@ CREATE TABLE artifact_search_rows (
 );
 INSERT INTO artifact_search_rows (artifact_id, search_rowid)
   SELECT artifact_id, max(rowid) FROM artifact_search GROUP BY artifact_id;
+"
+
+/// FR-ENT-001 to FR-ENT-004: entities of the codex, their other names, and
+/// which artifacts mention them. Entities have their own number series.
+/// `folded` is the name as compared (lower case, spaces squashed), made by
+/// the app, because SQLite's lower() only knows ASCII.
+const migration_0012 = "
+ALTER TABLE counters ADD COLUMN last_entity_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE entities (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('person', 'character', 'organization', 'location', 'event',
+    'technology', 'concept', 'object', 'institution')),
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  folded TEXT NOT NULL,
+  reality TEXT NOT NULL CHECK (reality IN ('real', 'fictional')),
+  based_on TEXT REFERENCES entities(id),
+  notes TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX entities_folded ON entities(project_id, folded);
+CREATE TABLE entity_names (
+  entity_id TEXT NOT NULL REFERENCES entities(id),
+  position INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('alias', 'historical', 'external_id')),
+  value TEXT NOT NULL CHECK (length(trim(value)) > 0),
+  folded TEXT NOT NULL,
+  PRIMARY KEY (entity_id, position),
+  UNIQUE (entity_id, folded)
+);
+CREATE INDEX entity_names_folded ON entity_names(folded);
+CREATE TABLE entity_mentions (
+  entity_id TEXT NOT NULL REFERENCES entities(id),
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  via TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (entity_id, artifact_id)
+);
+CREATE INDEX entity_mentions_artifact ON entity_mentions(artifact_id);
 "
