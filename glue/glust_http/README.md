@@ -29,7 +29,7 @@ glust_http.serve(listener, fn(request) {
 What it does with requests:
 
 - The path and query are given as sent (`/notes/7`, `tag=sea&x=1`); decoding
-  them is up to the program.
+  them is up to the program, with `glust_http/url` below.
 - The head is at most 16 KiB (431 otherwise) and the body at most 1 MiB (413),
   read by `content-length`. A chunked body is refused with 501, an unknown
   HTTP version with 505, and anything it cannot read with 400. In each case
@@ -40,5 +40,19 @@ What it does with requests:
 - One request at a time, in the calling thread. Reads and writes time out
   after 5 seconds, so a slow client cannot hold the server for long.
 
-Tests: 8 in `test/`, and `examples/check.sh` starts `examples/hello_server`
+## URL helpers: `glust_http/url`
+
+Glust has no `gleam/uri` yet (task G0.101), so these are written here in
+plain Gleam. They follow RFC 3986.
+
+| Function | What it does |
+|---|---|
+| `encode(text)` | Keeps `A-Z a-z 0-9 - . _ ~` and writes every other UTF-8 byte as `%XX` (upper-case hex). |
+| `decode(text)` | Turns `%XX` back; `Error(Nil)` for a broken escape or bytes that are not UTF-8. `+` stays `+`. |
+| `path_segments(path)` | `"/projects/My%20Book/"` gives `Ok(["projects", "My Book"])`; empty parts are dropped. |
+| `parse_query(query)` | Pairs, with `+` read as a space as HTML forms send it; a part with no `=` has the value `""`. |
+| `query_to_string(pairs)` | The reverse, each key and value encoded. |
+| `escape_html(text)` | Escapes `& < > " '` for text inside an element or a quoted attribute. |
+
+Tests: 15 in `test/` (7 of them for `url`), and `examples/check.sh` starts `examples/hello_server`
 and asks it for pages with curl.
