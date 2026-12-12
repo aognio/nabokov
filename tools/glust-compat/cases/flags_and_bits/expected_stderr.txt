@@ -1,0 +1,14 @@
+[90msrc/flags_and_bits.gleam:47[39m
+6
+[90msrc/flags_and_bits.gleam:50[39m
+[True, True, True, True]
+[90msrc/flags_and_bits.gleam:51[39m
+#(6, 1024, 128, -6)
+[90msrc/flags_and_bits.gleam:57[39m
+#(False, True, False, False)
+[90msrc/flags_and_bits.gleam:58[39m
+#(True, False, "False")
+[90msrc/flags_and_bits.gleam:61[39m
+#("two", 0)
+[90msrc/flags_and_bits.gleam:62[39m
+["a0", "b1"]
