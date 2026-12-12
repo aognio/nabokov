@@ -165,6 +165,49 @@ its artifact and revision. Editing the file changes nothing in Nabokov; the
 artifacts stay the source. `--output` does not replace a file unless
 `--force` is given.
 
+## Entities
+
+An entity is something the novel is about: a person, a character, a place,
+an organization, an event, a technology, a concept, an object or an
+institution (FR-ENT-001). Each one is real or fictional, has a canonical
+name, and may have other names: aliases, historical names and external ids.
+Entities have their own numbers, shown with a prefix for their kind
+(`CHR-000001` for a character, `PER-000003` for a person); the number alone
+also works.
+
+```sh
+nabokov entity add --kind person --name "Ilse Weber" --reality real \
+    --alias "I. Weber" --historical "Ilse Kaufmann" --external-id Q12345
+nabokov entity add --kind character --name Ilse --reality fictional --based-on PER-000001
+nabokov entity search kaufmann        # finds PER-000001 (as Ilse Kaufmann)
+nabokov entity names PER-1 --alias "Ilse W." --remove "I. Weber"
+nabokov entity mention CHR-000002 IDE-000004      # or: entity unmention
+nabokov entity get CHR-000002 [--json]    entity list [--kind KIND]
+```
+
+A real person and their fictional version stay two entities (FR-ENT-002):
+`--based-on` links a fictional entity to a real one, and `entity merge` is
+refused. Search looks in every name, ignoring case and spacing; `%` and `_`
+are plain characters, not wildcards (FR-ENT-003).
+
+### Turning tags into entities
+
+`entity promote character:Ilse` makes an entity from a tag and attaches
+every artifact with that tag to it, in one transaction (FR-ENT-004). The
+tags stay, so lists and searches by tag work as before. The facet gives the
+kind (`character`, `person`, `place` or `location`, `organization`,
+`event`, ...); `--kind` names it when the facet does not. A character is
+fictional unless `--reality` says otherwise; any other kind needs
+`--reality`. A tag value such as `Casa-Alvor` gives the name `Casa Alvor`,
+and the tag value is kept as an alias. If an entity already has the name,
+promotion is refused and points to `--into ENT`, which attaches the tagged
+artifacts to that entity instead. `entity get` shows each attached artifact
+and how it was attached (`author`, or `tag:character:Ilse`).
+
+Not built yet: relationships between entities (N8.2), entities in the
+export and in `doctor --replay`, MCP tools and web pages for entities
+(N8.6).
+
 ## Comparing and restoring revisions
 
 `diff REF [FROM [TO]]` shows what changed between two revisions as a
@@ -193,7 +236,7 @@ FAIL  replay matches stored state: 1 differences: SCN-000001: title is "Changed 
 ```
 
 Plain `doctor` stays fast and does not replay. Conversations, sources,
-spans and compositions are not replayed yet.
+spans, compositions and entities are not replayed yet.
 
 `doctor` opens the database read-only, so a check never changes the file:
 `doctor --db backup.db` leaves a backup exactly as it was, and a path with no

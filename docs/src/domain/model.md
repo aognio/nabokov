@@ -88,6 +88,18 @@ version grows with each change, so a change based on an old view is
 refused. A composition can be exported as a manuscript, which is marked as
 derived.
 
+## Entity
+
+Something the novel is about, kept apart from the artifacts that mention
+it: a person, character, organization, location, event, technology,
+concept, object or institution. It has a canonical name, other names
+(aliases, historical names, external ids), notes, and is real or
+fictional. Entities are numbered in their own series and shown with a
+prefix for their kind (`CHR-000001`); the number alone names one. A
+fictional entity may be based on a real entity of the same project; the
+two stay separate and are never merged. An artifact mentions an entity
+by the author's hand or through a promoted tag; a mention records which.
+
 ## Actor
 
 Who did something: `author` (the person at the command line), `agent:<name>`
@@ -102,7 +114,8 @@ change and never altered: `ArtifactCaptured`, `ArtifactRevised`,
 `ArtifactLinked`, `ArtifactUnlinked`, `SourceRegistered`,
 `ConversationImported`, `SourceSpanAttached`, `CompositionCreated`,
 `CompositionItemAdded`, `CompositionItemMoved`, `CompositionItemRemoved`,
-`CompositionItemPinned` and `CompositionItemAnnotated`. Artifacts and links
+`CompositionItemPinned`, `CompositionItemAnnotated`, `EntityCreated`,
+`EntityNamesChanged`, `EntityMentioned` and `EntityUnmentioned`. Artifacts and links
 can be rebuilt from their events (`doctor --replay`). Creating a project is
 not an event yet.
 

@@ -34,7 +34,8 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N6 Demo project and R1 release | M2 | 6 of 7 |
 | G1 Glust for networking (HTTP) | M3 | 1 of 3 |
 | N7 Web interface | M3 | done (6 of 6), local only; remote access waits on authentication |
-| N8 to N12 | M4 to M7 | not started |
+| N8 Codex: entities, relationships, statements | M4 | 1 of 6 (entities with names and promoted tags) |
+| N9 to N12 | M4 to M7 | not started |
 
 ## Left before R1
 

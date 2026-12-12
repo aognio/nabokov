@@ -79,8 +79,15 @@ messages in order.
 as the change and never altered. The event log is the history; the current
 tables are projections of it.
 
-**Entity, identity, relationship.** Things in the story's world and how
-they relate over time (spec §14). Planned (M4).
+**Entity.** Something the novel is about: a person, character, place,
+organization, event, technology, concept, object or institution, real or
+fictional, with a canonical name and other names (spec §14). Numbered in
+its own series with a prefix for its kind, such as `CHR-000001`. A
+fictional entity can be based on a real one; the two are never merged.
+Artifacts mention entities, and a tag can be promoted to an entity.
+
+**Relationship.** How entities relate over time (spec §14.2). Planned
+(N8.2).
 
 **Epistemic status.** How certain a piece of knowledge is: `unverified`,
 `hypothetical`, `supported`, `contested`, `contradicted`,
