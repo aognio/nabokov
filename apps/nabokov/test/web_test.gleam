@@ -10,7 +10,9 @@ import nabokov/web
 import nabokov_core/artifact.{NewArtifact}
 import nabokov_core/details
 import nabokov_core/filter
+import nabokov_core/conversation
 import nabokov_core/kinds
+import nabokov_core/source
 import nabokov_core/link
 
 fn get(db, path: String, query: String) -> #(Int, String) {
@@ -157,6 +159,27 @@ pub fn sort_by_title_ignores_case_test() {
   let assert Ok(all) = service.list_artifacts(db, project, filter.everything())
   let assert ["Dusk", "Lamp as clock"] = list.map(web.sort(all, "title"), fn(a) { a.title })
   let assert [1, 2] = list.map(web.sort(all, "number"), fn(a) { a.number })
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+pub fn sources_and_conversations_test() {
+  let db = sample()
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(_) =
+    service.register_source(db, project, source.Draft("Tide <tables>", source.Book, "Ada Example", "1955", "", "Notes on tides."), ctx)
+  let assert Ok(service.NewConversation(_)) =
+    service.import_conversation(db, project, "Ana: Where is the lamp?\n\nBo: On the <hill>.\n", conversation.PlainText, "Talk", ctx)
+  let assert #(200, list_page) = get(db, "/projects/Sea%20%26%20Sky/sources", "")
+  let assert True = string.contains(list_page, "2 sources.")
+  let assert True = string.contains(list_page, "<td>Tide &lt;tables&gt;</td><td>Ada Example</td>")
+  let assert #(200, book) = get(db, "/projects/Sea%20%26%20Sky/sources/SRC-000001", "")
+  let assert True = string.contains(book, "<p>Notes on tides.</p>")
+  let assert False = string.contains(book, "<h2>Conversation</h2>")
+  let assert #(200, talk) = get(db, "/projects/Sea%20%26%20Sky/sources/2", "")
+  let assert True = string.contains(talk, "<section id=\"m2\"><h3>2. Bo<small></small></h3><p>On the &lt;hill&gt;.</p></section>")
+  let assert #(404, _) = get(db, "/projects/Sea%20%26%20Sky/sources/SRC-000009", "")
   let _ = glust_sqlite.close(db)
   Nil
 }

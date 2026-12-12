@@ -21,13 +21,17 @@ import nabokov_core/filter
 import nabokov_core/ids
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/source.{type Source}
 import nabokov_core/span.{type Span}
+import nabokov_core/dates
 
 /// The pages the server knows.
 pub type Route {
   Home
   ProjectPage(project: String)
   ArtifactPage(project: String, reference: String)
+  SourcesPage(project: String)
+  SourcePage(project: String, reference: String)
   NotFound
   MethodNotAllowed
   BadPath
@@ -43,6 +47,8 @@ pub fn route(method: String, path: String) -> Route {
         Ok([]) -> Home
         Ok(["projects", name]) -> ProjectPage(name)
         Ok(["projects", name, "artifacts", reference]) -> ArtifactPage(name, reference)
+        Ok(["projects", name, "sources"]) -> SourcesPage(name)
+        Ok(["projects", name, "sources", reference]) -> SourcePage(name, reference)
         Ok(_) -> NotFound
       }
   }
@@ -116,6 +122,30 @@ pub fn handle(db: Connection, request: Request) -> Response {
           case listing(db, project, browse_of(query)) {
             Ok(#(choices, shown)) -> glust_http.html(200, project_page(project, choices, shown))
             Error(failure) -> failure_page(failure)
+          }
+      }
+    SourcesPage(name) ->
+      case service.find_project(db, name) {
+        Error(failure) -> failure_page(failure)
+        Ok(project) ->
+          case store.list_sources(db, project.id) {
+            Ok(found) -> glust_http.html(200, sources_page(project, found))
+            Error(message) -> failure_page(Storage(message))
+          }
+      }
+    SourcePage(name, reference) ->
+      case service.find_project(db, name) {
+        Error(failure) -> failure_page(failure)
+        Ok(project) ->
+          case service.find_source(db, project, reference) {
+            Error(failure) -> failure_page(failure)
+            Ok(found) -> {
+              let messages = case store.conversation_of(db, found.id) {
+                Ok(#(_, _, _, messages)) -> option.Some(messages)
+                Error(_) -> option.None
+              }
+              glust_http.html(200, source_page(project, found, messages))
+            }
           }
       }
     ArtifactPage(name, reference) ->
@@ -307,7 +337,14 @@ pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String
   }
   layout(
     project.name,
-    "<h1>" <> url.escape_html(project.name) <> "</h1>" <> controls(project, choices) <> body <> home_link(),
+    "<h1>"
+      <> url.escape_html(project.name)
+      <> "</h1><p><a href=\""
+      <> project_href(project.name)
+      <> "/sources\">Sources and conversations</a></p>"
+      <> controls(project, choices)
+      <> body
+      <> home_link(),
   )
 }
 
@@ -487,7 +524,21 @@ pub fn artifact_page(project: Project, a: Artifact, more: Detail) -> String {
       <> "</a> "
       <> url.escape_html(pair.1.title)
     })
-  let came_from = section("Where it came from", more.spans, fn(s) { url.escape_html(span.describe(s)) })
+  let came_from =
+    section("Where it came from", more.spans, fn(s) {
+      let anchor = case s.position {
+        Some(p) -> "#m" <> int.to_string(p)
+        option.None -> ""
+      }
+      "<a href=\""
+      <> project_href(project.name)
+      <> "/sources/"
+      <> span.source_alias(s)
+      <> anchor
+      <> "\">"
+      <> url.escape_html(span.describe(s))
+      <> "</a>"
+    })
   let held_in =
     section("In compositions", more.compositions, fn(p) {
       p.0 <> " item " <> int.to_string(p.2) <> " " <> url.escape_html(p.1)
@@ -534,6 +585,101 @@ pub fn artifact_page(project: Project, a: Artifact, more: Detail) -> String {
       <> held_in
       <> history,
   )
+}
+
+pub fn sources_page(project: Project, sources: List(Source)) -> String {
+  let rows = case sources {
+    [] -> "<p>No sources yet.</p>"
+    _ ->
+      "<table><tr><th>Ref</th><th>Type</th><th>Title</th><th>Author</th></tr>"
+      <> string.concat(
+        list.map(sources, fn(s) {
+          "<tr><td><a href=\""
+          <> source_href(project.name, s)
+          <> "\">"
+          <> source.alias(s)
+          <> "</a></td><td>"
+          <> source.type_code(s.source_type)
+          <> "</td><td>"
+          <> url.escape_html(s.title)
+          <> "</td><td>"
+          <> url.escape_html(option.unwrap(s.author, ""))
+          <> "</td></tr>"
+        }),
+      )
+      <> "</table>"
+  }
+  layout(
+    project.name <> " sources",
+    back_to(project) <> "<h1>Sources</h1><p>" <> plural(list.length(sources), "source") <> ".</p>" <> rows,
+  )
+}
+
+/// A source, and for an imported conversation its messages in order. Each
+/// message has an anchor (`#m3`) so a span can point at it.
+pub fn source_page(project: Project, s: Source, messages: option.Option(List(store.StoredMessage))) -> String {
+  let optional = fn(label, value: option.Option(String)) {
+    case value {
+      Some(v) -> "<dt>" <> label <> "</dt><dd>" <> url.escape_html(v) <> "</dd>"
+      option.None -> ""
+    }
+  }
+  let facts =
+    "<dl><dt>Type</dt><dd>"
+    <> source.type_code(s.source_type)
+    <> "</dd>"
+    <> optional("Author", s.author)
+    <> optional("Date", option.map(s.date, dates.describe))
+    <> optional("Address", s.url)
+    <> "<dt>Added</dt><dd>"
+    <> url.escape_html(s.created_at)
+    <> "</dd></dl>"
+  let conversation = case messages {
+    option.None -> ""
+    Some([]) -> "<h2>Conversation</h2><p>No messages.</p>"
+    Some(found) ->
+      "<h2>Conversation</h2>"
+      <> string.concat(
+        list.map(found, fn(m) {
+          let who = option.unwrap(m.speaker, "unknown")
+          let when = case m.sent_at {
+            Some(t) -> ", " <> url.escape_html(t)
+            option.None -> ""
+          }
+          "<section id=\"m"
+          <> int.to_string(m.position)
+          <> "\"><h3>"
+          <> int.to_string(m.position)
+          <> ". "
+          <> url.escape_html(who)
+          <> "<small>"
+          <> when
+          <> "</small></h3>"
+          <> paragraphs(m.text)
+          <> "</section>"
+        }),
+      )
+  }
+  layout(
+    source.alias(s) <> " " <> s.title,
+    back_to(project)
+      <> "<h1>"
+      <> source.alias(s)
+      <> " "
+      <> url.escape_html(s.title)
+      <> "</h1>"
+      <> facts
+      <> paragraphs(s.notes)
+      <> conversation,
+  )
+}
+
+fn back_to(project: Project) -> String {
+  "<p><a href=\"" <> project_href(project.name) <> "\">" <> url.escape_html(project.name) <> "</a></p>"
+}
+
+fn source_href(project: String, s: Source) -> String {
+  project_href(project) <> "/sources/" <> source.alias(s)
 }
 
 /// A heading and a list, or nothing when there are no items.
