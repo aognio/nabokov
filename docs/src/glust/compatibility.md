@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0085, see
 
 ## Summary
 
-- Everything Nabokov uses works: 73 of 73 suite cases pass, and all 196
+- Everything Nabokov uses works: 74 of 74 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0085: **73 of 73 pass**.
+Result on 2026-12-12, with patches 0001 to 0085: **74 of 74 pass**.
 
 | Case | Covers |
 |---|---|
@@ -117,6 +117,7 @@ Result on 2026-12-12, with patches 0001 to 0085: **73 of 73 pass**.
 | `everyday_use` | `use` with `result.try`, `bool.guard`, `list.fold` (two callback arguments), `list.map`, `list.find` and `list.each`; a function with no annotations whose types Gleam infers; a user type named `Error` beside `Result`'s `Error` |
 | `everyday_nesting` | Nested record update (`Book(..book, opening: Scene(..book.opening, ...))`), `Option` of records in patterns with label shorthand and a literal field, constants built from constants and `<>`, shadowing, a function called where it is written, nested tuple patterns, `let assert` on a nested record with a list pattern, sorting by two keys |
 | `large_data` | A 200,000-element list through `map`, `filter` and `fold`; 100,000 string appends by recursion and by `fold`; 100,000 `string_tree` appends (patch 0085); counting 50,000 words in a dict |
+| `calculator` | A tokenizer, recursive descent parser and evaluator for a small expression language: string prefix patterns (`"+" <> rest`), alternative patterns with `as`, `use` with `result.try` and a hand-written callback, a recursive custom type, a `Dict` environment, `result.all` and `result.partition`, an error type printed with `string.inspect` |
 | `everyday_machines` | A small state machine over a list of parsed beats: `case` on two subjects with a guard comparing them, record update with list prepends, `use` with `result.try` and `replace_error`, `list.sort` with `int.compare` and `order.lazy_break_tie`, `order.reverse`, `unzip`, `zip`, `window_by_2`, `sized_chunk`, `chunk`, `partition`, `key_find`, `key_set`, `find_map`, `scan`, `reduce`, `unique`, `interleave`, `order.negate`, a block as a value, `echo` of a variable used again (patch 0082). Expected output checked by hand against Gleam's rules |
 | `everyday_generics` | A generic `Tree(a)` built by `list.fold` and mapped to another type, a `Rule` record that holds a function and is called as `rule.check(text)`, a user type named `Box(a)` with record update, `relabel(_, "x")` captures, `option.unwrap`, `result.all`, `list.try_map`, `result.values` (patches 0079, 0080, 0081) |
 | `everyday_numbers` | Floats written as Gleam on Erlang writes them (`1000.0` is `1.0e3`, `0.00001` is `1.0e-5`, `1.0e300`) by `float.to_string`, `string.inspect` and `echo`; `float.divide(by:)` returning a `Result`; `to_precision`, `logarithm`, `exponential`, `loosely_compare`; the six bitwise `int` functions (patches 0075, 0076) |

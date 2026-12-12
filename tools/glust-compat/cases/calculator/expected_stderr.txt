@@ -1,0 +1,6 @@
+[90msrc/calculator.gleam:244[39m
+Error(Unbound("x"))
+[90msrc/calculator.gleam:245[39m
+2
+[90msrc/calculator.gleam:246[39m
+2
