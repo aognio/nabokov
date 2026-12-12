@@ -110,6 +110,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0102 | Release builds keep Rust's integer overflow check. Gleam's `Int` has no limit and Glust's is 64 bits; past the limit a debug build stopped but a release build wrapped around to a wrong number (`max + 1` printed `-9223372036854775808`). The generated `Cargo.toml` now sets `overflow-checks = true` for release. CLI test builds a release program and runs it (fails before) |
 | 0103 | Float arithmetic stops on a result too large to represent. Gleam on Erlang has no infinite `Float` (`1.0e308 *. 10.0` raises `badarith`); the generated Rust gave `inf` and went on. `+.`, `-.`, `*.` and `/.` now check that the result is finite and panic with "float overflow". CLI test builds and runs a program (fails before) |
 | 0104 | `float.round` and `float.truncate` stop past the `Int` limit instead of quietly giving it (`float.truncate(1.0e20)` gave `9223372036854775807`; Gleam gives `100000000000000000000`). Stdlib unit tests (fail before) |
+| 0105 | The stdlib's `Float` functions stop on a result too large to represent, as the operators do since 0103: `float.add`, `subtract`, `multiply`, `divide`, `sum`, `product`, `power`, `modulo`, `exponential`, `to_precision` and `int.power`. `float.to_precision` now rounds as a `Float`, so it works past the `Int` limit as Gleam's does instead of stopping in `float.round` (0104). Stdlib unit tests (fail before) |
 
 Apply them with:
 

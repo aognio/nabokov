@@ -2,7 +2,7 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0104, see
+against the suite run of 2026-12-12 (Glust at patch 0105, see
 [Glust patches](patches.md)).
 
 ## Summary
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0104: **105 of 105 pass**.
+Result on 2026-12-12, with patches 0001 to 0105: **105 of 105 pass**.
 
 | Case | Covers |
 |---|---|
@@ -193,7 +193,7 @@ Result on 2026-12-12, with patches 0001 to 0104: **105 of 105 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0104. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0105. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -207,7 +207,7 @@ of them.
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Crash messages | A failed `assert`, `let assert`, `panic` or `todo` stops the program in both, but under Glust as a Rust panic (`thread '<unnamed>' panicked at src/x.rs:6:46: assertion failed: need three`, exit code 101), naming the generated Rust file instead of the Gleam line. Gleam on Erlang prints its own runtime error report; its exact text and exit code are not checked here |
 | Very large integers | Gleam's `Int` has no limit; Glust's is a 64-bit `i64`. A number past about 9.2 × 10^18 stops the program with "attempt to add with overflow" (in release builds too since patch 0102), `int.parse` of a longer number gives `Error(Nil)`, an `Int` literal that does not fit is refused by rustc, and `float.round` or `float.truncate` of a larger `Float` stops (patch 0104). Arbitrary precision needs a big-integer type, which waits on Glust's owner (G0.92) |
-| Very large floats | Gleam on Erlang has no infinite `Float` and stops with `badarith`; Glust stops too since patch 0103, with "float overflow: the result is too large for a Float". Before, it printed `inf`. The message text differs from Erlang's |
+| Very large floats | Gleam on Erlang has no infinite `Float` and stops with `badarith`; Glust stops too since patches 0103 (operators) and 0105 (stdlib functions such as `float.power`, `float.sum` and `float.exponential`), with "float overflow: the result is too large for a Float". Before, it printed `inf`. The message text differs from Erlang's |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
 | Functions kept in lists, tuples or records | A record field holding a named function or a closure that captures nothing works (patches 0080, 0081). Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. A record of closures made by a function (`Counter(step: fn(n) { n + by })`) fails the same way See the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2`, `pair.map_both`, `pair.fold`, `pair.from`, `pair.inspect`, and `dict.update` with a `Result` callback (Gleam has `dict.upsert` with an `Option`) | Work under Glust but not in Gleam; avoid them in portable code |
@@ -225,7 +225,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 104 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 105 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
