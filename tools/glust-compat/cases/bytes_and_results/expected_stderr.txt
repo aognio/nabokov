@@ -1,0 +1,28 @@
+[90msrc/bytes_and_results.gleam:9[39m
+#("aGk=", "aGk", "")
+[90msrc/bytes_and_results.gleam:10[39m
+#(Ok("hi"), Error(Nil), Error(Nil), Ok(""))
+[90msrc/bytes_and_results.gleam:11[39m
+#("__4", Ok(<<255, 254>>))
+[90msrc/bytes_and_results.gleam:12[39m
+#("ABCD", Ok(<<171, 205>>), Error(Nil), Error(Nil))
+[90msrc/bytes_and_results.gleam:13[39m
+#(Ok("\u{0002}\u{0003}"), Ok("\u{0002}"), Error(Nil), Ok(""))
+[90msrc/bytes_and_results.gleam:14[39m
+#(Error(Nil), True, 2)
+[90msrc/bytes_and_results.gleam:15[39m
+#("<<1, 2>>", "<<>>", Lt, Lt)
+[90msrc/bytes_and_results.gleam:16[39m
+#(True, "\u{0001}\u{0002}\u{0003}", "\u{0001}\u{0002}")
+[90msrc/bytes_and_results.gleam:17[39m
+#(True, 16)
+[90msrc/bytes_and_results.gleam:19[39m
+Error(Nil)
+[90msrc/bytes_and_results.gleam:20[39m
+[1, 3]
+[90msrc/bytes_and_results.gleam:21[39m
+#(Ok(2), Ok(2), 0)
+[90msrc/bytes_and_results.gleam:22[39m
+#(Error("x"), Ok(1), #([2, 1], ["b", "a"]))
+[90msrc/bytes_and_results.gleam:23[39m
+#("a,b,c", "\"hi\"", "<<200>>")
