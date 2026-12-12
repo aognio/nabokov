@@ -1,0 +1,14 @@
+[90msrc/float_segments.gleam:25[39m
+<<0, 7, 64, 53, 128, 0, 0, 0, 0, 0>>
+[90msrc/float_segments.gleam:26[39m
+Ok(Reading(7, 21.5))
+[90msrc/float_segments.gleam:27[39m
+Error(Nil)
+[90msrc/float_segments.gleam:28[39m
+<<0, 0, 192, 63>>
+[90msrc/float_segments.gleam:29[39m
+<<63, 248, 0, 0, 0, 0, 0, 0>>
+[90msrc/float_segments.gleam:30[39m
+<<190, 128, 0, 0>>
+[90msrc/float_segments.gleam:32[39m
+0.75

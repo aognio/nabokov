@@ -1,0 +1,2 @@
+infinity does not match
+nan does not match, rest "\t"
