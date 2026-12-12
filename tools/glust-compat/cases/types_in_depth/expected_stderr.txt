@@ -1,0 +1,20 @@
+[90msrc/types_in_depth.gleam:81[39m
+["c", "s"]
+[90msrc/types_in_depth.gleam:82[39m
+Pair(0, 5)
+[90msrc/types_in_depth.gleam:83[39m
+Pair(1, "a")
+[90msrc/types_in_depth.gleam:85[39m
+[3, 1, 2]
+[90msrc/types_in_depth.gleam:86[39m
+Node(Leaf, 3, Node(Leaf, 1, Node(Leaf, 2, Leaf)))
+[90msrc/types_in_depth.gleam:88[39m
+5
+[90msrc/types_in_depth.gleam:89[39m
+Id(7)
+[90msrc/types_in_depth.gleam:90[39m
+#(Some(1), None)
+[90msrc/types_in_depth.gleam:92[39m
+"big circle 1.0"
+[90msrc/types_in_depth.gleam:97[39m
+Square("x", 3.0)
