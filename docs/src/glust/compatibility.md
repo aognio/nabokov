@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0108, see
 
 ## Summary
 
-- Everything Nabokov uses works: 115 of 115 suite cases pass, and all 196
+- Everything Nabokov uses works: 116 of 116 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0108: **115 of 115 pass**.
+Result on 2026-12-12, with patches 0001 to 0108: **116 of 116 pass**.
 
 | Case | Covers |
 |---|---|
@@ -152,6 +152,7 @@ Result on 2026-12-12, with patches 0001 to 0108: **115 of 115 pass**.
 | `recursive_data` | A generic binary search tree (insert with guards, an in-order fold with a function argument, depth with label shorthand and `..`), two mutually recursive types (`Block` and `Item`, through lists and an `Option`), and a JSON-like type holding a `Dict` of itself, encoded to text and printed with `echo` |
 | `escape_patterns` | Escapes (`\n`, `\t`, `\"`, `\\`, `\r\n`, `\u{..}`) in string patterns, string prefix patterns, module constants and `utf8` segments of bit array patterns (patch 0108); `string.inspect` of a string full of escapes, printed again by `echo` |
 | `guard_expressions` | Case guards with record field access, module constants (a record, a tuple read by index, a string), list and tuple equality, `&&`, `\|\|`, `!{ .. }`, float comparison, `%` and negative numbers; tuple index on a guard variable bound by a tuple pattern |
+| `label_shorthand` | Label shorthand (`f(title:)`, `Scene(title:, chapter:)`) in calls, constructors, `let` and `case` patterns; labelled arguments given out of order; captures with labels (`between(low: 2, high: 5, value: _)`); piping into a labelled function |
 | `internal_values` | `@internal` types, constants and functions used from another module, and a `@deprecated` function (patch 0035) |
 | `keyword_module` | Top-level modules named `box` and `match`, Rust keywords: a type, a constant, an imported constructor and a function from each (patch 0045) |
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |

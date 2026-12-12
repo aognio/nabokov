@@ -1,0 +1,4 @@
+[90msrc/label_shorthand.gleam:40[39m
+[3, 5]
+[90msrc/label_shorthand.gleam:56[39m
+7

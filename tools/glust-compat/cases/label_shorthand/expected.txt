@@ -1,0 +1,6 @@
+Arrival (ch 3, 1200 words)
+Departure (ch 1, 800 words)
+Return (ch 7, 1200 words)
+00007,00042,12345
+....3200
+short departure
