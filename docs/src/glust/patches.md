@@ -105,6 +105,7 @@ Glust commit `cc2d642`. None has been sent to the Glust repository yet.
 | 0097 | `set.map` could return a set holding one member twice when two members mapped to the same value, so `size`, `to_list` and `fold` were wrong. The Glust-only `dict.flip` had the same problem with two keys sharing a value. Both now build their result with `from_list`. Stdlib unit tests (fail before), compat case `dict_set_edges` |
 | 0098 | `echo` of a set prints as Gleam on Erlang does: a Gleam set is the record `Set(dict: Dict(member, Token))` with the token `[]`, so it prints `Set(dict.from_list([#(1, []), #(2, [])]))`. Glust printed `set.from_list([1, 2])` and sorted Int members as text, so `10` came before `2`. Stdlib unit test (fails before), compat case `dict_set_edges` |
 | 0099 | `int.clamp` and `float.clamp` swap the bounds when they come the other way round, as current Gleam does, so `int.clamp(5, min: 10, max: 0)` is `5`. Glust returned `0`. Written from memory of gleam_stdlib's `clamp`, which this machine cannot download. Stdlib unit tests (fail before), compat case `math_helpers` |
+| 0100 | A closure parameter hides a list-pattern variable of the same name. In `[from, to, cost] -> { use cost <- result.try(..) ... }` an inner closure captured the `Int` parameter `cost` but dereferenced it as if it were the pattern's reference, and rustc failed with E0614. Codegen unit test (fails before), compat case `shortest_paths` |
 
 Apply them with:
 

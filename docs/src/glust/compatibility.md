@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0099, see
+against the suite run of 2026-12-12 (Glust at patch 0100, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 88 of 88 suite cases pass, and all 196
+- Everything Nabokov uses works: 92 of 92 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0099: **88 of 88 pass**.
+Result on 2026-12-12, with patches 0001 to 0100: **92 of 92 pass**.
 
 | Case | Covers |
 |---|---|
@@ -91,6 +91,7 @@ Result on 2026-12-12, with patches 0001 to 0099: **88 of 88 pass**.
 | `as_patterns` | `as` patterns over records and string literals, record patterns mixing positional and labelled arguments, guards, the same names inside and outside lists (patch 0036) |
 | `alternatives` | Alternative patterns (`4 \| 6 \| 9 \| 11 -> 30`), with lists and with two subjects (patch 0025) |
 | `branch_results` | A variable returned by a `case` branch and used again after the `case` (patch 0019); the same for the last expression of a nested block (patch 0021) |
+| `bytes_and_results` | `gleam/bit_array` at its edges (base64 with and without padding, decoding bad input, URL-safe base64, base16, `slice` with a negative length, bad UTF-8) and `result.all`, `values`, `try_recover`, `lazy_or`, `partition`; `echo` prints a valid UTF-8 bit array as a string, as Gleam on Erlang does. No bug found |
 | `bit_patterns` | Bit array patterns: byte literals and variables, utf8 literals, a `bytes` rest, guards; `io.println_error` |
 | `constants` | Constants holding records, lists, tuples, strings and prelude values, used locally, from another module, in guards and as the base of a record update (patch 0032) |
 | `core_shapes` | Shapes that ordinary domain code mixes: string prefix patterns, a field read then the record, case subjects reused in arms, block operands, typed constants, empty lists |
@@ -156,6 +157,7 @@ Result on 2026-12-12, with patches 0001 to 0099: **88 of 88 pass**.
 | `recursive_types` | Types that hold themselves: directly (`Node(left: Tree, ..)`), through an `Option`, through another type (`Wrapped` and `Shape`), generically, and imported from another module; nested patterns below them, guards, `let`, field access, record update, a constructor passed as a function (patch 0051) |
 | `record_update_boxed` | Record update (`Link(..c, next: End)`) and a labelled pattern with `..` on a record whose field is boxed (patch 0051) |
 | `closure_arms` | A `case` (and a `True`/`False` case) whose arms return different closures, one capturing a variable, a call, or a function argument; generic and higher-order (patch 0052) |
+| `pipes_and_trees` | Pipes into labelled arguments in any order and into a capture of one, the deprecated `a \|> f(b)` meaning `f(b)(a)`, functions returning functions, composition, and most of `gleam/string_tree`. No bug found |
 | `pipe_from_variable` | A pipeline that starts from a variable or a record field leaves it usable afterwards (patch 0044) |
 | `qualified_constructor` | `option.Some` written with its module |
 | `stdlib_more` | `string.join`, `list.sort` and friends, `int.parse`, one-argument `io.debug`, `dict.update`/`map_values`/`combine`, `string_tree`, `list.flatten` |
@@ -164,10 +166,12 @@ Result on 2026-12-12, with patches 0001 to 0099: **88 of 88 pass**.
 | `string_inspect` | `string.inspect` called, imported by name, in a pipeline and passed as a function; `io.debug` in a call and as a value. Standard output and error compared exactly (patch 0057) |
 | `order_validation` | `use` with `result.try` and with a callback that guards, labelled arguments in any order, label shorthand in a constructor and a pattern, `result.partition`, function captures `add(3, _)` and `int.subtract(_, 1)`, `let assert` |
 | `rust_names` | Gleam names that Rust also uses: types named `Option`, `Default`, `Iterator`, `Debug`, `Rc` and `Clone` (patch 0089), a type's own constructors `Some` and `Ok` (patch 0090), functions named `drop`, `clone`, `vec` and `println`, and locals named `string`, `list` and `option` beside those modules |
+| `shortest_paths` | A small program: a graph parsed with `list.try_fold`, `use` and `result.try` into a dict of edge lists, shortest paths with a set of visited nodes, word counts sorted by count then word; a `use` callback parameter named like a list-pattern variable, captured by an inner closure (patch 0100) |
 | `sorting_options` | Stable `list.sort` with `order.lazy_break_tie` and `order.negate`, `Option` helpers (`map`, `values`, `from_result`, `to_result`), `list.try_map`, `result.all`, `list.max`, a record pattern with a guard in a list pattern |
 | `strings` | Escapes and string functions |
 | `strings_more` | The string functions of patch 0023: `repeat`, `pad_start`, `slice` with a negative index, `split_once`, `crop` and others |
 | `tail_calls` | Self tail calls run as loops: a 50,000,000-round count, a 20,000-item list walk, tail calls through `case`, blocks and `let assert`, with a shadowed, a discarded and a function argument (patch 0066) |
+| `types_in_depth` | A field shared by every variant, record update of a constant, generic records and trees, an opaque type, a phantom type parameter, a type alias, `let assert` with a list pattern. No bug found |
 | `tuples_pipes` | Tuples, pipes, closures returning closures |
 | `text_layout` | Word wrapping, justified lines built with `string_tree`, title case, word counts in a dict sorted by count then word, a function parameter named like a module constant (patch 0088), `string.first`, `byte_size` beside `length`, codepoints, `list.window_by_2` |
 | `unicode_spaces` | `string.trim`, `trim_start` and `trim_end` remove what Erlang removes (Pattern_White_Space: next line, the two direction marks, line and paragraph separators) and keep a no-break space, the em space and the ideographic space (patch 0094); `echo` escapes DEL and U+0080 to U+009F and prints a no-break space as it is |
@@ -176,7 +180,7 @@ Result on 2026-12-12, with patches 0001 to 0099: **88 of 88 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0099. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0100. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -205,7 +209,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 99 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 100 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so

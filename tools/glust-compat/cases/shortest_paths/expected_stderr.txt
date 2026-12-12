@@ -1,0 +1,10 @@
+[90msrc/shortest_paths.gleam:78[39m
+dict.from_list([#("a", 0), #("b", 3), #("c", 1), #("d", 4)])
+[90msrc/shortest_paths.gleam:79[39m
+Error("bad cost: x")
+[90msrc/shortest_paths.gleam:80[39m
+Error("bad line: oops")
+[90msrc/shortest_paths.gleam:81[39m
+dict.from_list([#("d", 0)])
+[90msrc/shortest_paths.gleam:82[39m
+[#("the", 3), #("and", 2), #("bat", 1), #("cat", 1), #("hat", 1)]
