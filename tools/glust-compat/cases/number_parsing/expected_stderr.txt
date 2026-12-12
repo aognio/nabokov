@@ -1,0 +1,6 @@
+[90msrc/number_parsing.gleam:7[39m
+[Error(Nil), Ok(1.0e5), Ok(1.5e3), Ok(100.0), Ok(0.01), Error(Nil), Error(Nil), Ok(1.5), Error(Nil), Error(Nil), Error(Nil), Error(Nil), Ok(7.5)]
+[90msrc/number_parsing.gleam:9[39m
+[Error(Nil), Error(Nil), Error(Nil), Ok(7), Error(Nil), Error(Nil), Ok(9223372036854775807), Error(Nil)]
+[90msrc/number_parsing.gleam:10[39m
+#(Ok(255), Ok(-5), Ok(35), Error(Nil))
