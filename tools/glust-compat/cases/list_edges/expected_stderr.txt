@@ -1,0 +1,28 @@
+[90msrc/list_edges.gleam:7[39m
+#([3, 2, 1], [2], [], [1, 2, 3])
+[90msrc/list_edges.gleam:8[39m
+#([], #([], [1, 2, 3]), #([1, 2, 3], []), "")
+[90msrc/list_edges.gleam:9[39m
+#(Error(Nil), Ok(1), Error(Nil), Error(Nil))
+[90msrc/list_edges.gleam:10[39m
+#([[1, 3], [2]], [1, 3, 4, 2, 5, 6])
+[90msrc/list_edges.gleam:11[39m
+[[1, 1, 2], [1, 2, 1], [1, 1, 2], [1, 2, 1], [2, 1, 1], [2, 1, 1]]
+[90msrc/list_edges.gleam:12[39m
+#([#(1, 2), #(1, 3), #(2, 3)], [[1, 2], [1, 3], [2, 3]])
+[90msrc/list_edges.gleam:13[39m
+#([3, 1, 2], Ok(#(2, [1, 3])), Error(Nil))
+[90msrc/list_edges.gleam:14[39m
+#([[1, 1], [2], [3, 3]], #([1], [2, 3]))
+[90msrc/list_edges.gleam:15[39m
+#(Error(Nil), "ba")
+[90msrc/list_edges.gleam:16[39m
+#(False, True, 0, [])
+[90msrc/list_edges.gleam:17[39m
+dict.from_list([#(0, [4, 2]), #(1, [5, 3, 1])])
+[90msrc/list_edges.gleam:18[39m
+dict.from_list([#("a", ["ape", "ant"]), #("b", ["bee"])])
+[90msrc/list_edges.gleam:19[39m
+#(Ok(1), Error(Nil))
+[90msrc/list_edges.gleam:20[39m
+Ok(#(7, ["a", "8"]))

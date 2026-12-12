@@ -2,12 +2,12 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0095, see
+against the suite run of 2026-12-12 (Glust at patch 0096, see
 [Glust patches](patches.md)).
 
 ## Summary
 
-- Everything Nabokov uses works: 84 of 84 suite cases pass, and all 196
+- Everything Nabokov uses works: 86 of 86 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0095: **84 of 84 pass**.
+Result on 2026-12-12, with patches 0001 to 0096: **86 of 86 pass**.
 
 | Case | Covers |
 |---|---|
@@ -144,9 +144,11 @@ Result on 2026-12-12, with patches 0001 to 0095: **84 of 84 pass**.
 | `keyword_names` | Gleam names that are Rust keywords, also when a list pattern binds them (patch 0026) |
 | `labelled_arguments` | Record calls with positional, labelled and mixed arguments (patch 0030) |
 | `list_patterns` | `[x, ..rest]` and whole-list bindings |
+| `list_edges` | List functions at their edges: `range` counting down, negative counts for `take`, `drop`, `split` and `repeat`, ragged `transpose` and `interleave`, `permutations` keeping duplicates, `combinations`, `unique`, `pop`, `pop_map`, `chunk`, `reduce` of an empty list, `group` putting the latest item first, `min` (patch 0096 adds `min`, `pop`, `pop_map`, `permutations`, `combinations` and `group`) |
 | `modules` | Imports between modules |
 | `number_string_edges` | Edge cases with Gleam's own answers: division and `%` by zero give 0, `%` on negatives, `int.modulo`, `floor_divide`, `float.round(-2.5)`, `int.parse("+5")`, `float.parse("1")` is an error, negative `string.slice`, `split` and `replace` with an empty pattern (patch 0093), padding, `\u{0000}` in `echo`, a discarded tuple of Results with no rustc warning (patch 0092) |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
+| `number_parsing` | `float.parse` and `int.parse` on exponents, `inf` and `NaN`, signs, leading zeros, underscores, spaces and a missing whole or decimal part, plus the largest Int; `int.base_parse` with bases 16, 2, 36 and the invalid base 1. No bug found |
 | `option_result` | `Option`, `Result`, `result.try` |
 | `pattern_shapes` | Hex, binary, octal, negative and `1_000` int patterns, float patterns, `Rect(w: 1, ..) as r`, field guards, list `as`, nested tuples, byte patterns, `"b" as b <> rest` |
 | `recursive_types` | Types that hold themselves: directly (`Node(left: Tree, ..)`), through an `Option`, through another type (`Wrapped` and `Shape`), generically, and imported from another module; nested patterns below them, guards, `let`, field access, record update, a constructor passed as a function (patch 0051) |
@@ -172,7 +174,7 @@ Result on 2026-12-12, with patches 0001 to 0095: **84 of 84 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0095. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0096. Nabokov uses none
 of them.
 
 | Gap | What happens |
@@ -181,7 +183,7 @@ of them.
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | `echo` of a `Set` | Printed, but not yet checked against Gleam on Erlang |
 | When a float is written with an exponent | Glust follows Erlang's `io_lib_format:fwrite_g` from memory (patch 0076). The exponent forms match a Gleam compiler snapshot; the switch point (`1000.0` is `1.0e3`, `1024.0` stays) is not checked against a real Erlang |
-| `list.group`, `dict.group`, `list.shuffle`, `list.sample`, `int.random`, `float.random` | Not in Glust's stdlib yet. The random ones need a random source, and Glust adds no crate without its owner |
+| `dict.group`, `list.shuffle`, `list.sample`, `int.random`, `float.random` | Not in Glust's stdlib yet. The random ones need a random source, and Glust adds no crate without its owner |
 | Mutual recursion | A function calling itself in tail position runs as a loop, also as the last pipeline step (patch 0072). `even` calling `odd` calling `even` still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
@@ -201,7 +203,7 @@ of them.
   (patches 0039 and 0046). Glust's own refusals ("not supported yet") now
   name the file, line and column of the exact expression or pattern
   (patches 0048 and 0053).
-- **Local patches.** Nabokov depends on 95 patches that are not in Glust's
+- **Local patches.** Nabokov depends on 96 patches that are not in Glust's
   main line yet. Until they are merged, building needs the patched Glust
   (see [Install and build](../guide/install.md)).
 - **Glust-only stdlib names** compile under Glust but not under Gleam, so
