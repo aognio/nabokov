@@ -1,0 +1,20 @@
+[90msrc/nested_list_patterns.gleam:28[39m
+["x3"]
+[90msrc/nested_list_patterns.gleam:32[39m
+12
+[90msrc/nested_list_patterns.gleam:37[39m
+"p31"
+[90msrc/nested_list_patterns.gleam:38[39m
+"e empty"
+[90msrc/nested_list_patterns.gleam:39[39m
+[6]
+[90msrc/nested_list_patterns.gleam:43[39m
+[1, 2, 3, 3]
+[90msrc/nested_list_patterns.gleam:47[39m
+3.0
+[90msrc/nested_list_patterns.gleam:51[39m
+["ab1"]
+[90msrc/nested_list_patterns.gleam:55[39m
+"xxy"
+[90msrc/nested_list_patterns.gleam:59[39m
+1
