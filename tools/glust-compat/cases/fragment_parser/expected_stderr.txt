@@ -1,0 +1,10 @@
+[90msrc/fragment_parser.gleam:82[39m
+[BadDate("2026-13-01"), Empty]
+[90msrc/fragment_parser.gleam:84[39m
+["The letter arrives.", "She leaves the house.", "No header at all", "Rain all day."]
+[90msrc/fragment_parser.gleam:89[39m
+dict.from_list([#("mood", ["Rain all day."]), #("plot", ["The letter arrives.", "She leaves the house."])])
+[90msrc/fragment_parser.gleam:90[39m
+["Anna", "Boris"]
+[90msrc/fragment_parser.gleam:91[39m
+Ok([])
