@@ -31,6 +31,12 @@ q add --kind observation --title "Calm sea" --content "The sea was calm that nig
 for k in 3 4 5 6 7; do q link "$k" supports 2; done
 q link 8 contradicts 2 --note "the storm conversation says rough"
 q composition add 1 2; q composition add 1 1 --pin-current --note opening
+# Entities: a real person, a fictional character based on them, a tag
+# promoted to a place, one mention by hand.
+q tag 2 place:Grey-Harbour
+q entity add --kind person --name "Vera Example" --reality real --alias "V. Example" --external-id Q0
+q entity add --kind character --name Vera --reality fictional --based-on PER-000001 --historical "Vera Keeper"
+q entity mention CHR-000002 3
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -49,6 +55,10 @@ j conversation_show conversation show SRC-000002
 j conversation_list conversation list
 j composition_list composition list
 j composition_show composition show CMP-000001
+j entity_promote entity promote place:Grey-Harbour --reality fictional
+j entity_get entity get CHR-000002
+j entity_list entity list
+j entity_search entity search vera
 j context_build context build --objective "Write the ferry scene" --from 2
 # A tight budget, so that omissions are filled too.
 j context_build@tight context build --objective "Write the ferry scene" --from 2 --max-tokens 420

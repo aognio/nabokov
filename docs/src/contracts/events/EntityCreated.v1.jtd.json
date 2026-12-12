@@ -1,0 +1,85 @@
+{
+  "properties": {
+    "entity_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "the kind's prefix and the number, CHR-000001; the number alone names the entity"
+      }
+    },
+    "kind": {
+      "enum": [
+        "person",
+        "character",
+        "organization",
+        "location",
+        "event",
+        "technology",
+        "concept",
+        "object",
+        "institution"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "metadata": {
+        "description": "the canonical name"
+      }
+    },
+    "names": {
+      "elements": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "alias",
+              "external_id",
+              "historical"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "metadata": {
+        "description": "other names in the order they were added: aliases, historical names, external ids"
+      }
+    },
+    "reality": {
+      "enum": [
+        "fictional",
+        "real"
+      ]
+    },
+    "based_on": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "for a fictional entity, the id of the real entity it is based on"
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string",
+      "metadata": {
+        "description": "an actor code: author, system or agent:<name>"
+      }
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "updated_at": {
+      "type": "timestamp"
+    }
+  },
+  "metadata": {
+    "description": "A new entity of the codex, in full (FR-ENT-001, FR-ENT-002)."
+  }
+}

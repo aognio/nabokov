@@ -28,6 +28,10 @@
         "CompositionItemPinned",
         "CompositionItemRemoved",
         "ConversationImported",
+        "EntityCreated",
+        "EntityMentioned",
+        "EntityNamesChanged",
+        "EntityUnmentioned",
         "SourceRegistered",
         "SourceSpanAttached"
       ]
@@ -38,7 +42,7 @@
     "aggregate_id": {
       "type": "string",
       "metadata": {
-        "description": "the id of the artifact, link source, source or composition that changed"
+        "description": "the id of the artifact, link source, source, composition or entity that changed"
       }
     },
     "actor": {

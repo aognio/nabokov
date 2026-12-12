@@ -1,0 +1,42 @@
+{
+  "properties": {
+    "entity_id": {
+      "type": "string"
+    },
+    "added": {
+      "elements": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "alias",
+              "external_id",
+              "historical"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "removed": {
+      "elements": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "alias",
+              "external_id",
+              "historical"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "metadata": {
+    "description": "Other names added to or removed from an entity (FR-ENT-003)."
+  }
+}

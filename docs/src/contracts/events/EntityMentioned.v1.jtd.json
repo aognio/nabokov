@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "entity_id": {
+      "type": "string"
+    },
+    "artifact_id": {
+      "type": "string"
+    },
+    "via": {
+      "type": "string",
+      "metadata": {
+        "description": "how it was attached: author, or tag:<facet>:<value> for a promoted tag"
+      }
+    }
+  },
+  "metadata": {
+    "description": "An artifact now mentions an entity (FR-ENT-004)."
+  }
+}

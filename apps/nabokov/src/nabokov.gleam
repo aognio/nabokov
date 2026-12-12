@@ -31,6 +31,7 @@ import nabokov_core/link.{type Link}
 import nabokov_core/manuscript
 import nabokov_core/context as context_package
 import nabokov_core/diff
+import nabokov_core/entity.{type Entity}
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -187,6 +188,31 @@ fn run(a: Args) -> Result(String, Failure) {
         use pin <- usage_then(pin_word(which))
         change(db, project, reference, service.PinItem(p, pin), a)
       })
+    ["entity", "add"] -> with_project(a, fn(db, project) { add_entity(db, project, a) })
+    ["entity", "get", reference] -> with_project(a, fn(db, project) { get_entity(db, project, reference, a) })
+    ["entity", "list"] -> with_project(a, fn(db, project) { list_entities(db, project, a) })
+    ["entity", "search", ..words] ->
+      with_project(a, fn(db, project) { search_entities(db, project, string.join(words, " "), a) })
+    ["entity", "names", reference] -> with_project(a, fn(db, project) { entity_names(db, project, reference, a) })
+    ["entity", "mention", reference, artifact_ref] ->
+      with_project(a, fn(db, project) {
+        case service.mention_entity(db, project, reference, artifact_ref, context(a)) {
+          Ok(#(e, art)) -> Ok(artifact.alias(art) <> " now mentions " <> entity.alias(e) <> " " <> e.name)
+          Error(f) -> Error(f)
+        }
+      })
+    ["entity", "unmention", reference, artifact_ref] ->
+      with_project(a, fn(db, project) {
+        case service.unmention_entity(db, project, reference, artifact_ref, context(a)) {
+          Ok(#(e, art)) -> Ok(artifact.alias(art) <> " no longer mentions " <> entity.alias(e) <> " " <> e.name)
+          Error(f) -> Error(f)
+        }
+      })
+    ["entity", "promote", tag_code] -> with_project(a, fn(db, project) { promote_tag(db, project, tag_code, a) })
+    ["entity", "merge", ..] ->
+      Error(Refused(
+        "entities are never merged: a real person and their fictional version stay two entities; make the fictional one with --based-on to link them",
+      ))
     ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
     ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
@@ -253,6 +279,20 @@ Commands:
   context build --objective TEXT [--from REF]... [--tag F:V]... [--kind K]...
                 [--depth N] [--max-tokens N] [--include-private]
       a context package for one writing task, within a token budget
+  entity add --kind KIND --name NAME --reality real|fictional
+      [--alias A]... [--historical H]... [--external-id X]... [--notes TEXT]
+      [--based-on REF]   (a fictional entity based on a real one; the two
+      stay separate, and entities are never merged)
+      KIND: person character organization location event technology
+            concept object institution
+  entity get CHR-000001    entity list [--kind KIND]    entity search WORDS
+      (search looks in names, aliases, historical names and external ids)
+  entity names ENT [--alias A]... [--historical H]... [--external-id X]...
+      [--remove NAME]...   add or remove other names
+  entity mention ENT REF     entity unmention ENT REF
+  entity promote facet:value [--kind KIND] [--reality real|fictional]
+      [--into ENT]   make an entity from a tag (or use ENT) and attach
+      every artifact with the tag; the tags stay
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2046,4 +2086,176 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " events"
     <> private,
   )
+}
+
+// Entities -------------------------------------------------------------------
+
+fn names_from_flags(a: Args) -> List(entity.Name) {
+  list.flatten([
+    list.map(args.all(a, "alias"), fn(v) { entity.Name(entity.Alias, v) }),
+    list.map(args.all(a, "historical"), fn(v) { entity.Name(entity.HistoricalName, v) }),
+    list.map(args.all(a, "external-id"), fn(v) { entity.Name(entity.ExternalId, v) }),
+  ])
+}
+
+fn add_entity(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case args.flag(a, "kind"), args.flag(a, "name"), args.flag(a, "reality") {
+    Error(_), _, _ -> Error(Usage("entity add needs --kind KIND"))
+    _, Error(_), _ -> Error(Usage("entity add needs --name NAME"))
+    _, _, Error(_) -> Error(Usage("entity add needs --reality real or --reality fictional"))
+    Ok(kind), Ok(name), Ok(reality) -> {
+      let ask =
+        service.EntityAsk(
+          kind: kind,
+          name: name,
+          reality: reality,
+          names: names_from_flags(a),
+          notes: args.flag_or(a, "notes", ""),
+          based_on: option.from_result(args.flag(a, "based-on")),
+        )
+      case service.create_entity(db, project, ask, context(a)) {
+        Ok(e) -> show_entity(db, project, e, a)
+        Error(f) -> Error(f)
+      }
+    }
+  }
+}
+
+fn get_entity(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case service.find_entity(db, project, reference) {
+    Ok(e) -> show_entity(db, project, e, a)
+    Error(f) -> Error(f)
+  }
+}
+
+fn entity_names(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case service.change_entity_names(db, project, reference, names_from_flags(a), args.all(a, "remove"), context(a)) {
+    Ok(e) -> show_entity(db, project, e, a)
+    Error(f) -> Error(f)
+  }
+}
+
+fn promote_tag(db: Connection, project: store.Project, tag_code: String, a: Args) -> Result(String, Failure) {
+  let how = case args.flag(a, "into") {
+    Ok(reference) -> service.IntoEntity(reference)
+    Error(_) ->
+      service.NewEntity(option.from_result(args.flag(a, "kind")), option.from_result(args.flag(a, "reality")))
+  }
+  case args.flag(a, "into"), args.has(a, "kind") || args.has(a, "reality") {
+    Ok(_), True -> Error(Usage("--into uses an entity that exists; --kind and --reality are for a new one"))
+    _, _ ->
+      case service.promote_tag(db, project, tag_code, how, context(a)) {
+        Error(f) -> Error(f)
+        Ok(#(e, attached)) ->
+          case args.has(a, "json") {
+            True ->
+              Ok(json.to_string(json.JObject([#("entity", entity.snapshot(e)), #("attached", json.JInt(attached))])))
+            False ->
+              Ok(entity.alias(e) <> " " <> e.name <> ": attached " <> int.to_string(attached) <> " " <> plural(attached, "artifact") <> " with the tag " <> tag_code)
+          }
+      }
+  }
+}
+
+fn plural(count: Int, word: String) -> String {
+  case count {
+    1 -> word
+    _ -> word <> "s"
+  }
+}
+
+fn list_entities(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.list_entities(db, project, args.flag_or(a, "kind", "")) {
+    Error(f) -> Error(f)
+    Ok(all) ->
+      case args.has(a, "json") {
+        True -> Ok(json.to_string(json.JArray(list.map(all, entity.snapshot))))
+        False -> Ok(string.join(list.map(all, entity_line), "\n"))
+      }
+  }
+}
+
+fn search_entities(db: Connection, project: store.Project, words: String, a: Args) -> Result(String, Failure) {
+  case service.search_entities(db, project, words) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case args.has(a, "json") {
+        True ->
+          Ok(json.to_string(
+            json.JArray(
+              list.map(found, fn(pair) {
+                json.JObject([#("entity", entity.snapshot(pair.0)), #("matched", json.JString(pair.1))])
+              }),
+            ),
+          ))
+        False ->
+          Ok(string.join(
+            list.map(found, fn(pair) {
+              let #(e, matched) = pair
+              case matched == e.name {
+                True -> entity_line(e)
+                False -> entity_line(e) <> "  (as " <> matched <> ")"
+              }
+            }),
+            "\n",
+          ))
+      }
+  }
+}
+
+fn entity_line(e: Entity) -> String {
+  entity.alias(e) <> "  " <> entity.kind_code(e.kind) <> "  " <> entity.reality_code(e.reality) <> "  " <> e.name
+}
+
+fn show_entity(db: Connection, project: store.Project, e: Entity, a: Args) -> Result(String, Failure) {
+  case service.mentions_of(db, project, e) {
+    Error(f) -> Error(f)
+    Ok(mentions) ->
+      case args.has(a, "json") {
+        True -> {
+          let assert json.JObject(fields) = entity.snapshot(e)
+          let listed =
+            list.map(mentions, fn(pair) {
+              let #(art, via) = pair
+              json.JObject([
+                #("artifact_id", json.JString(art.id)),
+                #("alias", json.JString(artifact.alias(art))),
+                #("title", json.JString(art.title)),
+                #("via", json.JString(via)),
+              ])
+            })
+          Ok(json.to_string(json.JObject(list.append(fields, [#("mentions", json.JArray(listed))]))))
+        }
+        False -> {
+          let base = case e.based_on {
+            None -> []
+            Some(id) ->
+              case store.get_entity(db, project.id, entity.ByMachineId(id)) {
+                Ok(b) -> ["based on: " <> entity.alias(b) <> " " <> b.name <> " (" <> entity.reality_code(b.reality) <> ")"]
+                Error(_) -> ["based on: " <> id]
+              }
+          }
+          let names =
+            list.map(e.names, fn(n) {
+              "also: " <> n.value <> " (" <> string.replace(entity.name_kind_code(n.kind), "_", " ") <> ")"
+            })
+          let notes = case e.notes {
+            "" -> []
+            n -> ["notes: " <> n]
+          }
+          let mentioned = case mentions {
+            [] -> ["mentioned in: nothing yet"]
+            _ ->
+              [
+                "mentioned in:",
+                ..list.map(mentions, fn(pair) {
+                  let #(art, via) = pair
+                  "  " <> artifact.alias(art) <> "  " <> art.title <> "  (" <> via <> ")"
+                })
+              ]
+          }
+          Ok(string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, ["id: " <> e.id]]), "\n"))
+        }
+      }
+  }
 }

@@ -28,6 +28,10 @@
         "CompositionItemPinned",
         "CompositionItemRemoved",
         "ConversationImported",
+        "EntityCreated",
+        "EntityMentioned",
+        "EntityNamesChanged",
+        "EntityUnmentioned",
         "SourceRegistered",
         "SourceSpanAttached"
       ]

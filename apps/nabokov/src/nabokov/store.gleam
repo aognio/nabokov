@@ -1377,6 +1377,24 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "entity numbers within counter",
+      "SELECT count(*) FROM entities e JOIN counters c ON c.project_id = e.project_id WHERE e.number > c.last_entity_number",
+      "entities above their project's counter",
+    ),
+    zero(
+      db,
+      "entities match events",
+      "SELECT (SELECT count(*) FROM entities n WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = n.id AND e.event_type = 'EntityCreated')) + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'EntityCreated' AND NOT EXISTS (SELECT 1 FROM entities n WHERE n.id = e.aggregate_id))",
+      "entities without their EntityCreated event, or the other way round",
+    ),
+    zero(
+      db,
+      "mentions match events",
+      "WITH last AS (SELECT aggregate_id AS entity_id, json_extract(payload, '$.artifact_id') AS artifact_id, event_type, max(seq) FROM domain_events WHERE event_type IN ('EntityMentioned', 'EntityUnmentioned') GROUP BY 1, 2) SELECT (SELECT count(*) FROM last l WHERE l.event_type = 'EntityMentioned' AND NOT EXISTS (SELECT 1 FROM entity_mentions m WHERE m.entity_id = l.entity_id AND m.artifact_id = l.artifact_id)) + (SELECT count(*) FROM entity_mentions m WHERE NOT EXISTS (SELECT 1 FROM last l WHERE l.entity_id = m.entity_id AND l.artifact_id = m.artifact_id AND l.event_type = 'EntityMentioned'))",
+      "mentions that differ from the last EntityMentioned or EntityUnmentioned event",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
