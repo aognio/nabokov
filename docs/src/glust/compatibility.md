@@ -7,7 +7,7 @@ against the suite run of 2026-12-12 (Glust at patch 0101, see
 
 ## Summary
 
-- Everything Nabokov uses works: 100 of 100 suite cases pass, and all 196
+- Everything Nabokov uses works: 101 of 101 suite cases pass, and all 196
   package tests (glue packages, libraries, app) and 395 end-to-end
   checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
 - 51 local patches were needed to get here. They fix generated Rust that
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0101: **100 of 100 pass**.
+Result on 2026-12-12, with patches 0001 to 0101: **101 of 101 pass**.
 
 | Case | Covers |
 |---|---|
@@ -153,6 +153,7 @@ Result on 2026-12-12, with patches 0001 to 0101: **100 of 100 pass**.
 | `modules` | Imports between modules |
 | `number_string_edges` | Edge cases with Gleam's own answers: division and `%` by zero give 0, `%` on negatives, `int.modulo`, `floor_divide`, `float.round(-2.5)`, `int.parse("+5")`, `float.parse("1")` is an error, negative `string.slice`, `split` and `replace` with an empty pattern (patch 0093), padding, `\u{0000}` in `echo`, a discarded tuple of Results with no rustc warning (patch 0092) |
 | `modules_shared` | A generic record, a custom type, an opaque type, a type alias and constants from a submodule, used qualified and unqualified in constructors, record update, labelled patterns with guards and `let assert`. No bug found |
+| `newer_syntax` | Label shorthand in record patterns, constructors and `case` (`Person(name:, age:, ..)`), `assert` with and without `as`, `let assert .. as`, blocks as values, `-{ }` and `!{ }` |
 | `nested_list_patterns` | List patterns inside a tuple, an `Ok`, record fields, a list of lists and a recursive record, `as` on a list and on an element, each binding captured by a closure. No bug found |
 | `nested_lists` | Lists inside `Ok(...)`, records, tuples and lists; `as` on a nested list; guards; a `Result` whose `Ok` type nothing fixes |
 | `number_parsing` | `float.parse` and `int.parse` on exponents, `inf` and `NaN`, signs, leading zeros, underscores, spaces and a missing whole or decimal part, plus the largest Int; `int.base_parse` with bases 16, 2, 36 and the invalid base 1. No bug found |
@@ -200,6 +201,7 @@ of them.
 | Mutual recursion | A function calling itself in tail position runs as a loop, also as the last pipeline step (patch 0072). `even` calling `odd` calling `even` still uses one stack frame per round (the 1 GiB stack of patch 0001 still applies) |
 | `==` on sets and dicts | Two sets or dicts with the same members, built in another order, are not equal under Glust (`set.from_list([1, 2]) == set.from_list([2, 1])` is `False`); in Gleam they are equal. Both are Rust vectors and `==` compares them in order. A fix changes how sets and dicts are stored, which waits on Glust's owner (G0.85, with G0.33) |
 | Dict order | `dict.keys`, `dict.values`, `dict.to_list`, `dict.fold` and `dict.each` follow insertion order under Glust. Gleam on Erlang lists a dict of up to 32 keys in key order, and a larger one in hash order. Gleam promises no order, so portable code sorts the keys; printing a dict (`string.inspect`, `echo`) already uses key order |
+| Crash messages | A failed `assert`, `let assert`, `panic` or `todo` stops the program in both, but under Glust as a Rust panic (`thread '<unnamed>' panicked at src/x.rs:6:46: assertion failed: need three`, exit code 101), naming the generated Rust file instead of the Gleam line. Gleam on Erlang prints its own runtime error report; its exact text and exit code are not checked here |
 | Graphemes | `string.pop_grapheme` (and the other grapheme functions) split by Unicode code point, not by grapheme cluster: `"e\u{301}"` is two graphemes under Glust and one in Gleam. A real fix needs a Unicode segmentation crate, which the owner would have to name |
 | Functions kept in lists, tuples or records | A record field holding a named function or a closure that captures nothing works (patches 0080, 0081). Rust rejects them when a closure takes them out again (`list.fold(fs, 0, fn(acc, f) { f(acc) })`): the closure's parameter is a `fn` pointer, which a capturing closure is not. A record of closures made by a function (`Counter(step: fn(n) { n + by })`) fails the same way See the open design question on function values |
 | Glust-only names: `list.index`, `option.unwrap_or`, `option.and`, `option.value`, `result.unwrap_or`, `result.map2`, `pair.map_both`, `pair.fold`, `pair.from`, `pair.inspect`, and `dict.update` with a `Result` callback (Gleam has `dict.upsert` with an `Option`) | Work under Glust but not in Gleam; avoid them in portable code |

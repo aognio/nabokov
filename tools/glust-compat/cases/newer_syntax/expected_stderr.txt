@@ -1,0 +1,18 @@
+[90msrc/newer_syntax.gleam:27[39m
+"Ana is 30"
+[90msrc/newer_syntax.gleam:28[39m
+"somewhere: Cusco"
+[90msrc/newer_syntax.gleam:29[39m
+"Ana lives in Lima"
+[90msrc/newer_syntax.gleam:31[39m
+42
+[90msrc/newer_syntax.gleam:41[39m
+3
+[90msrc/newer_syntax.gleam:42[39m
+9
+[90msrc/newer_syntax.gleam:43[39m
+3
+[90msrc/newer_syntax.gleam:44[39m
+True
+[90msrc/newer_syntax.gleam:46[39m
+1
