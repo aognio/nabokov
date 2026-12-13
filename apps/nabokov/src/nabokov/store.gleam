@@ -3502,6 +3502,8 @@ fn statement_of_row(db: Connection, row: List(Value)) -> Result(Statement, Strin
         object: object,
         negated: negated == 1,
         world: w,
+        basis: None,
+        told_by: None,
         context: context,
         valid_from: from,
         valid_to: to,
