@@ -2001,7 +2001,8 @@ pub fn change_relationship(
     Some(t) -> [relationship.SetContext(t)]
     None -> []
   }
-  let changes = list.flatten([status, context, from, to, confidence, direction, added, removed])
+  // Removals first, as for statements.
+  let changes = list.flatten([removed, status, context, from, to, confidence, direction, added])
   use _ <- then(case changes {
     [] -> Error(Usage("say what to change (see nabokov help)"))
     _ -> Ok(Nil)
