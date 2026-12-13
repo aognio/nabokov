@@ -819,6 +819,18 @@ check "doctor checks statements" "$("$n" doctor --db "$tmp/ent.db" | grep -c '^o
 cp "$tmp/ent.db" "$tmp/stm-broken.db"
 python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE statements SET superseded_by = NULL WHERE number = 3'); c.commit()" "$tmp/stm-broken.db"
 check "doctor finds a replacement lost outside the events" "$("$n" doctor --db "$tmp/stm-broken.db" | grep '^FAIL' | cut -c1-60)" "FAIL  statements match events: 1 statements without their St"
+# Timeline (N8.5, spec 31.6): dated artifacts and the periods of current
+# relationships and statements. REL-000001 runs 2017..<2020; the 1990..2000
+# statement was superseded, so it is left out.
+"$n" add --kind idea --title "Ilse arrives" --content "x" --date fictional:2016 "${ent[@]}" >/dev/null
+"$n" add --kind research_note --title "Lamps automated" --content "x" --date historical:1990..1995 "${ent[@]}" >/dev/null
+"$n" entity mention CHR-000001 "$("$n" list --kind idea "${ent[@]}" | grep 'Ilse arrives' | cut -c1-10)" "${ent[@]}" >/dev/null
+check "timeline in time order" "$("$n" timeline "${ent[@]}" | awk '{print $1}' | tr '\n' ' ')" "1990..1995 2016 2017..<2020 "
+check "timeline of one world" "$("$n" timeline --world real "${ent[@]}" | grep -o 'Lamps automated')" "Lamps automated"
+check "timeline of one character" "$("$n" timeline --entity CHR-000001 "${ent[@]}" | wc -l | tr -d ' ')" 2
+check "timeline of an empty world" "$("$n" timeline --world reader "${ent[@]}")" "nothing dated yet"
+check "timeline needs a known world" "$(code "$n" timeline --world mars "${ent[@]}")" 2
+check "timeline needs a known entity" "$(code "$n" timeline --entity CHR-000099 "${ent[@]}")" 1
 
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.

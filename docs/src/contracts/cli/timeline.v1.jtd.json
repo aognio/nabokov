@@ -1,0 +1,70 @@
+{
+  "metadata": {
+    "description": "`timeline [--world W] [--entity ENT] --json`: dated artifacts and the periods of current relationships and statements, earliest first (spec 31.6)"
+  },
+  "definitions": {
+    "entry": {
+      "properties": {
+        "when": {
+          "type": "string",
+          "metadata": {
+            "description": "the time as written: ~1999, 1998..2003, <1999.."
+          }
+        },
+        "low": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "earliest day it can mean, YYYY-MM-DD; null when open at the start"
+          }
+        },
+        "high": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "latest day it can mean; null when open at the end"
+          }
+        },
+        "world": {
+          "type": "string",
+          "metadata": {
+            "description": "real, fictional, reader, belief:ALIAS or possible:NAME"
+          }
+        },
+        "origin": {
+          "enum": [
+            "artifact",
+            "relationship",
+            "statement"
+          ]
+        },
+        "alias": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "metadata": {
+            "description": "an artifact's title, or the relationship or statement in words"
+          }
+        },
+        "status": {
+          "enum": [
+            "author_confirmed",
+            "contested",
+            "contradicted",
+            "fictionally_established",
+            "hypothetical",
+            "supported",
+            "unverified"
+          ]
+        }
+      }
+    }
+  },
+  "elements": {
+    "ref": "entry"
+  }
+}

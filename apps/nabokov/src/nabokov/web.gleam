@@ -34,6 +34,8 @@ import nabokov_core/span.{type Span}
 import nabokov_core/composition.{type Composition}
 import nabokov_core/context
 import nabokov_core/dates
+import nabokov_core/entity.{type Entity}
+import nabokov_core/timeline
 
 /// The pages the server knows.
 pub type Route {
@@ -45,6 +47,7 @@ pub type Route {
   CompositionsPage(project: String)
   ContextPage(project: String)
   CanonPage(project: String)
+  TimelinePage(project: String)
   CompositionPage(project: String, reference: String)
   NotFound
   MethodNotAllowed
@@ -76,6 +79,7 @@ pub fn route(method: String, path: String) -> Route {
         Ok(["projects", name, "compositions"]) -> CompositionsPage(name)
         Ok(["projects", name, "context"]) -> ContextPage(name)
         Ok(["projects", name, "canon"]) -> CanonPage(name)
+        Ok(["projects", name, "timeline"]) -> TimelinePage(name)
         Ok(["projects", name, "compositions", reference]) -> CompositionPage(name, reference)
         Ok(_) -> NotFound
       }
@@ -189,6 +193,22 @@ pub fn handle_with(db: Connection, writes: Writes, request: Request) -> Response
             Ok(found) -> glust_http.html(200, compositions_page(project, found))
             Error(failure) -> failure_page(failure)
           }
+      }
+    TimelinePage(name) ->
+      case service.find_project(db, name), url.parse_query(request.query) {
+        Error(failure), _ -> failure_page(failure)
+        _, Error(Nil) -> error_page(400, "The query has a broken %-escape.")
+        Ok(project), Ok(query) -> {
+          let wanted = service.TimelineQuery(
+            world: result.unwrap(first(query, "world"), ""),
+            entity: result.unwrap(first(query, "entity"), ""),
+          )
+          case store.list_entities(db, project.id, ""), service.timeline(db, project, wanted) {
+            Ok(entities), Ok(entries) -> glust_http.html(200, timeline_page(project, wanted, entities, entries))
+            Error(message), _ -> failure_page(Storage(message))
+            _, Error(failure) -> failure_page(failure)
+          }
+        }
       }
     CanonPage(name) ->
       case service.find_project(db, name) {
@@ -703,7 +723,9 @@ pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String
       <> project_href(project.name)
       <> "/context\">Context inspector</a> · <a href=\""
       <> project_href(project.name)
-      <> "/canon\">Canon</a></p>"
+      <> "/canon\">Canon</a> · <a href=\""
+      <> project_href(project.name)
+      <> "/timeline\">Timeline</a></p>"
       <> controls(project, choices)
       <> body
       <> home_link(),
@@ -1346,6 +1368,77 @@ pub fn canon_page(project: Project, approved: List(Artifact), decisions: List(st
   layout(
     project.name <> " canon",
     back_to(project) <> "<h1>Canon</h1>" <> canon <> "<h2>Decisions</h2>" <> history,
+  )
+}
+
+/// Dated material from every world in time order, with a form to keep one
+/// world or what concerns one entity (spec 31.6).
+pub fn timeline_page(
+  project: Project,
+  wanted: service.TimelineQuery,
+  entities: List(Entity),
+  entries: List(timeline.Entry),
+) -> String {
+  let option_of = fn(value: String, shown: String, current: String) {
+    let selected = case value == current {
+      True -> " selected"
+      False -> ""
+    }
+    "<option value=\"" <> url.escape_html(value) <> "\"" <> selected <> ">" <> url.escape_html(shown) <> "</option>"
+  }
+  let holders = list.filter(entities, fn(e) { e.kind == entity.Character || e.kind == entity.Person })
+  let worlds =
+    list.flatten([
+      [#("", "every world"), #("real", "real"), #("fictional", "fictional"), #("reader", "what the reader knows")],
+      list.map(holders, fn(e) { #("belief:" <> entity.alias(e), e.name <> "'s beliefs") }),
+    ])
+  let typed_world = case list.any(worlds, fn(w) { w.0 == wanted.world }) {
+    True -> []
+    False -> [#(wanted.world, wanted.world)]
+  }
+  let form =
+    "<form method=\"get\" action=\""
+    <> project_href(project.name)
+    <> "/timeline\"><p><select name=\"world\" aria-label=\"World\">"
+    <> string.concat(list.map(list.append(worlds, typed_world), fn(w) { option_of(w.0, w.1, wanted.world) }))
+    <> "</select> <select name=\"entity\" aria-label=\"Character\">"
+    <> option_of("", "anyone", wanted.entity)
+    <> string.concat(list.map(entities, fn(e) { option_of(entity.alias(e), e.name, wanted.entity) }))
+    <> "</select> <button>Show</button></p></form>"
+  let rows = case entries {
+    [] -> "<p>Nothing dated here yet.</p>"
+    _ ->
+      "<table><tr><th>When</th><th>World</th><th>What</th><th>Status</th></tr>"
+      <> string.concat(
+        list.map(entries, fn(e) {
+          let what = case e.origin {
+            timeline.FromArtifact ->
+              "<a href=\"" <> project_href(project.name) <> "/artifacts/" <> e.alias <> "\">" <> e.alias <> "</a> "
+            _ -> "<small>" <> e.alias <> "</small> "
+          }
+          "<tr><td>"
+          <> url.escape_html(e.when)
+          <> "</td><td>"
+          <> url.escape_html(e.world_shown)
+          <> "</td><td>"
+          <> what
+          <> url.escape_html(e.label)
+          <> "</td><td>"
+          <> kinds.epistemic_code(e.status)
+          <> "</td></tr>"
+        }),
+      )
+      <> "</table>"
+  }
+  layout(
+    project.name <> " timeline",
+    back_to(project)
+      <> "<h1>Timeline</h1>"
+      <> form
+      <> "<p>"
+      <> plural(list.length(entries), "dated item")
+      <> ", earliest first.</p>"
+      <> rows,
   )
 }
 

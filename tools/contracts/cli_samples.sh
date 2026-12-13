@@ -50,6 +50,9 @@ q statement add PER-000001 lived_in --value "a lighthouse" --world real --from 1
 q statement add CHR-000002 trusts PER-000001 --status fictionally_established
 q statement add CHR-000002 trusts PER-000001 --not --world belief:CHR-000002
 q statement add PER-000001 lived_in --value "a harbour house" --world real --supersedes STM-000001
+# Timeline: a period open at the end and one open at the start.
+q relation add CHR-000002 writes_to PER-000001 --from 1998
+q statement add CHR-000002 believes --value "the letters are from her mother" --world belief:CHR-000002 --to 1999
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -77,6 +80,7 @@ j relation_list relation list --all
 j statement_get statement get STM-000001
 j statement_list statement list --all
 j canon canon
+j timeline timeline
 j canon_history canon history
 j context_build context build --objective "Write the ferry scene" --from 2
 # A tight budget, so that omissions are filled too.

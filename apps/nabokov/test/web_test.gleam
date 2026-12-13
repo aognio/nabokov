@@ -14,6 +14,7 @@ import nabokov_core/filter
 import nabokov_core/composition
 import nabokov_core/conversation
 import nabokov_core/kinds
+import nabokov_core/entity
 import nabokov_core/source
 import nabokov_core/link
 
@@ -231,6 +232,59 @@ pub fn canon_page_shows_approved_and_decisions_test() {
   let assert #(404, _) = get(db, "/projects/Nope/canon", "")
   let _ = glust_sqlite.close(db)
   Nil
+}
+
+pub fn timeline_filters_by_world_and_character_test() {
+  let db = sample()
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let dated = fn(title, code) {
+    let assert Ok(d) = artifact.parse_dated(code)
+    let assert Ok(#(a, _)) =
+      service.capture(
+        db,
+        project,
+        NewArtifact(kinds.Idea, title, "x", kinds.Unverified, kinds.NotApplicable, [], [d], details.none()),
+        ctx,
+      )
+    a
+  }
+  let night = dated("The night <ferry>", "fictional:~1999")
+  let _ = dated("Lamps automated", "historical:1990..1995")
+  let assert Ok(vera) = service.create_entity(db, project, service.EntityAsk("character", "Vera", "fictional", [], "", None), ctx)
+  let assert Ok(_) = service.create_entity(db, project, service.EntityAsk("location", "Grey Harbour", "fictional", [], "", None), ctx)
+  let assert Ok(_) = service.mention_entity(db, project, "CHR-000001", artifact.alias(night), ctx)
+  let assert Ok(_) =
+    service.record_relationship(
+      db,
+      project,
+      service.RelationshipAsk(..service.empty_relationship_ask(), subject: "CHR-000001", predicate: "lives_in", object: "LOC-000002", valid_from: "1998", valid_to: "2003"),
+      ctx,
+    )
+  let assert web.TimelinePage("Sea & Sky") = web.route("GET", "/projects/Sea%20%26%20Sky/timeline")
+  let path = "/projects/Sea%20%26%20Sky/timeline"
+  let assert #(200, all) = get(db, path, "")
+  let assert True = string.contains(all, "3 dated items, earliest first.")
+  let assert Ok(#(_, after_lamps)) = string.split_once(all, "Lamps automated")
+  let assert Ok(#(_, after_relation)) = string.split_once(after_lamps, "Vera lives_in Grey Harbour")
+  let assert True = string.contains(after_relation, "The night &lt;ferry&gt;")
+  let assert True = string.contains(all, "<option value=\"belief:CHR-000001\">Vera&#39;s beliefs</option>")
+  let assert #(200, real) = get(db, path, "world=real")
+  let assert True = string.contains(real, "1 dated item, earliest first.")
+  let assert True = string.contains(real, "<option value=\"real\" selected>real</option>")
+  let assert #(200, hers) = get(db, path, "entity=" <> entity_alias(vera))
+  let assert True = string.contains(hers, "2 dated items")
+  let assert False = string.contains(hers, "Lamps automated")
+  let assert #(200, none) = get(db, path, "world=belief%3ACHR-000001")
+  let assert True = string.contains(none, "Nothing dated here yet.")
+  let assert #(400, _) = get(db, path, "world=mars")
+  let assert #(404, _) = get(db, path, "entity=CHR-000009")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
+fn entity_alias(e) -> String {
+  entity.alias(e)
 }
 
 pub fn context_inspector_test() {
