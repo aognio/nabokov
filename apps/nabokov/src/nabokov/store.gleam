@@ -21,6 +21,7 @@ import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
+import nabokov_core/statement.{type Statement}
 import nabokov_core/source.{type Source, Source}
 import nabokov_core/span.{type Span, Span}
 import nabokov_core/world
@@ -1412,6 +1413,21 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "statement numbers within counter",
+      "SELECT count(*) FROM statements s JOIN counters c ON c.project_id = s.project_id WHERE s.number > c.last_statement_number",
+      "statements above their project's counter",
+    ),
+    zero(
+      db,
+      "statements match events",
+      "SELECT (SELECT count(*) FROM statements s WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type = 'StatementAsserted'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'StatementAsserted' AND NOT EXISTS (SELECT 1 FROM statements s WHERE s.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM statements s WHERE s.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type IN ('StatementChanged', 'StatementSuperseded')))"
+        <> " + (SELECT count(*) FROM statements s WHERE coalesce(s.superseded_by, '') <> coalesce((SELECT json_extract(e.payload, '$.superseded_by') FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type = 'StatementSuperseded'), ''))",
+      "statements without their StatementAsserted event (or the other way round), or whose revision or replacement differs from their events",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2113,6 +2129,25 @@ pub fn export_lines(
         <> " WHERE ev.relationship_id = r.id AND (ev.artifact_id IS NULL OR " <> kept("ev.artifact_id") <> ")"
         <> " ORDER BY ev.position))))"
         <> " FROM relationships r WHERE r.project_id = ?1 ORDER BY r.number",
+      )
+    "statements.jsonl" ->
+      Ok(
+        "SELECT json_object('alias', printf('STM-%06d', t.number), 'id', t.id, 'number', t.number,"
+        <> " 'subject', " <> entity_alias_sql("t.subject_id") <> ", 'subject_id', t.subject_id,"
+        <> " 'predicate', t.predicate, 'object', " <> entity_alias_sql("t.object_id") <> ", 'object_id', t.object_id,"
+        <> " 'value', t.value, 'negated', json(CASE t.negated WHEN 1 THEN 'true' ELSE 'false' END),"
+        <> " 'world', t.world, 'context', t.context, 'valid_from', t.valid_from,"
+        <> " 'valid_to', t.valid_to, 'status', t.status, 'confidence', t.confidence,"
+        <> " 'superseded_by', (SELECT printf('STM-%06d', x.number) FROM statements x WHERE x.id = t.superseded_by),"
+        <> " 'superseded_by_id', t.superseded_by, 'revision', t.revision, 'created_by', t.created_by,"
+        <> " 'created_at', t.created_at, 'updated_at', t.updated_at,"
+        <> " 'evidence', json((SELECT json_group_array(json(v)) FROM (SELECT CASE WHEN ev.artifact_id IS NOT NULL"
+        <> " THEN json_object('stance', ev.stance, 'kind', 'artifact', 'alias', " <> alias_of("ev.artifact_id") <> ", 'id', ev.artifact_id)"
+        <> " ELSE json_object('stance', ev.stance, 'kind', 'source', 'alias', (SELECT printf('SRC-%06d', s.number) FROM sources s"
+        <> " WHERE s.id = ev.source_id), 'id', ev.source_id) END AS v FROM statement_evidence ev"
+        <> " WHERE ev.statement_id = t.id AND (ev.artifact_id IS NULL OR " <> kept("ev.artifact_id") <> ")"
+        <> " ORDER BY ev.position))))"
+        <> " FROM statements t WHERE t.project_id = ?1 ORDER BY t.number",
       )
     "events.jsonl" ->
       Ok(
@@ -2835,4 +2870,314 @@ fn entity_alias_sql(column: String) -> String {
   <> " WHEN 'object' THEN 'OBJ' ELSE 'INS' END || printf('-%06d', n.number) FROM entities n WHERE n.id = "
   <> column
   <> ")"
+}
+
+// Statements (N8.3) ------------------------------------------------------------
+
+/// Record a statement and, in the same transaction, save the statements it
+/// changes (the one it supersedes), each with its event.
+pub fn create_statement(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Statement, DomainEvent), String),
+  then: fn(Statement) -> Result(List(#(Statement, DomainEvent)), String),
+) -> Result(Statement, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_statement_number FROM counters WHERE project_id = ?", [Text(project_id)])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(s, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_statement_number = ? WHERE project_id = ?", [
+                  Int(s.number),
+                  Text(project_id),
+                ]),
+              )
+              let #(from, from_low) = period_values(s.valid_from, True)
+              let #(to, to_high) = period_values(s.valid_to, False)
+              let #(object_id, value) = case s.object {
+                statement.EntityObject(id) -> #(Text(id), Null)
+                statement.Value(v) -> #(Null, Text(v))
+              }
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO statements (id, project_id, number, subject_id, predicate, object_id, value, negated, world, context, valid_from, valid_from_low, valid_to, valid_to_high, status, confidence, superseded_by, revision, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(s.id),
+                    Text(s.project_id),
+                    Int(s.number),
+                    Text(s.subject),
+                    Text(s.predicate),
+                    object_id,
+                    value,
+                    Int(case s.negated {
+                      True -> 1
+                      False -> 0
+                    }),
+                    Text(world.code(s.world)),
+                    Text(s.context),
+                    from,
+                    from_low,
+                    to,
+                    to_high,
+                    Text(kinds.epistemic_code(s.status)),
+                    maybe_int(s.confidence),
+                    maybe_text(s.superseded_by),
+                    Int(s.revision),
+                    Text(s.created_by),
+                    Text(s.created_at),
+                    Text(s.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(insert_cited(tx, s))
+              use _ <- sql_then(append(tx, evt))
+              case then(s) {
+                Error(message) -> Error(SqlError(message))
+                Ok(updates) -> {
+                  use _ <- sql_then(
+                    list.fold(updates, Ok(Nil), fn(done, pair) {
+                      use _ <- sql_then(done)
+                      update_statement(tx, pair.0, pair.1)
+                    }),
+                  )
+                  Ok(s)
+                }
+              }
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(s) -> Ok(s)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a changed statement and its event.
+pub fn save_statement(db: Connection, s: Statement, evt: DomainEvent) -> Result(Nil, String) {
+  case glust_sqlite.transaction(db, fn(tx) { update_statement(tx, s, evt) }) {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn update_statement(tx: Connection, s: Statement, evt: DomainEvent) -> Result(Nil, glust_sqlite.SqlError) {
+  let #(from, from_low) = period_values(s.valid_from, True)
+  let #(to, to_high) = period_values(s.valid_to, False)
+  use _ <- sql_then(
+    glust_sqlite.execute(
+      tx,
+      "UPDATE statements SET context = ?, valid_from = ?, valid_from_low = ?, valid_to = ?, valid_to_high = ?, status = ?, confidence = ?, superseded_by = ?, revision = ?, updated_at = ? WHERE id = ?",
+      [
+        Text(s.context),
+        from,
+        from_low,
+        to,
+        to_high,
+        Text(kinds.epistemic_code(s.status)),
+        maybe_int(s.confidence),
+        maybe_text(s.superseded_by),
+        Int(s.revision),
+        Text(s.updated_at),
+        Text(s.id),
+      ],
+    ),
+  )
+  use _ <- sql_then(glust_sqlite.execute(tx, "DELETE FROM statement_evidence WHERE statement_id = ?", [Text(s.id)]))
+  use _ <- sql_then(insert_cited(tx, s))
+  append(tx, evt) |> result_nil_sql
+}
+
+fn insert_cited(tx: Connection, s: Statement) -> Result(Nil, glust_sqlite.SqlError) {
+  list.index_fold(s.evidence, Ok(Nil), fn(done, c, i) {
+    use _ <- sql_then(done)
+    let #(artifact_id, source_id) = case c.evidence.kind {
+      relationship.ArtifactEvidence -> #(Text(c.evidence.id), Null)
+      relationship.SourceEvidence -> #(Null, Text(c.evidence.id))
+    }
+    glust_sqlite.execute(
+      tx,
+      "INSERT INTO statement_evidence (statement_id, position, stance, artifact_id, source_id) VALUES (?, ?, ?, ?, ?)",
+      [Text(s.id), Int(i + 1), Text(statement.stance_code(c.stance)), artifact_id, source_id],
+    )
+    |> result_nil_sql
+  })
+}
+
+const statement_columns = "id, project_id, number, subject_id, predicate, object_id, value, negated, world, context, valid_from, valid_to, status, confidence, superseded_by, revision, created_by, created_at, updated_at"
+
+pub fn get_statement(db: Connection, project_id: String, reference: Reference) -> Result(Statement, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), statement.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> statement_columns <> " FROM statements WHERE project_id = ? AND " <> where,
+      [Text(project_id), key],
+    )
+  {
+    Ok([row]) -> statement_of_row(db, row)
+    Ok(_) -> Error("no statement " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// What `list_statements` keeps.
+pub type StatementFilter {
+  StatementFilter(
+    /// Statements about this entity, as subject or object.
+    entity_id: Option(String),
+    /// A stored world code.
+    world: Option(String),
+    /// Statements that hold at some time: its lower and upper bounds.
+    at: Option(#(String, String)),
+    /// Words to find in the predicate, value or context (ASCII letters
+    /// match in any case).
+    text: Option(String),
+    /// Keep superseded statements too.
+    superseded: Bool,
+  )
+}
+
+pub fn list_statements(db: Connection, project_id: String, filter: StatementFilter) -> Result(List(Statement), String) {
+  let parts = [
+    #("project_id = ?", [Text(project_id)]),
+    ..list.flatten([
+      case filter.entity_id {
+        Some(id) -> [#("(subject_id = ? OR object_id = ?)", [Text(id), Text(id)])]
+        None -> []
+      },
+      case filter.world {
+        Some(w) -> [#("world = ?", [Text(w)])]
+        None -> []
+      },
+      case filter.at {
+        Some(#(low, high)) -> [
+          #("(valid_from_low IS NULL OR valid_from_low <= ?) AND (valid_to_high IS NULL OR valid_to_high >= ?)", [
+            Text(high),
+            Text(low),
+          ]),
+        ]
+        None -> []
+      },
+      case filter.text {
+        Some(words) -> [
+          #("(replace(predicate, '_', ' ') || ' ' || coalesce(value, '') || ' ' || context) LIKE ? ESCAPE '\\'", [
+            Text("%" <> like_escape(words) <> "%"),
+          ]),
+        ]
+        None -> []
+      },
+      case filter.superseded {
+        True -> []
+        False -> [#("superseded_by IS NULL", [])]
+      },
+    ])
+  ]
+  let sql =
+    "SELECT " <> statement_columns <> " FROM statements WHERE "
+    <> string.join(list.map(parts, fn(p) { p.0 }), " AND ")
+    <> " ORDER BY number"
+  case glust_sqlite.query(db, sql, list.flat_map(parts, fn(p) { p.1 })) {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> list.try_map(rows, fn(row) { statement_of_row(db, row) })
+  }
+}
+
+fn statement_of_row(db: Connection, row: List(Value)) -> Result(Statement, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(subject),
+      Text(predicate),
+      object_id,
+      value,
+      Int(negated),
+      Text(world_code),
+      Text(context),
+      valid_from,
+      valid_to,
+      Text(status),
+      confidence,
+      superseded_by,
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] -> {
+      use object <- result_then(case object_id, value {
+        Text(o), Null -> Ok(statement.EntityObject(o))
+        Null, Text(v) -> Ok(statement.Value(v))
+        _, _ -> Error("a statement row has both or neither of object and value")
+      })
+      use w <- result_then(world.from_code(world_code))
+      use s <- result_then(kinds.parse_epistemic(status))
+      use from <- result_then(stored_date(valid_from))
+      use to <- result_then(stored_date(valid_to))
+      use evidence <- result_then(cited_of(db, id))
+      Ok(statement.Statement(
+        id: id,
+        project_id: project_id,
+        number: number,
+        subject: subject,
+        predicate: predicate,
+        object: object,
+        negated: negated == 1,
+        world: w,
+        context: context,
+        valid_from: from,
+        valid_to: to,
+        status: s,
+        evidence: evidence,
+        confidence: case confidence {
+          Int(n) -> Some(n)
+          _ -> None
+        },
+        superseded_by: optional_text(superseded_by),
+        revision: revision,
+        created_by: created_by,
+        created_at: created_at,
+        updated_at: updated_at,
+      ))
+    }
+    _ -> Error("unexpected row in statements")
+  }
+}
+
+fn cited_of(db: Connection, statement_id: String) -> Result(List(statement.Cited), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT stance, artifact_id, source_id FROM statement_evidence WHERE statement_id = ? ORDER BY position",
+      [Text(statement_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(stance), a, s] -> {
+            use stance <- result_then(statement.parse_stance(stance))
+            case a, s {
+              Text(a), Null -> Ok(statement.Cited(stance, relationship.Evidence(relationship.ArtifactEvidence, a)))
+              Null, Text(s) -> Ok(statement.Cited(stance, relationship.Evidence(relationship.SourceEvidence, s)))
+              _, _ -> Error("unexpected row in statement_evidence")
+            }
+          }
+          _ -> Error("unexpected row in statement_evidence")
+        }
+      })
+  }
 }

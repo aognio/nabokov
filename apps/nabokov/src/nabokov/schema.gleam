@@ -20,6 +20,7 @@ pub fn migrations() -> List(Migration) {
     Migration(11, "where each artifact is in the search index", migration_0011),
     Migration(12, "entities", migration_0012),
     Migration(13, "relationships", migration_0013),
+    Migration(14, "statements", migration_0014),
   ]
 }
 
@@ -378,5 +379,49 @@ CREATE TABLE relationship_evidence (
   PRIMARY KEY (relationship_id, position),
   UNIQUE (relationship_id, artifact_id),
   UNIQUE (relationship_id, source_id)
+);
+"
+
+const migration_0014 = "
+ALTER TABLE counters ADD COLUMN last_statement_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE statements (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  subject_id TEXT NOT NULL REFERENCES entities(id),
+  predicate TEXT NOT NULL CHECK (length(predicate) > 0),
+  object_id TEXT REFERENCES entities(id),
+  value TEXT CHECK (value IS NULL OR length(value) > 0),
+  negated INTEGER NOT NULL CHECK (negated IN (0, 1)),
+  world TEXT NOT NULL CHECK (world IN ('real', 'fictional', 'reader')
+    OR world LIKE 'belief:_%' OR world LIKE 'possible:_%'),
+  context TEXT NOT NULL,
+  valid_from TEXT,
+  valid_from_low TEXT,
+  valid_to TEXT,
+  valid_to_high TEXT,
+  status TEXT NOT NULL CHECK (status IN ('unverified', 'hypothetical', 'supported', 'contested',
+    'contradicted', 'author_confirmed', 'fictionally_established')),
+  confidence INTEGER CHECK (confidence BETWEEN 0 AND 100),
+  superseded_by TEXT REFERENCES statements(id),
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((object_id IS NULL) <> (value IS NULL)),
+  UNIQUE (project_id, number)
+);
+CREATE INDEX statements_subject ON statements(subject_id);
+CREATE INDEX statements_object ON statements(object_id);
+CREATE TABLE statement_evidence (
+  statement_id TEXT NOT NULL REFERENCES statements(id),
+  position INTEGER NOT NULL,
+  stance TEXT NOT NULL CHECK (stance IN ('supports', 'contradicts')),
+  artifact_id TEXT REFERENCES artifacts(id),
+  source_id TEXT REFERENCES sources(id),
+  CHECK ((artifact_id IS NULL) <> (source_id IS NULL)),
+  PRIMARY KEY (statement_id, position),
+  UNIQUE (statement_id, artifact_id),
+  UNIQUE (statement_id, source_id)
 );
 "

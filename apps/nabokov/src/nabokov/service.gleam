@@ -24,6 +24,8 @@ import nabokov_core/entity.{type Entity}
 import nabokov_core/export
 import nabokov_core/replay
 import nabokov_core/relationship.{type Relationship}
+import nabokov_core/statement.{type Statement}
+import nabokov_core/text
 import nabokov_core/flatyaml
 import nabokov_core/dates
 import nabokov_core/world
@@ -2268,4 +2270,389 @@ pub fn relationship_line(db: Connection, project: Project, r: Relationship) -> R
     <> period
     <> superseded,
   )
+}
+
+// Statements (N8.3; FR-STM-001, FR-STM-002, FR-STM-004) -----------------------
+
+/// What the command line or MCP gives. Empty text means "not given".
+pub type StatementAsk {
+  StatementAsk(
+    subject: String,
+    predicate: String,
+    /// An entity reference, or "" when `value` is given.
+    object: String,
+    value: String,
+    negated: Bool,
+    /// "" means real when every entity is real, else fictional.
+    world: String,
+    context: String,
+    valid_from: String,
+    valid_to: String,
+    /// "" means unverified.
+    status: String,
+    supports: List(String),
+    contradicts: List(String),
+    confidence: String,
+    supersedes: String,
+  )
+}
+
+pub fn empty_statement_ask() -> StatementAsk {
+  StatementAsk("", "", "", "", False, "", "", "", "", "", [], [], "", "")
+}
+
+fn resolve_world(
+  db: Connection,
+  project: Project,
+  typed: String,
+  all_real: Bool,
+) -> Result(#(world.World, Option(Entity)), Failure) {
+  case string.trim(typed) {
+    "" ->
+      case all_real {
+        True -> Ok(#(world.RealWorld, None))
+        False -> Ok(#(world.Fiction, None))
+      }
+    typed ->
+      case world.parse(typed) {
+        Error(message) -> Error(Usage(message))
+        Ok(world.Plain(w)) -> Ok(#(w, None))
+        Ok(world.BeliefOfReference(holder)) ->
+          find_entity(db, project, holder) |> then(fn(h) { Ok(#(world.BeliefOf(h.id), Some(h))) })
+      }
+  }
+}
+
+fn statement_draft(db: Connection, project: Project, ask: StatementAsk) -> Result(statement.Draft, Failure) {
+  use subject <- then(case string.trim(ask.subject) {
+    "" -> Error(Usage("a statement needs a subject entity"))
+    r -> find_entity(db, project, r)
+  })
+  use object <- then(case string.trim(ask.object), string.trim(ask.value) {
+    "", "" -> Error(Usage("a statement needs an object entity or --value TEXT"))
+    _, "" -> find_entity(db, project, ask.object) |> then(fn(e) { Ok(statement.DraftEntity(e)) })
+    "", v -> Ok(statement.DraftValue(v))
+    _, _ -> Error(Usage("give an object entity or --value, not both"))
+  })
+  let all_real =
+    subject.reality == entity.Real
+    && case object {
+      statement.DraftEntity(e) -> e.reality == entity.Real
+      statement.DraftValue(_) -> True
+    }
+  use #(w, believer) <- then(resolve_world(db, project, ask.world, all_real))
+  use status <- then(case ask.status {
+    "" -> Ok(kinds.Unverified)
+    code -> kinds.parse_epistemic(code) |> usage_error
+  })
+  use from <- then(optional_date(ask.valid_from, "valid from"))
+  use to <- then(optional_date(ask.valid_to, "valid to"))
+  use supports <- then(
+    list.try_map(ask.supports, fn(r) {
+      find_evidence(db, project, r) |> then(fn(e) { Ok(statement.Cited(statement.Supports, e)) })
+    }),
+  )
+  use contradicts <- then(
+    list.try_map(ask.contradicts, fn(r) {
+      find_evidence(db, project, r) |> then(fn(e) { Ok(statement.Cited(statement.Contradicts, e)) })
+    }),
+  )
+  use confidence <- then(parse_confidence(ask.confidence))
+  Ok(statement.Draft(
+    subject: subject,
+    predicate: ask.predicate,
+    object: object,
+    negated: ask.negated,
+    world: w,
+    believer: believer,
+    context: ask.context,
+    valid_from: from,
+    valid_to: to,
+    status: status,
+    evidence: list.append(supports, contradicts),
+    confidence: confidence,
+  ))
+}
+
+pub fn record_statement(db: Connection, project: Project, ask: StatementAsk, ctx: Context) -> Result(Statement, Failure) {
+  use draft <- then(statement_draft(db, project, ask))
+  use old <- then(case string.trim(ask.supersedes) {
+    "" -> Ok(None)
+    r -> find_statement(db, project, r) |> then(fn(found) { Ok(Some(found)) })
+  })
+  let id = glust_uuid.v7()
+  let event_id = glust_uuid.v7()
+  let supersede_event = glust_uuid.v7()
+  use trial <- then(statement.create(ctx, project.id, 1, draft, id, event_id) |> usage_error)
+  use _ <- then(case old {
+    Some(o) -> statement.supersede(ctx, o, trial.0, supersede_event) |> refused
+    None -> Ok(#(trial.0, trial.1))
+  })
+  let outcome =
+    store.create_statement(
+      db,
+      project.id,
+      fn(number) { statement.create(ctx, project.id, number, draft, id, event_id) },
+      fn(made) {
+        case old {
+          None -> Ok([])
+          Some(o) ->
+            case statement.supersede(ctx, o, made, supersede_event) {
+              Ok(pair) -> Ok([pair])
+              Error(message) -> Error(message)
+            }
+        }
+      },
+    )
+  case outcome {
+    Ok(made) -> Ok(made)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Find a statement by `STM-000001`, `1` or its id.
+pub fn find_statement(db: Connection, project: Project, reference: String) -> Result(Statement, Failure) {
+  case statement.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get_statement(db, project.id, r) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+/// What a `statement change` asks for. Empty text means "leave as is".
+pub type StatementChange {
+  StatementChange(
+    status: String,
+    context: Option(String),
+    valid_from: String,
+    clear_valid_from: Bool,
+    valid_to: String,
+    clear_valid_to: Bool,
+    confidence: String,
+    clear_confidence: Bool,
+    add_supports: List(String),
+    add_contradicts: List(String),
+    remove_evidence: List(String),
+  )
+}
+
+pub fn change_statement(
+  db: Connection,
+  project: Project,
+  reference: String,
+  ask: StatementChange,
+  ctx: Context,
+) -> Result(Statement, Failure) {
+  use s <- then(find_statement(db, project, reference))
+  use status <- then(case ask.status {
+    "" -> Ok([])
+    code -> kinds.parse_epistemic(code) |> usage_error |> then(fn(x) { Ok([statement.SetStatus(x)]) })
+  })
+  use from <- then(statement_date_change(ask.valid_from, ask.clear_valid_from, "valid from", statement.SetValidFrom))
+  use to <- then(statement_date_change(ask.valid_to, ask.clear_valid_to, "valid to", statement.SetValidTo))
+  use confidence <- then(case ask.clear_confidence, ask.confidence {
+    True, "" -> Ok([statement.SetConfidence(None)])
+    True, _ -> Error(Usage("give --confidence or --no-confidence, not both"))
+    False, "" -> Ok([])
+    False, c -> parse_confidence(c) |> then(fn(n) { Ok([statement.SetConfidence(n)]) })
+  })
+  let cite = fn(refs: List(String), stance) {
+    list.try_map(refs, fn(r) {
+      find_evidence(db, project, r) |> then(fn(e) { Ok(statement.AddEvidence(statement.Cited(stance, e))) })
+    })
+  }
+  use supports <- then(cite(ask.add_supports, statement.Supports))
+  use contradicts <- then(cite(ask.add_contradicts, statement.Contradicts))
+  use removed <- then(
+    list.try_map(ask.remove_evidence, fn(e) {
+      find_evidence(db, project, e) |> then(fn(e) { Ok(statement.RemoveEvidence(e)) })
+    }),
+  )
+  let context = case ask.context {
+    Some(t) -> [statement.SetContext(t)]
+    None -> []
+  }
+  let changes = list.flatten([status, context, from, to, confidence, supports, contradicts, removed])
+  use _ <- then(case changes {
+    [] -> Error(Usage("say what to change (see nabokov help)"))
+    _ -> Ok(Nil)
+  })
+  use #(changed, evt) <- then(statement.change(ctx, s, changes, glust_uuid.v7()) |> refused)
+  case store.save_statement(db, changed, evt) {
+    Ok(_) -> Ok(changed)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+fn statement_date_change(
+  value: String,
+  clear: Bool,
+  what: String,
+  make: fn(Option(dates.FuzzyDate)) -> statement.Change,
+) -> Result(List(statement.Change), Failure) {
+  case clear, string.trim(value) {
+    True, "" -> Ok([make(None)])
+    True, _ -> Error(Usage("give a " <> what <> " date or clear it, not both"))
+    False, "" -> Ok([])
+    False, v -> optional_date(v, what) |> then(fn(d) { Ok([make(d)]) })
+  }
+}
+
+/// Which statements to list. Empty text means "any".
+pub type StatementQuery {
+  StatementQuery(entity: String, world: String, at: String, text: String, superseded: Bool)
+}
+
+pub fn list_statements(db: Connection, project: Project, q: StatementQuery) -> Result(List(Statement), Failure) {
+  use entity_id <- then(case string.trim(q.entity) {
+    "" -> Ok(None)
+    r -> find_entity(db, project, r) |> then(fn(e) { Ok(Some(e.id)) })
+  })
+  use w <- then(case string.trim(q.world) {
+    "" -> Ok(None)
+    typed -> resolve_world(db, project, typed, False) |> then(fn(pair) { Ok(Some(world.code(pair.0))) })
+  })
+  use at <- then(optional_date(q.at, "at") |> then(fn(d) { Ok(option.map(d, dates.bounds)) }))
+  let words = case text.squash_whitespace(q.text) {
+    "" -> None
+    t -> Some(t)
+  }
+  case store.list_statements(db, project.id, store.StatementFilter(entity_id, w, at, words, q.superseded)) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+type StatementNames {
+  StatementNames(
+    subject: Entity,
+    object: Option(Entity),
+    world: String,
+    /// Stance code, kind code and alias for each piece of evidence.
+    evidence: List(#(String, String, String)),
+    superseded_by: String,
+  )
+}
+
+fn statement_names(db: Connection, project: Project, s: Statement) -> Result(StatementNames, Failure) {
+  use subject <- then(find_entity(db, project, s.subject))
+  use object <- then(case s.object {
+    statement.EntityObject(id) -> find_entity(db, project, id) |> then(fn(e) { Ok(Some(e)) })
+    statement.Value(_) -> Ok(None)
+  })
+  use world_shown <- then(case s.world {
+    world.BeliefOf(id) -> find_entity(db, project, id) |> then(fn(h) { Ok("belief:" <> entity.alias(h)) })
+    w -> Ok(world.code(w))
+  })
+  use evidence <- then(
+    list.try_map(s.evidence, fn(c) {
+      let stance = statement.stance_code(c.stance)
+      case c.evidence.kind {
+        relationship.ArtifactEvidence ->
+          find(db, project, c.evidence.id) |> then(fn(a) { Ok(#(stance, "artifact", artifact.alias(a))) })
+        relationship.SourceEvidence ->
+          find_source(db, project, c.evidence.id) |> then(fn(x) { Ok(#(stance, "source", source.alias(x))) })
+      }
+    }),
+  )
+  use superseded_by <- then(case s.superseded_by {
+    None -> Ok("")
+    Some(id) -> find_statement(db, project, id) |> then(fn(n) { Ok(statement.alias(n)) })
+  })
+  Ok(StatementNames(subject, object, world_shown, evidence, superseded_by))
+}
+
+/// The statement for `--json` and MCP: its stored fields plus readable
+/// names for the entities, the world and the evidence.
+pub fn statement_view(db: Connection, project: Project, s: Statement) -> Result(json.Json, Failure) {
+  use names <- then(statement_names(db, project, s))
+  let assert json.JObject(fields) = statement.snapshot(s)
+  let side = fn(e: Entity) {
+    json.JObject([
+      #("entity_id", json.JString(e.id)),
+      #("alias", json.JString(entity.alias(e))),
+      #("name", json.JString(e.name)),
+    ])
+  }
+  let evidence =
+    list.map(list.zip(s.evidence, names.evidence), fn(pair) {
+      let #(stance, kind, shown) = pair.1
+      json.JObject([
+        #("stance", json.JString(stance)),
+        #("kind", json.JString(kind)),
+        #("id", json.JString({ pair.0 }.evidence.id)),
+        #("alias", json.JString(shown)),
+      ])
+    })
+  let replaced = list.map(fields, fn(f) {
+    case f.0 {
+      "evidence" -> #("evidence", json.JArray(evidence))
+      _ -> f
+    }
+  })
+  Ok(json.JObject(
+    list.append(replaced, [
+      #("subject_entity", side(names.subject)),
+      #("object_entity", case names.object {
+        Some(e) -> side(e)
+        None -> json.JNull
+      }),
+      #("world_shown", json.JString(names.world)),
+    ]),
+  ))
+}
+
+/// One line: alias, subject, (not) predicate, object or value, world,
+/// status and time.
+pub fn statement_line(db: Connection, project: Project, s: Statement) -> Result(String, Failure) {
+  use names <- then(statement_names(db, project, s))
+  let what = case names.object, s.object {
+    Some(e), _ -> entity.alias(e) <> " " <> e.name
+    None, statement.Value(v) -> "\"" <> v <> "\""
+    None, statement.EntityObject(id) -> id
+  }
+  let not = case s.negated {
+    True -> "not "
+    False -> ""
+  }
+  let period = case s.valid_from, s.valid_to {
+    None, None -> ""
+    from, to ->
+      "  "
+      <> option.unwrap(option.map(from, dates.to_code), "")
+      <> ".."
+      <> option.unwrap(option.map(to, dates.to_code), "")
+  }
+  let superseded = case names.superseded_by {
+    "" -> ""
+    by -> "  superseded by " <> by
+  }
+  Ok(
+    statement.alias(s)
+    <> "  "
+    <> entity.alias(names.subject)
+    <> " "
+    <> names.subject.name
+    <> " "
+    <> not
+    <> s.predicate
+    <> " "
+    <> what
+    <> "  ["
+    <> names.world
+    <> ", "
+    <> kinds.epistemic_code(s.status)
+    <> "]"
+    <> period
+    <> superseded,
+  )
+}
+
+/// Evidence as lines for `statement get`: "supports SRC-000001".
+pub fn statement_evidence_lines(db: Connection, project: Project, s: Statement) -> Result(List(String), Failure) {
+  use names <- then(statement_names(db, project, s))
+  Ok(list.map(names.evidence, fn(e) { e.0 <> " " <> e.2 }))
 }
