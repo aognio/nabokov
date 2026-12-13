@@ -500,3 +500,45 @@ fn int_text(n: Int) -> String {
 fn count(text: String, part: String) -> Int {
   list.length(string.split(text, part)) - 1
 }
+
+// N9.3, FR-WEB-002: the author model page adds, changes and removes items.
+pub fn author_model_page_test() {
+  let db = sample()
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let page = "/projects/Sea%20%26%20Sky/author"
+  // Read-only and locked pages show no forms.
+  let assert #(200, empty) = ask(web.Site(db, 8123, None), "GET", page, "", [], "")
+  let assert True = string.contains(body_of(empty), "No preferences, intentions or constraints yet.")
+  let assert False = string.contains(body_of(empty), "<form")
+  let site = web.Site(db, 8123, Some(key))
+  let fields = "key=" <> key <> "&kind=constraint&scope=part+two&text=No+one+%3Csurvives%3E%0D%0Athe+ferry"
+  let assert #(303, added) = ask(site, "POST", page, "", form(), fields)
+  let assert True = location(added) == page <> "#AUT-000001"
+  let assert Ok(item) = service.find_author_item(db, project, "1")
+  // The model squashes whitespace, line breaks included.
+  let assert "No one <survives> the ferry" = item.text
+  let assert "part two" = item.scope
+  let assert #(200, shown) = ask(site, "GET", page, "", unlocked(), "")
+  let text = body_of(shown)
+  let assert True = string.contains(text, "No one &lt;survives&gt; the ferry")
+  let assert 3 = count(text, "<form method=\"post\"")
+  // Change it; the same form again is out of date.
+  let change = "key=" <> key <> "&revision=1&kind=constraint&scope=&text=Only+the+keeper+survives"
+  let assert #(303, _) = ask(site, "POST", page <> "/AUT-000001/change", "", form(), change)
+  let assert Ok(item) = service.find_author_item(db, project, "1")
+  let assert #("Only the keeper survives", "", 2) = #(item.text, item.scope, item.revision)
+  let assert #(409, stale) = ask(site, "POST", page <> "/AUT-000001/change", "", form(), change)
+  let assert True = string.contains(body_of(stale), "Reload the page")
+  let assert #(400, _) =
+    ask(site, "POST", page, "", form(), "key=" <> key <> "&kind=wish&text=x")
+  // Remove keeps it, listed apart, with no form.
+  let assert #(303, _) =
+    ask(site, "POST", page <> "/AUT-000001/remove", "", form(), "key=" <> key <> "&revision=2&reason=changed+my+mind")
+  let assert #(200, after) = ask(site, "GET", page, "", unlocked(), "")
+  let text = body_of(after)
+  let assert True = string.contains(text, "<h2>Removed</h2>")
+  let assert True = string.contains(text, "Removed: changed my mind")
+  let assert 1 = count(text, "<form method=\"post\"")
+  let _ = glust_sqlite.close(db)
+  Nil
+}

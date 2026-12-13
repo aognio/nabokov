@@ -625,7 +625,7 @@ check "serve --read-only without a database is a storage error" "$(code "$n" ser
 # copy of the demo. The printed address carries the key; curl keeps the
 # cookie in a jar, as a browser would.
 cp "$tmp/saffron.db" "$tmp/saffron-web.db"
-"$n" serve --db "$tmp/saffron-web.db" --port 0 --requests 15 >"$tmp/serve-w.out" 2>"$tmp/serve-w.err" & spid=$!
+"$n" serve --db "$tmp/saffron-web.db" --port 0 --requests 19 >"$tmp/serve-w.out" 2>"$tmp/serve-w.err" & spid=$!
 for _ in $(seq 50); do grep -q '^serving' "$tmp/serve-w.out" && break; sleep 0.1; done
 port="$(sed -n 's|^serving http://127.0.0.1:\([0-9]*\)/?key=[0-9a-f]\{64\} (open this address.*$|\1|p' "$tmp/serve-w.out")"
 key="$(sed -n 's|^serving http://127.0.0.1:[0-9]*/?key=\([0-9a-f]*\) .*$|\1|p' "$tmp/serve-w.out")"
@@ -653,11 +653,20 @@ move=(--data-urlencode "key=$key" --data-urlencode "version=$version" --data-url
 check "serve moves a composition item" "$(web -b "$tmp/jar" -o /dev/null -w '%{http_code} %{redirect_url}' "${move[@]}" "$P/compositions/CMP-000001/move")" \
   "303 $P/compositions/CMP-000001#i2"
 check "serve refuses a move from an old page" "$(status -b "$tmp/jar" "${move[@]}" "$P/compositions/CMP-000001/move")" 409
+aform=(--data-urlencode "key=$key" --data-urlencode kind=constraint --data-urlencode "text=Mira never cooks lamb" --data-urlencode "scope=the dinner")
+check "serve adds an author model item" "$(web -b "$tmp/jar" -o /dev/null -w '%{http_code} %{redirect_url}' "${aform[@]}" "$P/author")" \
+  "303 $P/author#AUT-000001"
+check "serve shows the author model with its forms" "$(web -b "$tmp/jar" "$P/author" | grep -o 'Mira never cooks lamb\|<form method="post"' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
+  " 3 <form method=\"post\"; 2 Mira never cooks lamb;"
+achange=(--data-urlencode "key=$key" --data-urlencode revision=1 --data-urlencode kind=constraint --data-urlencode "text=Mira cooks lamb once" --data-urlencode scope=)
+check "serve changes an author model item" "$(status -b "$tmp/jar" "${achange[@]}" "$P/author/AUT-000001/change")" 303
+check "serve refuses a change from an old author page" "$(status -b "$tmp/jar" "${achange[@]}" "$P/author/AUT-000001/change")" 409
 check "serve refuses PUT" "$(status -X PUT "$site/")" 405
 wait "$spid"; check "serve with a key stops after --requests" "$?" 0
 check "serve with a key says nothing on stderr" "$(cat "$tmp/serve-w.err")" ""
 check "the moved item is second" "$("$n" composition show CMP-000001 --db "$tmp/saffron-web.db" --project "The Saffron Table" | grep -c "^ *2\. .*$first" | sed 's/^[1-9]$/yes/')" yes
 check "the new artifact has its span" "$("$n" get IDE-000020 --db "$tmp/saffron-web.db" --project "The Saffron Table" | grep -c 'SRC-000004')" 1
+check "the author item changed" "$("$n" author get AUT-000001 --db "$tmp/saffron-web.db" --project "The Saffron Table" | grep -c 'Mira cooks lamb once')" 1
 check "serve's changes pass doctor --replay" "$(code "$n" doctor --replay --db "$tmp/saffron-web.db")" 0
 cp "$tmp/saffron.db" "$tmp/saffron-bad.db"
 "$n" --db "$tmp/saffron-bad.db" --project "The Saffron Table" add --kind scene_draft --title "Made up" --content "An invented scene." --epistemic supported >/dev/null

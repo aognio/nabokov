@@ -315,7 +315,9 @@ nabokov author remove AUT-000002 --reason "changed my mind"
 nabokov author list --all --json
 ```
 
-Not yet: an MCP tool to read the model and a page to edit it (N9.3).
+`nabokov serve` has an Author model page that lists the items and, with the
+key, adds, changes and removes them (N9.3). Not yet: an MCP tool to read the
+model.
 
 ## Private material and AI tools
 
@@ -414,11 +416,14 @@ left out. Private artifacts are never included from the web pages. A Canon page
 lists the approved artifacts and the history of canon decisions, a
 Timeline page lists dated material by world and character, and the Codex
 lists the entities by kind or name, each with its names, mentions,
-relationships and statements.
+relationships and statements. The Author model page lists the author's
+preferences, intentions and constraints, removed ones apart with their
+reason, and says whether AI tools may read private material.
 
-Two pages change the repository: under each message of a conversation, a
+Three pages change the repository: under each message of a conversation, a
 form makes an artifact from the part you select (its "where it came from"
-points to that message), and arrows move the items of a composition. They
+points to that message), arrows move the items of a composition, and the
+Author model page adds, changes and removes items. They
 need the key in the printed address; open that address once and the browser
 keeps it. It listens on 127.0.0.1 only. There is no login for reading:
 anyone on the same computer can read it while it runs. Stop it with Ctrl-C.

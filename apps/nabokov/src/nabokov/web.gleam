@@ -27,7 +27,9 @@ import nabokov_core/artifact.{type Artifact}
 import nabokov_core/details
 import nabokov_core/filter
 import nabokov_core/ids
+import nabokov_core/author
 import nabokov_core/kinds
+import nabokov_core/privacy
 import nabokov_core/link.{type Link}
 import nabokov_core/source.{type Source}
 import nabokov_core/span.{type Span}
@@ -51,6 +53,7 @@ pub type Route {
   CodexPage(project: String)
   EntityPage(project: String, reference: String)
   CompositionPage(project: String, reference: String)
+  AuthorPage(project: String)
   NotFound
   MethodNotAllowed
   BadPath
@@ -85,6 +88,7 @@ pub fn route(method: String, path: String) -> Route {
         Ok(["projects", name, "codex"]) -> CodexPage(name)
         Ok(["projects", name, "codex", reference]) -> EntityPage(name, reference)
         Ok(["projects", name, "compositions", reference]) -> CompositionPage(name, reference)
+        Ok(["projects", name, "author"]) -> AuthorPage(name)
         Ok(_) -> NotFound
       }
   }
@@ -229,6 +233,15 @@ pub fn handle_with(db: Connection, writes: Writes, request: Request) -> Response
           case entity_detail(db, project, reference) {
             Ok(page) -> glust_http.html(200, page)
             Error(failure) -> failure_page(failure)
+          }
+      }
+    AuthorPage(name) ->
+      case service.find_project(db, name) {
+        Error(failure) -> failure_page(failure)
+        Ok(project) ->
+          case service.list_author_items(db, project, "", True), service.agents_may_read_private(db, project) {
+            Ok(items), Ok(allowed) -> glust_http.html(200, author_page(project, items, allowed, writes))
+            Error(failure), _ | _, Error(failure) -> failure_page(failure)
           }
       }
     TimelinePage(name) ->
@@ -609,6 +622,9 @@ fn change(db: Connection, path: String, form: List(#(String, String))) -> Respon
   case url.path_segments(path) {
     Ok(["projects", name, "sources", reference, "artifacts"]) -> from_selection(db, name, reference, form)
     Ok(["projects", name, "compositions", reference, "move"]) -> move(db, name, reference, form)
+    Ok(["projects", name, "author"]) -> author_add(db, name, form)
+    Ok(["projects", name, "author", reference, "change"]) -> author_change(db, name, reference, form)
+    Ok(["projects", name, "author", reference, "remove"]) -> author_remove(db, name, reference, form)
     Ok(_) -> error_page(404, "Nothing can be changed at this address.")
     Error(Nil) -> error_page(400, "The address has a broken %-escape.")
   }
@@ -705,7 +721,171 @@ fn move(db: Connection, name: String, reference: String, form: List(#(String, St
   })
 }
 
+/// N9.3: the author records a preference, intention or constraint.
+fn author_add(db: Connection, name: String, form: List(#(String, String))) -> Response {
+  respond({
+    use project <- result.try(or_failure(service.find_project(db, name)))
+    use kind <- result.try(field(form, "kind"))
+    use item_text <- result.try(field(form, "text"))
+    let scope = result.unwrap(list.key_find(form, "scope"), "")
+    use made <- result.try(
+      or_failure(service.record_author_item(db, project, kind, form_text(item_text), scope, service.context(kinds.Author))),
+    )
+    Ok(see_other(author_href(project.name) <> "#" <> author.alias(made)))
+  })
+}
+
+/// The form carries the revision the page showed; if the item changed
+/// since, nothing is changed.
+fn author_current(db: Connection, project: Project, reference: String, form: List(#(String, String))) -> Result(author.Item, Response) {
+  use item <- result.try(or_failure(service.find_author_item(db, project, reference)))
+  use revision <- result.try(number_field(form, "revision"))
+  case revision == item.revision {
+    True -> Ok(item)
+    False ->
+      Error(error_page(
+        409,
+        author.alias(item)
+          <> " changed since the page was shown (it is now revision "
+          <> int.to_string(item.revision)
+          <> "). Reload the page and try again.",
+      ))
+  }
+}
+
+fn author_change(db: Connection, name: String, reference: String, form: List(#(String, String))) -> Response {
+  respond({
+    use project <- result.try(or_failure(service.find_project(db, name)))
+    use item <- result.try(author_current(db, project, reference, form))
+    use kind <- result.try(field(form, "kind"))
+    use item_text <- result.try(field(form, "text"))
+    use scope <- result.try(field(form, "scope"))
+    use changed <- result.try(
+      or_failure(service.change_author_item(
+        db,
+        project,
+        author.alias(item),
+        Some(kind),
+        Some(form_text(item_text)),
+        Some(scope),
+        service.context(kinds.Author),
+      )),
+    )
+    Ok(see_other(author_href(project.name) <> "#" <> author.alias(changed)))
+  })
+}
+
+fn author_remove(db: Connection, name: String, reference: String, form: List(#(String, String))) -> Response {
+  respond({
+    use project <- result.try(or_failure(service.find_project(db, name)))
+    use item <- result.try(author_current(db, project, reference, form))
+    use reason <- result.try(field(form, "reason"))
+    use removed <- result.try(
+      or_failure(service.remove_author_item(db, project, author.alias(item), reason, service.context(kinds.Author))),
+    )
+    Ok(see_other(author_href(project.name) <> "#" <> author.alias(removed)))
+  })
+}
+
+/// Browsers send a textarea's line breaks as CR LF.
+fn form_text(value: String) -> String {
+  string.replace(value, "\r\n", "\n")
+}
+
 // Pages (pure) ----------------------------------------------------------------
+
+/// N9.3, FR-WEB-002: the author model, with forms to add, change and
+/// remove items when the browser holds the key. Removed items are listed
+/// apart, with their reason; they cannot be changed.
+pub fn author_page(project: Project, items: List(author.Item), agents_may_read: Bool, writes: Writes) -> String {
+  let #(removed, current) = list.partition(items, author.is_removed)
+  let kind_choice = fn(selected: author.ItemKind) {
+    choice("kind", "Kind", list.map(author.all_kinds(), author.kind_code), author.kind_code(selected))
+  }
+  let editor = fn(item: author.Item) {
+    case writes {
+      Unlocked(key) ->
+        "<details><summary>Change or remove</summary><form method=\"post\" action=\""
+        <> author_href(project.name)
+        <> "/"
+        <> author.alias(item)
+        <> "/change\">"
+        <> hidden("key", key)
+        <> hidden("revision", int.to_string(item.revision))
+        <> "<p>"
+        <> kind_choice(item.kind)
+        <> " <label>Scope <input name=\"scope\" value=\""
+        <> url.escape_html(item.scope)
+        <> "\"></label></p><p><label>Text<br><textarea name=\"text\" rows=\"3\" cols=\"60\" required>"
+        <> url.escape_html(item.text)
+        <> "</textarea></label></p><p><button>Save</button></p></form><form method=\"post\" action=\""
+        <> author_href(project.name)
+        <> "/"
+        <> author.alias(item)
+        <> "/remove\">"
+        <> hidden("key", key)
+        <> hidden("revision", int.to_string(item.revision))
+        <> "<p><label>Reason <input name=\"reason\" required></label> <button>Remove</button></p></form></details>"
+      _ -> ""
+    }
+  }
+  let card = fn(item: author.Item) {
+    let scope = case item.scope {
+      "" -> "the whole work"
+      s -> url.escape_html(s)
+    }
+    "<div class=\"card\" id=\""
+    <> author.alias(item)
+    <> "\"><h2>"
+    <> author.alias(item)
+    <> " <small>"
+    <> author.kind_words(item.kind)
+    <> ", for "
+    <> scope
+    <> ", revision "
+    <> int.to_string(item.revision)
+    <> "</small></h2>"
+    <> paragraphs(item.text)
+    <> case item.removed {
+      Some(why) -> "<p><small>Removed: " <> url.escape_html(why) <> "</small></p>"
+      option.None -> editor(item)
+    }
+    <> "</div>"
+  }
+  let adder = case writes {
+    Unlocked(key) ->
+      "<h2>Add</h2><form method=\"post\" action=\""
+      <> author_href(project.name)
+      <> "\">"
+      <> hidden("key", key)
+      <> "<p>"
+      <> kind_choice(author.Preference)
+      <> " <label>Scope <input name=\"scope\" placeholder=\"empty for the whole work\"></label></p>"
+      <> "<p><label>Text<br><textarea name=\"text\" rows=\"3\" cols=\"60\" required></textarea></label></p>"
+      <> "<p><button>Add</button></p></form>"
+    Locked -> "<p><small>" <> locked_note <> "</small></p>"
+    ReadOnly -> ""
+  }
+  let privacy_line =
+    "<p><small>"
+    <> url.escape_html(privacy.state_words(agents_may_read))
+    <> ". Change it with <code>nabokov privacy</code>.</small></p>"
+  layout(
+    "Author model - " <> project.name,
+    back_to(project)
+      <> "<h1>Author model</h1><p>What you have confirmed about the work: preferences, intentions and constraints. Only you change them; an AI tool can read them but not write them.</p>"
+      <> privacy_line
+      <> case current {
+        [] -> "<p>No preferences, intentions or constraints yet.</p>"
+        _ -> string.concat(list.map(current, card))
+      }
+      <> adder
+      <> case removed {
+        [] -> ""
+        _ -> "<h2>Removed</h2>" <> string.concat(list.map(removed, card))
+      },
+  )
+}
 
 pub fn error_page(status: Int, message: String) -> Response {
   glust_http.html(status, layout(int.to_string(status), "<p>" <> url.escape_html(message) <> "</p>" <> home_link()))
@@ -764,7 +944,9 @@ pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String
       <> project_href(project.name)
       <> "/timeline\">Timeline</a> · <a href=\""
       <> project_href(project.name)
-      <> "/codex\">Codex</a></p>"
+      <> "/codex\">Codex</a> · <a href=\""
+      <> project_href(project.name)
+      <> "/author\">Author model</a></p>"
       <> controls(project, choices)
       <> body
       <> home_link(),
@@ -1670,6 +1852,10 @@ fn layout(title: String, body: String) -> String {
 
 fn home_link() -> String {
   "<p><a href=\"/\">All projects</a></p>"
+}
+
+fn author_href(project: String) -> String {
+  project_href(project) <> "/author"
 }
 
 fn project_href(name: String) -> String {
