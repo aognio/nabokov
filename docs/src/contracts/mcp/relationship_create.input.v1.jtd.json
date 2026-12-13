@@ -1,0 +1,97 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "subject": {
+      "type": "string",
+      "metadata": {
+        "description": "The entity it starts from: alias (CHR-000001), number or id."
+      }
+    },
+    "predicate": {
+      "type": "string",
+      "metadata": {
+        "description": "What links them, in words: \"is loyal to\". Stored as is_loyal_to."
+      }
+    },
+    "object": {
+      "type": "string",
+      "metadata": {
+        "description": "The other entity: alias, number or id."
+      }
+    }
+  },
+  "optionalProperties": {
+    "mutual": {
+      "type": "boolean",
+      "metadata": {
+        "description": "True when it holds both ways. Default false."
+      }
+    },
+    "world": {
+      "type": "string",
+      "metadata": {
+        "description": "real, fictional, reader, belief:ENTITY or possible:NAME."
+      }
+    },
+    "status": {
+      "enum": [
+        "unverified",
+        "hypothetical",
+        "supported",
+        "contested",
+        "contradicted",
+        "author_confirmed",
+        "fictionally_established"
+      ],
+      "metadata": {
+        "description": "How sure it is. Default: unverified."
+      }
+    },
+    "valid_from": {
+      "type": "string",
+      "metadata": {
+        "description": "When it starts, as a fuzzy date: 2017, 2017-11, ~2017, 2016..2018, before 2018."
+      }
+    },
+    "valid_to": {
+      "type": "string",
+      "metadata": {
+        "description": "When it ends, as a fuzzy date."
+      }
+    },
+    "context": {
+      "type": "string",
+      "metadata": {
+        "description": "A short note on the circumstances."
+      }
+    },
+    "evidence": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Artifacts (NOT-000184) or sources (SRC-000032) that back it."
+      }
+    },
+    "confidence": {
+      "type": "int32",
+      "metadata": {
+        "description": "Whole percent, 0 to 100."
+      }
+    },
+    "supersedes": {
+      "type": "string",
+      "metadata": {
+        "description": "The relationship this one replaces (REL-000001)."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `relationship_create`."
+  }
+}

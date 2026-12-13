@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "reference": {
+      "type": "string",
+      "metadata": {
+        "description": "The statement's alias (STM-000001), number or id."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `statement_get`."
+  }
+}

@@ -1172,6 +1172,61 @@ Structured reply:
 }
 ```
 
+## `entity_create`
+
+Create an entity of the codex. A real person and their fictional version are two entities: create the fictional one with based_on naming the real one; entities are never merged. Search first with entity_get, so that an entity is not made twice.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `kind` | one of `person`, `character`, `organization`, `location`, `event`, `technology`, `concept`, `object`, `institution` | yes | What the entity is. |
+| `name` | string | yes | The canonical name. |
+| `reality` | one of `real`, `fictional` | yes | Whether it is real or fictional. |
+| `aliases` | array | no | Other names it goes by. |
+| `historical_names` | array | no | Names it had before. |
+| `external_ids` | array | no | Ids in other catalogues, such as a Wikidata id. |
+| `notes` | string | no | Optional notes. |
+| `based_on` | string | no | For a fictional entity: the real entity it is based on (PER-000001, number or id). |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "kind": "character",
+  "name": "The drowned sailor",
+  "reality": "fictional"
+}
+```
+
+Reply text:
+
+```text
+created CHR-000002  character  fictional  The drowned sailor
+```
+
+Structured reply:
+
+```json
+{
+  "entity": {
+    "entity_id": "<id>",
+    "number": 2,
+    "alias": "CHR-000002",
+    "kind": "character",
+    "name": "The drowned sailor",
+    "names": [],
+    "reality": "fictional",
+    "based_on": null,
+    "notes": "",
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "mentions": []
+  }
+}
+```
+
 ## `entity_get`
 
 Find entities of the codex: the people, characters, places, organizations and ideas the novel is about, each real or fictional. Give reference for one entity (CHR-000001, 1 or its id), query to search every name (canonical names, aliases, historical names and external ids; case and spacing do not count), or neither to list them, optionally of one kind. Each entity comes with the artifacts that mention it and how each was attached.
@@ -1232,6 +1287,463 @@ Structured reply:
         ]
       },
       "matched": "Old Tom"
+    }
+  ]
+}
+```
+
+## `relationship_create`
+
+Record a relationship between two entities of the codex, such as "Marek is loyal to Ilse", in one world, with an optional period and evidence. The world says where it holds: real, fictional, reader (what the reader knows), belief:CHR-000001 (what that character or person believes) or possible:NAME. Left out, it is real when both entities are real, else fictional. To replace a relationship, give supersedes; nothing is deleted.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `subject` | string | yes | The entity it starts from: alias (CHR-000001), number or id. |
+| `predicate` | string | yes | What links them, in words: "is loyal to". Stored as is_loyal_to. |
+| `object` | string | yes | The other entity: alias, number or id. |
+| `mutual` | boolean | no | True when it holds both ways. Default false. |
+| `world` | string | no | real, fictional, reader, belief:ENTITY or possible:NAME. |
+| `status` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure it is. Default: unverified. |
+| `valid_from` | string | no | When it starts, as a fuzzy date: 2017, 2017-11, ~2017, 2016..2018, before 2018. |
+| `valid_to` | string | no | When it ends, as a fuzzy date. |
+| `context` | string | no | A short note on the circumstances. |
+| `evidence` | array | no | Artifacts (NOT-000184) or sources (SRC-000032) that back it. |
+| `confidence` | integer | no | Whole percent, 0 to 100. |
+| `supersedes` | string | no | The relationship this one replaces (REL-000001). |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "subject": "CHR-000001",
+  "predicate": "is haunted by",
+  "object": "CHR-000002",
+  "valid_from": "~1999",
+  "status": "hypothetical",
+  "evidence": [
+    "SCN-000002"
+  ],
+  "context": "Since the storm."
+}
+```
+
+Reply text:
+
+```text
+recorded REL-000001  CHR-000001 The keeper is_haunted_by CHR-000002 The drowned sailor  [fictional, hypothetical]  ~1999..
+```
+
+Structured reply:
+
+```json
+{
+  "relationship": {
+    "relationship_id": "<id>",
+    "number": 1,
+    "alias": "REL-000001",
+    "subject": "<id>",
+    "predicate": "is_haunted_by",
+    "object": "<id>",
+    "world": "fictional",
+    "direction": "one_way",
+    "context": "Since the storm.",
+    "valid_from": "~1999",
+    "valid_to": null,
+    "status": "hypothetical",
+    "evidence": [
+      {
+        "kind": "artifact",
+        "id": "<id>",
+        "alias": "SCN-000002"
+      }
+    ],
+    "confidence": null,
+    "superseded_by": null,
+    "revision": 1,
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "subject_entity": {
+      "entity_id": "<id>",
+      "alias": "CHR-000001",
+      "name": "The keeper"
+    },
+    "object_entity": {
+      "entity_id": "<id>",
+      "alias": "CHR-000002",
+      "name": "The drowned sailor"
+    },
+    "world_shown": "fictional"
+  }
+}
+```
+
+## `relationship_get`
+
+Get one relationship with its entities, world, period, status and evidence.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `reference` | string | yes | The relationship's alias (REL-000001), number or id. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "reference": "REL-000001"
+}
+```
+
+Reply text:
+
+```text
+REL-000001  CHR-000001 The keeper is_haunted_by CHR-000002 The drowned sailor  [fictional, hypothetical]  ~1999..
+```
+
+Structured reply:
+
+```json
+{
+  "relationship": {
+    "relationship_id": "<id>",
+    "number": 1,
+    "alias": "REL-000001",
+    "subject": "<id>",
+    "predicate": "is_haunted_by",
+    "object": "<id>",
+    "world": "fictional",
+    "direction": "one_way",
+    "context": "Since the storm.",
+    "valid_from": "~1999",
+    "valid_to": null,
+    "status": "hypothetical",
+    "evidence": [
+      {
+        "kind": "artifact",
+        "id": "<id>",
+        "alias": "SCN-000002"
+      }
+    ],
+    "confidence": null,
+    "superseded_by": null,
+    "revision": 1,
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "subject_entity": {
+      "entity_id": "<id>",
+      "alias": "CHR-000001",
+      "name": "The keeper"
+    },
+    "object_entity": {
+      "entity_id": "<id>",
+      "alias": "CHR-000002",
+      "name": "The drowned sailor"
+    },
+    "world_shown": "fictional"
+  }
+}
+```
+
+## `relationship_list`
+
+List current relationships, optionally of one entity, in one world or holding at one time. Superseded ones are left out unless include_superseded is true.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `entity` | string | no | Only relationships this entity is in, as subject or object. |
+| `world` | string | no | Only this world: real, fictional, reader, belief:ENTITY or possible:NAME. |
+| `at` | string | no | Only those that can hold at this time, a fuzzy date. |
+| `include_superseded` | boolean | no | Keep superseded relationships too. Default false. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "entity": "CHR-000001"
+}
+```
+
+Reply text:
+
+```text
+REL-000001  CHR-000001 The keeper is_haunted_by CHR-000002 The drowned sailor  [fictional, hypothetical]  ~1999..
+```
+
+Structured reply:
+
+```json
+{
+  "relationships": [
+    {
+      "relationship_id": "<id>",
+      "number": 1,
+      "alias": "REL-000001",
+      "subject": "<id>",
+      "predicate": "is_haunted_by",
+      "object": "<id>",
+      "world": "fictional",
+      "direction": "one_way",
+      "context": "Since the storm.",
+      "valid_from": "~1999",
+      "valid_to": null,
+      "status": "hypothetical",
+      "evidence": [
+        {
+          "kind": "artifact",
+          "id": "<id>",
+          "alias": "SCN-000002"
+        }
+      ],
+      "confidence": null,
+      "superseded_by": null,
+      "revision": 1,
+      "created_by": "agent:docs",
+      "created_at": "<time>",
+      "updated_at": "<time>",
+      "subject_entity": {
+        "entity_id": "<id>",
+        "alias": "CHR-000001",
+        "name": "The keeper"
+      },
+      "object_entity": {
+        "entity_id": "<id>",
+        "alias": "CHR-000002",
+        "name": "The drowned sailor"
+      },
+      "world_shown": "fictional"
+    }
+  ]
+}
+```
+
+## `statement_create`
+
+Assert a fact about an entity in one world: a subject, a predicate and either an object entity or a plain value, such as EVT-000003 took_place_in "a private room". Set negated to say that it does not hold there, so a claim true in the fiction and false in a character's beliefs is two statements. Evidence is marked as supporting or contradicting it. To replace a statement, give supersedes; nothing is deleted.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `subject` | string | yes | The entity it is about: alias (CHR-000001), number or id. |
+| `predicate` | string | yes | What is said, in words: "took place in". Stored as took_place_in. |
+| `object` | string | no | An entity as the object. Give object or value, not both. |
+| `value` | string | no | A plain value as the object, up to 500 characters. |
+| `negated` | boolean | no | True when the statement says this does not hold. Default false. |
+| `world` | string | no | real, fictional, reader, belief:ENTITY or possible:NAME. |
+| `status` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure it is. Default: unverified. |
+| `valid_from` | string | no | When it starts to hold, as a fuzzy date. |
+| `valid_to` | string | no | When it stops holding, as a fuzzy date. |
+| `context` | string | no | A short note on the circumstances. |
+| `supports` | array | no | Artifacts or sources that support it. |
+| `contradicts` | array | no | Artifacts or sources that contradict it. |
+| `confidence` | integer | no | Whole percent, 0 to 100. |
+| `supersedes` | string | no | The statement this one replaces (STM-000001). |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "subject": "CHR-000001",
+  "predicate": "keeps",
+  "value": "a ledger of the weather",
+  "status": "fictionally_established",
+  "supports": [
+    "IDE-000001"
+  ]
+}
+```
+
+Reply text:
+
+```text
+asserted STM-000001  CHR-000001 The keeper keeps "a ledger of the weather"  [fictional, fictionally_established]
+```
+
+Structured reply:
+
+```json
+{
+  "statement": {
+    "statement_id": "<id>",
+    "number": 1,
+    "alias": "STM-000001",
+    "subject": "<id>",
+    "predicate": "keeps",
+    "object": null,
+    "value": "a ledger of the weather",
+    "negated": false,
+    "world": "fictional",
+    "context": "",
+    "valid_from": null,
+    "valid_to": null,
+    "status": "fictionally_established",
+    "evidence": [
+      {
+        "stance": "supports",
+        "kind": "artifact",
+        "id": "<id>",
+        "alias": "IDE-000001"
+      }
+    ],
+    "confidence": null,
+    "superseded_by": null,
+    "revision": 1,
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "subject_entity": {
+      "entity_id": "<id>",
+      "alias": "CHR-000001",
+      "name": "The keeper"
+    },
+    "object_entity": null,
+    "world_shown": "fictional"
+  }
+}
+```
+
+## `statement_get`
+
+Get one statement with its entities, world, period, status and evidence for and against.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `reference` | string | yes | The statement's alias (STM-000001), number or id. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "reference": "STM-000001"
+}
+```
+
+Reply text:
+
+```text
+STM-000001  CHR-000001 The keeper keeps "a ledger of the weather"  [fictional, fictionally_established]
+```
+
+Structured reply:
+
+```json
+{
+  "statement": {
+    "statement_id": "<id>",
+    "number": 1,
+    "alias": "STM-000001",
+    "subject": "<id>",
+    "predicate": "keeps",
+    "object": null,
+    "value": "a ledger of the weather",
+    "negated": false,
+    "world": "fictional",
+    "context": "",
+    "valid_from": null,
+    "valid_to": null,
+    "status": "fictionally_established",
+    "evidence": [
+      {
+        "stance": "supports",
+        "kind": "artifact",
+        "id": "<id>",
+        "alias": "IDE-000001"
+      }
+    ],
+    "confidence": null,
+    "superseded_by": null,
+    "revision": 1,
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "subject_entity": {
+      "entity_id": "<id>",
+      "alias": "CHR-000001",
+      "name": "The keeper"
+    },
+    "object_entity": null,
+    "world_shown": "fictional"
+  }
+}
+```
+
+## `statement_search`
+
+Find current statements: words in the predicate, value or context, and optionally one entity, one world or one time. With no query it lists them. Superseded ones are left out unless include_superseded is true.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `query` | string | no | Words to find in the predicate, value or context. |
+| `entity` | string | no | Only statements about this entity, as subject or object. |
+| `world` | string | no | Only this world: real, fictional, reader, belief:ENTITY or possible:NAME. |
+| `at` | string | no | Only those that can hold at this time, a fuzzy date. |
+| `include_superseded` | boolean | no | Keep superseded statements too. Default false. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "query": "ledger"
+}
+```
+
+Reply text:
+
+```text
+STM-000001  CHR-000001 The keeper keeps "a ledger of the weather"  [fictional, fictionally_established]
+```
+
+Structured reply:
+
+```json
+{
+  "statements": [
+    {
+      "statement_id": "<id>",
+      "number": 1,
+      "alias": "STM-000001",
+      "subject": "<id>",
+      "predicate": "keeps",
+      "object": null,
+      "value": "a ledger of the weather",
+      "negated": false,
+      "world": "fictional",
+      "context": "",
+      "valid_from": null,
+      "valid_to": null,
+      "status": "fictionally_established",
+      "evidence": [
+        {
+          "stance": "supports",
+          "kind": "artifact",
+          "id": "<id>",
+          "alias": "IDE-000001"
+        }
+      ],
+      "confidence": null,
+      "superseded_by": null,
+      "revision": 1,
+      "created_by": "agent:docs",
+      "created_at": "<time>",
+      "updated_at": "<time>",
+      "subject_entity": {
+        "entity_id": "<id>",
+        "alias": "CHR-000001",
+        "name": "The keeper"
+      },
+      "object_entity": null,
+      "world_shown": "fictional"
     }
   ]
 }

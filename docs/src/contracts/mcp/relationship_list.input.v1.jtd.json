@@ -1,0 +1,39 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    }
+  },
+  "optionalProperties": {
+    "entity": {
+      "type": "string",
+      "metadata": {
+        "description": "Only relationships this entity is in, as subject or object."
+      }
+    },
+    "world": {
+      "type": "string",
+      "metadata": {
+        "description": "Only this world: real, fictional, reader, belief:ENTITY or possible:NAME."
+      }
+    },
+    "at": {
+      "type": "string",
+      "metadata": {
+        "description": "Only those that can hold at this time, a fuzzy date."
+      }
+    },
+    "include_superseded": {
+      "type": "boolean",
+      "metadata": {
+        "description": "Keep superseded relationships too. Default false."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `relationship_list`."
+  }
+}

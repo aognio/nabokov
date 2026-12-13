@@ -85,6 +85,29 @@ CALLS = [
     ("entity_get", "entity_get", {"project": P, "reference": "CHR-000002"}),
     ("entity_get@query", "entity_get", {"project": P, "query": "keeper"}),
     ("entity_get@all", "entity_get", {"project": P, "kind": "person"}),
+    ("relationship_create", "relationship_create", {
+        "project": P, "subject": "CHR-000002", "predicate": "is modelled on", "object": "PER-000001",
+        "valid_from": "1990", "valid_to": "before 2001", "status": "hypothetical",
+        "evidence": ["SRC-000001", "CHR-000005"], "confidence": 60, "context": "the atlas years"}),
+    ("relationship_create@belief", "relationship_create", {
+        "project": P, "subject": "CHR-000002", "predicate": "trusts", "object": "PER-000001",
+        "world": "belief:CHR-000002", "mutual": True}),
+    ("relationship_create@supersedes", "relationship_create", {
+        "project": P, "subject": "CHR-000002", "predicate": "admires", "object": "PER-000001",
+        "supersedes": "REL-000001"}),
+    ("relationship_get", "relationship_get", {"project": P, "reference": "REL-000001"}),
+    ("relationship_list", "relationship_list", {"project": P, "entity": "CHR-000002", "include_superseded": True}),
+    ("relationship_list@world", "relationship_list", {"project": P, "world": "belief:CHR-000002"}),
+    ("statement_create", "statement_create", {
+        "project": P, "subject": "PER-000001", "predicate": "lived in", "value": "a lighthouse", "world": "real",
+        "valid_from": "1990", "valid_to": "2000", "supports": ["SRC-000001"], "contradicts": ["CHR-000005"],
+        "confidence": 70, "context": "the atlas years"}),
+    ("statement_create@negated", "statement_create", {
+        "project": P, "subject": "CHR-000002", "predicate": "trusts", "object": "PER-000001", "negated": True,
+        "world": "belief:CHR-000002"}),
+    ("statement_get", "statement_get", {"project": P, "reference": "STM-000001"}),
+    ("statement_search", "statement_search", {"project": P, "query": "lighthouse"}),
+    ("statement_search@all", "statement_search", {"project": P, "include_superseded": True, "at": "1995"}),
     ("context_build", "context_build", {"project": P, "objective": "Write the ferry scene",
                                         "artifacts": ["SCN-000003"], "depth": 2}),
     ("context_build@tight", "context_build", {"project": P, "objective": "Write the ferry scene",

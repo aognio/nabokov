@@ -52,7 +52,9 @@ async def main(program, db):
                 "artifact_update", "artifact_link", "artifact_get_related", "artifact_get_history",
                 "source_create", "source_get", "capture_creative_contributions", "artifact_set_canon",
                 "conversation_import", "composition_create", "composition_add_item", "composition_get",
-                "entity_get", "entity_create", "entity_mention", "context_build"]))
+                "entity_get", "entity_create", "entity_mention", "context_build",
+                "relationship_create", "relationship_get", "relationship_list",
+                "statement_create", "statement_get", "statement_search"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -318,6 +320,43 @@ async def main(program, db):
             check("mcp entity_get finds an alias", not error and [m["matched"] for m in data["entities"]] == ["Old Tom"])
             error, text, data = await call("entity_get", {"project": "Lighthouse", "reference": "CHR-000009"})
             check("mcp entity_get unknown is a tool error", error)
+
+            # Relationships and statements (N8.2a).
+            error, text, data = await call("entity_create", {
+                "project": "Lighthouse", "kind": "character", "name": "The sailor", "reality": "fictional"})
+            check("mcp a second entity", not error and data["entity"]["alias"] == "CHR-000002")
+            error, text, data = await call("relationship_create", {
+                "project": "Lighthouse", "subject": "CHR-000001", "predicate": "is haunted by", "object": "CHR-000002",
+                "valid_from": "~1999", "evidence": ["IDE-000001"]})
+            check("mcp relationship_create names the agent", not error
+                  and data["relationship"]["alias"] == "REL-000001"
+                  and data["relationship"]["predicate"] == "is_haunted_by"
+                  and data["relationship"]["created_by"].startswith("agent:"))
+            try:
+                await call("relationship_create", {
+                    "project": "Lighthouse", "subject": "CHR-000001", "predicate": "knows", "object": "CHR-000002",
+                    "status": "author_confirmed"})
+                check("mcp an agent cannot confirm a relationship", False)
+            except McpError as e:
+                check("mcp an agent cannot confirm a relationship", "only the author" in str(e))
+            error, text, data = await call("relationship_list", {"project": "Lighthouse", "entity": "CHR-000002"})
+            check("mcp relationship_list", not error and [r["alias"] for r in data["relationships"]] == ["REL-000001"])
+            error, text, data = await call("statement_create", {
+                "project": "Lighthouse", "subject": "CHR-000002", "predicate": "drowned in",
+                "value": "the storm", "negated": True, "world": "belief:CHR-000001"})
+            check("mcp statement_create", not error and data["statement"]["negated"] is True
+                  and data["statement"]["world_shown"] == "belief:CHR-000001")
+            try:
+                await call("statement_create", {
+                    "project": "Lighthouse", "subject": "CHR-000002", "predicate": "x", "object": "CHR-000001",
+                    "value": "both"})
+                check("mcp an object and a value is refused", False)
+            except McpError as e:
+                check("mcp an object and a value is refused", "Invalid arguments" in str(e))
+            error, text, data = await call("statement_search", {"project": "Lighthouse", "query": "storm"})
+            check("mcp statement_search", not error and [s["alias"] for s in data["statements"]] == ["STM-000001"])
+            error, text, data = await call("statement_get", {"project": "Lighthouse", "reference": "STM-000009"})
+            check("mcp statement_get unknown is a tool error", error)
 
             # Context packages (M2 N5.6): FR-CTX-001 to 007.
             ask = {"project": "Lighthouse", "objective": "Draft the scene after the storm", "artifacts": [scene_alias]}

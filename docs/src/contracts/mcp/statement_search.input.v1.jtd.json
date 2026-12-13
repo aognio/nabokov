@@ -1,0 +1,45 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    }
+  },
+  "optionalProperties": {
+    "query": {
+      "type": "string",
+      "metadata": {
+        "description": "Words to find in the predicate, value or context."
+      }
+    },
+    "entity": {
+      "type": "string",
+      "metadata": {
+        "description": "Only statements about this entity, as subject or object."
+      }
+    },
+    "world": {
+      "type": "string",
+      "metadata": {
+        "description": "Only this world: real, fictional, reader, belief:ENTITY or possible:NAME."
+      }
+    },
+    "at": {
+      "type": "string",
+      "metadata": {
+        "description": "Only those that can hold at this time, a fuzzy date."
+      }
+    },
+    "include_superseded": {
+      "type": "boolean",
+      "metadata": {
+        "description": "Keep superseded statements too. Default false."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `statement_search`."
+  }
+}

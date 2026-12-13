@@ -1,0 +1,176 @@
+{
+  "metadata": {
+    "description": "`relationship_list`: the matching relationships, oldest first"
+  },
+  "definitions": {
+    "relationship": {
+      "properties": {
+        "relationship_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "int32"
+        },
+        "alias": {
+          "type": "string",
+          "metadata": {
+            "description": "REL-000001"
+          }
+        },
+        "subject": {
+          "type": "string",
+          "metadata": {
+            "description": "the subject entity's machine id"
+          }
+        },
+        "predicate": {
+          "type": "string",
+          "metadata": {
+            "description": "lowercase, spaces as underscores: knows, works_for"
+          }
+        },
+        "object": {
+          "type": "string",
+          "metadata": {
+            "description": "the object entity's machine id"
+          }
+        },
+        "world": {
+          "type": "string",
+          "metadata": {
+            "description": "real, fictional, reader, belief:<entity id> or possible:<name>"
+          }
+        },
+        "direction": {
+          "enum": [
+            "mutual",
+            "one_way"
+          ]
+        },
+        "context": {
+          "type": "string",
+          "metadata": {
+            "description": "free text; empty when not given"
+          }
+        },
+        "valid_from": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "when it starts holding, a date: 2017, 2017-11, 2017-11-18, ~2017 (about), 2016..2018, <2018-06 (before) or >2019 (after)"
+          }
+        },
+        "valid_to": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "when it stops holding, a date: 2017, 2017-11, 2017-11-18, ~2017 (about), 2016..2018, <2018-06 (before) or >2019 (after)"
+          }
+        },
+        "status": {
+          "enum": [
+            "author_confirmed",
+            "contested",
+            "contradicted",
+            "fictionally_established",
+            "hypothetical",
+            "supported",
+            "unverified"
+          ],
+          "metadata": {
+            "description": "epistemic status"
+          }
+        },
+        "evidence": {
+          "elements": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "artifact",
+                  "source"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "alias": {
+                "type": "string",
+                "metadata": {
+                  "description": "NOT-000184 or SRC-000032"
+                }
+              }
+            }
+          }
+        },
+        "confidence": {
+          "type": "uint8",
+          "nullable": true,
+          "metadata": {
+            "description": "whole percent, 0 to 100"
+          }
+        },
+        "superseded_by": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "the relationship that replaced this one"
+          }
+        },
+        "revision": {
+          "type": "int32"
+        },
+        "created_by": {
+          "type": "string",
+          "metadata": {
+            "description": "an actor code: author, system or agent:<name>"
+          }
+        },
+        "created_at": {
+          "type": "timestamp"
+        },
+        "updated_at": {
+          "type": "timestamp"
+        },
+        "subject_entity": {
+          "properties": {
+            "entity_id": {
+              "type": "string"
+            },
+            "alias": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "object_entity": {
+          "properties": {
+            "entity_id": {
+              "type": "string"
+            },
+            "alias": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        "world_shown": {
+          "type": "string",
+          "metadata": {
+            "description": "the world with a belief holder by alias: belief:CHR-000042"
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "relationships": {
+      "elements": {
+        "ref": "relationship"
+      }
+    }
+  }
+}
