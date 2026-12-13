@@ -1,0 +1,10 @@
+[31;1mruntime error[39m: Erlang error[0m
+
+An error occurred outside of Gleam.
+
+erlang:error(Badarith)
+
+stacktrace:
+  erlang.*[90m unknown source[0m
+  float_overflow.scale[90m src/float_overflow.gleam:7[0m
+

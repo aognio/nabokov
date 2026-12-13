@@ -1,0 +1,276 @@
+From 0ad40278a94d070df722f809f31ed0f1e761e8ee Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 23:27:57 +0000
+Subject: [PATCH] Report a Float overflow as gleam run reports badarith
+
+A Float operator whose result is too large stopped the program with a
+Rust panic and exit status 101. Gleam on Erlang raises badarith, which
+gleam run reports as an Erlang error ('An error occurred outside of
+Gleam.', erlang:error(Badarith), the operator's BIF frame, then the
+Gleam function) and exit status 1. Operators in expressions now call
+gleam_inspect::float_overflow with their Gleam line; guards and
+constants keep the plain stop.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/tests/glust_test.rs     | 11 +++-
+ crates/glust-codegen/src/lib.rs          | 21 ++++---
+ crates/glust-codegen/src/typed.rs        | 27 ++++++++-
+ crates/glust-stdlib/src/gleam_inspect.rs | 72 ++++++++++++++++++++++--
+ 4 files changed, 113 insertions(+), 18 deletions(-)
+
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index 0972dd7..1d54684 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -248,7 +248,8 @@ fn a_tuple_over_twelve_elements_is_refused_with_a_message() {
+ 
+ /// Gleam on Erlang has no infinite Float: `1.0e308 *. 10.0` raises
+ /// `badarith`. Rust gives `inf`, and the program used to print "inf" and
+-/// carry on. It must stop instead.
++/// carry on. It must stop instead, with the report `gleam run` prints for
++/// an Erlang error (G0.100), not a Rust panic.
+ #[test]
+ fn a_float_overflow_stops_the_program() {
+     let work = copy_fixture("testing");
+@@ -282,8 +283,12 @@ fn a_float_overflow_stops_the_program() {
+     let stdout = String::from_utf8_lossy(&run.stdout);
+     let stderr = String::from_utf8_lossy(&run.stderr);
+     assert!(!stdout.contains("inf"), "printed: {stdout}");
+-    assert!(!run.status.success(), "stdout:\n{stdout}\nstderr:\n{stderr}");
+-    assert!(stderr.contains("float overflow"), "{stderr}");
++    assert_eq!(run.status.code(), Some(1), "stdout:\n{stdout}\nstderr:\n{stderr}");
++    assert!(stderr.contains("Erlang error"), "{stderr}");
++    assert!(stderr.contains("erlang:error(Badarith)"), "{stderr}");
++    assert!(stderr.contains("erlang.*"), "{stderr}");
++    assert!(stderr.contains("testing.main"), "{stderr}");
++    assert!(!stderr.contains("panicked"), "{stderr}");
+ }
+ 
+ /// Gleam ignores what `main` returns. A `main` that returns a `Result`
+diff --git a/crates/glust-codegen/src/lib.rs b/crates/glust-codegen/src/lib.rs
+index e53d0a2..c081ff6 100644
+--- a/crates/glust-codegen/src/lib.rs
++++ b/crates/glust-codegen/src/lib.rs
+@@ -797,6 +797,16 @@ fn binop_to_rust(
+ /// The check is a block; a caller that uses it as an operand wraps it in
+ /// parentheses (`operand`).
+ pub(crate) fn binop_code(operator: &BinOp, left: &str, right: &str) -> String {
++    binop_code_with(operator, left, right, FLOAT_OVERFLOW_PANIC)
++}
++
++/// The panic for a Float overflow where no source position is known
++/// (guards and constants).
++const FLOAT_OVERFLOW_PANIC: &str = "panic!(\"float overflow: the result is too large for a Float\")";
++
++/// `binop_code`, with `overflow` as the code that stops the program when a
++/// Float operator's result is too large (it must have type `!`).
++pub(crate) fn binop_code_with(operator: &BinOp, left: &str, right: &str, overflow: &str) -> String {
+     let safe_int_divisor = || {
+         let digits = right.trim_end_matches("i64").replace('_', "");
+         digits.parse::<i64>().is_ok_and(|n| n != 0 && n != -1)
+@@ -821,10 +831,10 @@ pub(crate) fn binop_code(operator: &BinOp, left: &str, right: &str) -> String {
+         BinOp::DivFloat if !safe_float_divisor() => format!(
+             "{{ let (__n, __d): (f64, f64) = ({left}, {right}); \
+              if __d == 0.0 {{ 0.0 }} else {{ {} }} }}",
+-            finite_float("__n / __d")
++            finite_float("__n / __d", overflow)
+         ),
+         BinOp::AddFloat | BinOp::SubFloat | BinOp::MultFloat | BinOp::DivFloat => {
+-            finite_float(&format!("{left} {} {right}", binop_symbol(operator)))
++            finite_float(&format!("{left} {} {right}", binop_symbol(operator)), overflow)
+         }
+         _ => format!("{left} {} {right}", binop_symbol(operator)),
+     }
+@@ -834,11 +844,8 @@ pub(crate) fn binop_code(operator: &BinOp, left: &str, right: &str) -> String {
+ /// to represent raises `badarith`. Rust gives `inf` and goes on, so the
+ /// program would print `inf` or a wrong number. Stop instead, as Erlang
+ /// does. Finite operands never give NaN with these four operators.
+-fn finite_float(code: &str) -> String {
+-    format!(
+-        "{{ let __f: f64 = {code}; \
+-         if __f.is_finite() {{ __f }} else {{ panic!(\"float overflow: the result is too large for a Float\") }} }}"
+-    )
++fn finite_float(code: &str, overflow: &str) -> String {
++    format!("{{ let __f: f64 = {code}; if __f.is_finite() {{ __f }} else {{ {overflow} }} }}")
+ }
+ 
+ pub(crate) fn binop_symbol(operator: &BinOp) -> &'static str {
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 3cebce2..d1c9de6 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -16,7 +16,7 @@ use gleam_core::ast::{
+ };
+ use gleam_core::type_::{Type, TypeVar};
+ 
+-use crate::{binop_code, escape_string, rust_visibility, var_to_rust, ConstructorRef, Context, Emitter};
++use crate::{binop_code, binop_code_with, escape_string, rust_visibility, var_to_rust, ConstructorRef, Context, Emitter};
+ 
+ /// Generate Rust source for a fully typed Gleam module.
+ ///
+@@ -1578,8 +1578,9 @@ fn expr_code(
+             operator,
+             left,
+             right,
++            location,
+             ..
+-        } => binop_to_rust(operator, left, right, generics, ctx),
++        } => binop_to_rust(operator, left, right, location.start, generics, ctx),
+         TypedExpr::Case {
+             subjects, clauses, type_, ..
+         } => {
+@@ -2862,6 +2863,7 @@ fn binop_to_rust(
+     operator: &BinOp,
+     left: &TypedExpr,
+     right: &TypedExpr,
++    offset: u32,
+     generics: &mut HashMap<u64, String>,
+     ctx: &Context,
+ ) -> Result<String> {
+@@ -2871,7 +2873,26 @@ fn binop_to_rust(
+ 
+     let left = operand(expr_to_rust(left, generics, ctx)?);
+     let right = operand(expr_to_rust(right, generics, ctx)?);
+-    Ok(binop_code(operator, &left, &right))
++    Ok(binop_code_with(operator, &left, &right, &float_overflow_code(operator, offset, ctx)))
++}
++
++/// A Float operator whose result is too large raises `badarith` on Erlang;
++/// stop with the report `gleam run` prints for it, at the operator's line.
++fn float_overflow_code(operator: &BinOp, offset: u32, ctx: &Context) -> String {
++    let erlang_operator = match operator {
++        BinOp::AddFloat => "+",
++        BinOp::SubFloat => "-",
++        BinOp::MultFloat => "*",
++        _ => "/",
++    };
++    format!(
++        "crate::gleam_inspect::float_overflow({}, {}, {}, {}, {})",
++        escape_string(erlang_operator),
++        escape_string(&ctx.echo_file),
++        escape_string(&ctx.current_module),
++        escape_string(&ctx.current_function.borrow()),
++        line_of(&ctx.line_starts, offset),
++    )
+ }
+ 
+ /// A Gleam block (`{ a && b } || c`) or `case` used as an operand is a Rust
+diff --git a/crates/glust-stdlib/src/gleam_inspect.rs b/crates/glust-stdlib/src/gleam_inspect.rs
+index ac6ce10..4ac3cd5 100644
+--- a/crates/glust-stdlib/src/gleam_inspect.rs
++++ b/crates/glust-stdlib/src/gleam_inspect.rs
+@@ -30,6 +30,10 @@ pub struct Crash {
+     pub message: String,
+     /// The Gleam text of the value a `let assert` did not match.
+     pub value: Option<String>,
++    /// For an error raised outside Gleam (kind `Erlang error`): the
++    /// Erlang reason as Gleam prints it (`Badarith`) and the Erlang
++    /// function that raised it (`erlang.*`).
++    pub outside: Option<(&'static str, &'static str)>,
+ }
+ 
+ thread_local! {
+@@ -51,11 +55,44 @@ pub fn crash(
+     value: Option<String>,
+ ) -> ! {
+     let message = message.unwrap_or_else(|| default_message(kind).to_string());
+-    let crash = Crash { kind, file, module, function, line, message: message.clone(), value };
++    let crash = Crash { kind, file, module, function, line, message: message.clone(), value, outside: None };
+     LAST_CRASH.with(|last| *last.borrow_mut() = Some(crash));
+     std::panic::panic_any(message)
+ }
+ 
++/// Stop the program where Erlang would raise `badarith` for a `Float`
++/// operator: its result is too large to represent (Gleam on Erlang has no
++/// infinite `Float`). `operator` is the Erlang operator (`*`, `+`, `-`,
++/// `/`); `gleam run` reports it as an error outside Gleam, with the
++/// operator's frame on top.
++pub fn float_overflow(
++    operator: &'static str,
++    file: &'static str,
++    module: &'static str,
++    function: &'static str,
++    line: u32,
++) -> ! {
++    let erlang_function = match operator {
++        "*" => "erlang.*",
++        "+" => "erlang.+",
++        "-" => "erlang.-",
++        _ => "erlang./",
++    };
++    let message = "An error occurred outside of Gleam.".to_string();
++    let crash = Crash {
++        kind: "Erlang error",
++        file,
++        module,
++        function,
++        line,
++        message: message.clone(),
++        value: None,
++        outside: Some(("Badarith", erlang_function)),
++    };
++    LAST_CRASH.with(|last| *last.borrow_mut() = Some(crash));
++    std::panic::panic_any(format!("float overflow: {message}"))
++}
++
+ /// The details of the last Gleam crash on this thread, taken (so the
+ /// next crash starts clean). `glust test` uses this to say where a test
+ /// failed and, for `let assert`, the value that did not match.
+@@ -80,12 +117,18 @@ pub fn default_message(kind: &str) -> &'static str {
+ /// so only the frame where the crash happened is listed; Erlang lists the
+ /// callers too.
+ pub fn report(crash: &Crash) -> String {
+-    let details = match &crash.value {
+-        Some(value) => format!("unmatched value:\n  {value}\n\n"),
+-        None => String::new(),
++    let (details, top) = match (&crash.value, crash.outside) {
++        (Some(value), _) => (format!("unmatched value:\n  {value}\n\n"), String::new()),
++        // `error_details` and `error_frame` of gleam@@main.erl for an
++        // Erlang error: the reason, and the raising BIF with no source.
++        (None, Some((reason, function))) => (
++            format!("erlang:error({reason})\n\n"),
++            format!("  {function}\u{1b}[90m unknown source\u{1b}[0m\n"),
++        ),
++        (None, None) => (String::new(), String::new()),
+     };
+     format!(
+-        "\u{1b}[31;1mruntime error\u{1b}[39m: {}\u{1b}[0m\n\n{}\n\n{details}stacktrace:\n  {}.{}\u{1b}[90m {}:{}\u{1b}[0m\n\n",
++        "\u{1b}[31;1mruntime error\u{1b}[39m: {}\u{1b}[0m\n\n{}\n\n{details}stacktrace:\n{top}  {}.{}\u{1b}[90m {}:{}\u{1b}[0m\n\n",
+         crash.kind, crash.message, crash.module, crash.function, crash.file, crash.line
+     )
+ }
+@@ -340,6 +383,7 @@ mod crash_tests {
+             line: 12,
+             message: default_message("let assert").to_string(),
+             value: Some("Error(Nil)".to_string()),
++            outside: None,
+         };
+         assert_eq!(
+             report(&crash),
+@@ -356,4 +400,22 @@ mod crash_tests {
+         );
+         assert_eq!(default_message("todo"), "`todo` expression evaluated. This code has not yet been implemented.");
+     }
++
++    /// G0.100: a Float operator's overflow is `badarith` on Erlang, which
++    /// `gleam run` reports as an error outside Gleam, the operator's frame
++    /// first.
++    #[test]
++    fn a_float_overflow_is_reported_as_badarith() {
++        let caught = std::panic::catch_unwind(|| float_overflow("*", "src/app.gleam", "app", "grow", 4));
++        assert!(caught.is_err());
++        let crash = take_crash().expect("the crash is kept for the report");
++        assert_eq!(
++            report(&crash),
++            "\u{1b}[31;1mruntime error\u{1b}[39m: Erlang error\u{1b}[0m\n\n\
++             An error occurred outside of Gleam.\n\n\
++             erlang:error(Badarith)\n\n\
++             stacktrace:\n  erlang.*\u{1b}[90m unknown source\u{1b}[0m\n  \
++             app.grow\u{1b}[90m src/app.gleam:4\u{1b}[0m\n\n"
++        );
++    }
+ }
+-- 
+2.43.0
+
