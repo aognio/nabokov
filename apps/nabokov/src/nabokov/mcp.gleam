@@ -47,6 +47,7 @@ import nabokov_core/relationship
 import nabokov_core/statement
 import nabokov_core/contradiction
 import nabokov_core/knowledge
+import nabokov_core/semantic
 import nabokov_core/source
 import nabokov_core/span.{type Span}
 
@@ -544,6 +545,19 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
       ),
     ),
     ToolSpec(
+      name: "meaning_search",
+      description: "Find artifacts close in meaning to some words, best first, with a score from -1 to 1 (FR-SRCH-007). Search by meaning is optional and off by default: it works only after the author has built its index with an embedding model (nabokov meaning index); otherwise the answer says so. Artifacts changed since they were indexed are left out and counted as stale. For exact words, use artifact_search. Reads only.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("query", string_schema("What to look for, in plain words.")),
+          #("model", string_schema("The embedding model, provider/model, such as mock/mock-embed. Optional when only one is indexed.")),
+          #("limit", integer_schema("How many artifacts at most, 1 to 100. Default 10.")),
+        ],
+        ["project", "query"],
+      ),
+    ),
+    ToolSpec(
       name: "context_build",
       description: "Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for (private ones only if the author has allowed AI tools to read private material), and every omission is listed with its reason. Returns the package as Markdown text and as JSON.",
       input_schema: object_schema(
@@ -868,6 +882,7 @@ fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> 
     "contradictions_list" -> with_project(db, arguments, fn(project) { contradictions_list(db, project, arguments) })
     "world_list" -> with_project(db, arguments, fn(project) { world_list(db, project, arguments) })
     "knowledge_compare" -> with_project(db, arguments, fn(project) { knowledge_compare(db, project, arguments) })
+    "meaning_search" -> with_project(db, arguments, fn(project) { meaning_search(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -1893,6 +1908,36 @@ fn knowledge_compare(db: Connection, project: Project, arguments: Json) -> ToolO
     _ -> string.join(list.map(findings, fn(f) { knowledge.describe(f, name) }), "\n")
   }
   structured(text, glust_json.Object([#("knowledge", json_bridge.to_glue(view))]))
+}
+
+fn meaning_search(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use query <- argument(required_string(arguments, "query"))
+  use model <- argument(text_or_empty(arguments, "model"))
+  use limit <- argument(optional_int(arguments, "limit"))
+  use withheld <- done(service.withheld_from_agents(db, project.id))
+  use found <- done(service.search_meaning(
+    db,
+    project,
+    query,
+    model,
+    option.unwrap(limit, semantic.default_limit),
+    withheld,
+  ))
+  let lines =
+    list.map(found.hits, fn(h) { semantic.score_text(h.score) <> "  " <> line(h.artifact) })
+  let left_out = case found.stale + found.missing {
+    0 -> ""
+    _ ->
+      "\n\nleft out: "
+      <> int.to_string(found.stale)
+      <> " changed since they were indexed, "
+      <> int.to_string(found.missing)
+      <> " not indexed"
+  }
+  structured(
+    "by meaning with " <> found.model <> ":\n" <> list_text(lines) <> left_out,
+    glust_json.Object([#("meaning", json_bridge.to_glue(service.meaning_found_json(found)))]),
+  )
 }
 
 fn contradictions_list(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
