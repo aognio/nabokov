@@ -143,5 +143,25 @@
   },
   "metadata": {
     "description": "A statement about an entity, in full (FR-STM-001, FR-STM-002)."
+  },
+  "optionalProperties": {
+    "basis": {
+      "enum": [
+        "could_discover",
+        "inferred",
+        "suspects",
+        "told",
+        "witnessed"
+      ],
+      "metadata": {
+        "description": "how the holder learned it, for a belief world or the reader's knowledge only (FR-STM-002)"
+      }
+    },
+    "told_by": {
+      "type": "string",
+      "metadata": {
+        "description": "the machine id of the character or person who told them; only with basis told"
+      }
+    }
   }
 }

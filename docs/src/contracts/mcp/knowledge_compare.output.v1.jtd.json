@@ -1,0 +1,125 @@
+{
+  "metadata": {
+    "description": "`knowledge_compare`: what a character, a person or the reader holds, compared with the fiction (FR-STM-002)"
+  },
+  "properties": {
+    "knowledge": {
+      "properties": {
+        "holder": {
+          "properties": {
+            "world": {
+              "type": "string",
+              "metadata": {
+                "description": "reader or belief:CHR-000001"
+              }
+            },
+            "entity": {
+              "properties": {
+                "entity_id": {
+                  "type": "string"
+                },
+                "alias": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "nullable": true,
+              "metadata": {
+                "description": "the character or person; null for the reader"
+              }
+            }
+          }
+        },
+        "counts": {
+          "properties": {
+            "knows": {
+              "type": "int32"
+            },
+            "suspects_rightly": {
+              "type": "int32"
+            },
+            "mistaken": {
+              "type": "int32"
+            },
+            "unconfirmed": {
+              "type": "int32"
+            },
+            "within_reach": {
+              "type": "int32"
+            },
+            "unaware": {
+              "type": "int32"
+            }
+          }
+        },
+        "findings": {
+          "elements": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "knows",
+                  "mistaken",
+                  "suspects_rightly",
+                  "unaware",
+                  "unconfirmed",
+                  "within_reach"
+                ],
+                "metadata": {
+                  "description": "knows and suspects_rightly agree with the fiction; mistaken goes against it; unconfirmed is held but not settled by the fiction; within_reach could be found out; unaware is true in the fiction but not held"
+                }
+              },
+              "says": {
+                "type": "string",
+                "metadata": {
+                  "description": "one sentence in plain words"
+                }
+              },
+              "held": {
+                "properties": {
+                  "statement_id": {
+                    "type": "string"
+                  },
+                  "alias": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "string",
+                    "metadata": {
+                      "description": "the statement as one line of text"
+                    }
+                  }
+                },
+                "nullable": true,
+                "metadata": {
+                  "description": "the holder's statement; null for unaware"
+                }
+              },
+              "truth": {
+                "properties": {
+                  "statement_id": {
+                    "type": "string"
+                  },
+                  "alias": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "string",
+                    "metadata": {
+                      "description": "the statement as one line of text"
+                    }
+                  }
+                },
+                "nullable": true,
+                "metadata": {
+                  "description": "the fictional statement it is compared with; null when the fiction does not settle it"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

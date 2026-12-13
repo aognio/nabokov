@@ -56,7 +56,7 @@ async def main(program, db):
                 "entity_get", "entity_create", "entity_mention", "context_build",
                 "relationship_create", "relationship_get", "relationship_list",
                 "statement_create", "statement_get", "statement_search", "contradictions_list",
-                "action_list", "action_propose", "author_infer", "world_list"]))
+                "action_list", "action_propose", "author_infer", "world_list", "knowledge_compare"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 

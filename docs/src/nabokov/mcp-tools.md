@@ -1545,6 +1545,8 @@ Assert a fact about an entity in one world: a subject, a predicate and either an
 | `contradicts` | array | no | Artifacts or sources that contradict it. |
 | `confidence` | integer | no | Whole percent, 0 to 100. |
 | `supersedes` | string | no | The statement this one replaces (STM-000001). |
+| `basis` | one of `told`, `witnessed`, `inferred`, `suspects`, `could_discover` | no | In a belief world or the reader's world only: how they came to it. could_discover means they do not hold it yet but could find it out. |
+| `told_by` | string | no | With basis told: the character or person who told them. |
 
 Example arguments:
 
@@ -1819,6 +1821,63 @@ Structured reply:
       "statements": 1
     }
   ]
+}
+```
+
+## `knowledge_compare`
+
+Compare what one character or person believes, or what the reader knows so far, with what is true in the fiction (spec 15.3). Each of their statements is: knows (the fiction agrees), suspects_rightly, mistaken (the fiction says otherwise), unconfirmed (the fiction does not say) or within_reach (they could find it out); each fictional statement they hold nothing about is unaware. Possible worlds and superseded statements are left out. Reads only.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `holder` | string | yes | A character or person (CHR-000001, a name or an id), or reader. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "holder": "reader"
+}
+```
+
+Reply text:
+
+```text
+The reader does not know STM-000001
+```
+
+Structured reply:
+
+```json
+{
+  "knowledge": {
+    "holder": {
+      "world": "reader",
+      "entity": null
+    },
+    "counts": {
+      "knows": 0,
+      "suspects_rightly": 0,
+      "mistaken": 0,
+      "unconfirmed": 0,
+      "within_reach": 0,
+      "unaware": 1
+    },
+    "findings": [
+      {
+        "kind": "unaware",
+        "says": "The reader does not know STM-000001",
+        "held": null,
+        "truth": {
+          "statement_id": "<id>",
+          "alias": "STM-000001",
+          "line": "STM-000001  CHR-000001 The keeper keeps \"a ledger of the weather\"  [fictional, fictionally_established]"
+        }
+      }
+    ]
+  }
 }
 ```
 

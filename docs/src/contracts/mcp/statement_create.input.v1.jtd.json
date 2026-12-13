@@ -103,6 +103,24 @@
       "metadata": {
         "description": "The statement this one replaces (STM-000001)."
       }
+    },
+    "basis": {
+      "enum": [
+        "told",
+        "witnessed",
+        "inferred",
+        "suspects",
+        "could_discover"
+      ],
+      "metadata": {
+        "description": "In a belief world or the reader's world only: how they came to it. could_discover means they do not hold it yet but could find it out."
+      }
+    },
+    "told_by": {
+      "type": "string",
+      "metadata": {
+        "description": "With basis told: the character or person who told them."
+      }
     }
   },
   "metadata": {

@@ -66,6 +66,7 @@ EXAMPLES = [
     ("statement_search", {"project": "Lighthouse", "query": "ledger"}),
     ("contradictions_list", {"project": "Lighthouse"}),
     ("world_list", {"project": "Lighthouse"}),
+    ("knowledge_compare", {"project": "Lighthouse", "holder": "reader"}),
     ("action_list", {"status": "partial", "dimension": "pragmatic"}),
     ("action_propose", {"project": "Lighthouse", "action": "suggest_connection",
                         "targets": ["QST-000003", "SCN-000002"],

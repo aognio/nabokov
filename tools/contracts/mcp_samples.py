@@ -113,6 +113,9 @@ CALLS = [
     ("statement_create@possible", "statement_create", {
         "project": P, "subject": "PER-000001", "predicate": "born in", "value": "1949",
         "world": "possible:other-birth"}),
+    ("statement_create@belief", "statement_create", {
+        "project": P, "subject": "PER-000001", "predicate": "born in", "value": "1950",
+        "world": "belief:CHR-000002", "basis": "told", "told_by": "PER-000001"}),
     ("statement_get", "statement_get", {"project": P, "reference": "STM-000001"}),
     ("statement_search", "statement_search", {"project": P, "query": "lighthouse"}),
     ("statement_search@all", "statement_search", {"project": P, "include_superseded": True, "at": "1995"}),
@@ -121,6 +124,8 @@ CALLS = [
     ("contradictions_list@possible", "contradictions_list", {"project": P, "with_possible": True}),
     ("statement_search@possible", "statement_search", {"project": P, "with_possible": True}),
     ("world_list", "world_list", {"project": P}),
+    ("knowledge_compare", "knowledge_compare", {"project": P, "holder": "CHR-000002"}),
+    ("knowledge_compare@reader", "knowledge_compare", {"project": P, "holder": "reader"}),
     ("context_build", "context_build", {"project": P, "objective": "Write the ferry scene",
                                         "artifacts": ["SCN-000003"], "depth": 2}),
     ("action_list", "action_list", {}),

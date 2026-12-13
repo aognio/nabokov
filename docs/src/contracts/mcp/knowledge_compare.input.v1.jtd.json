@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "holder": {
+      "type": "string",
+      "metadata": {
+        "description": "A character or person (CHR-000001, a name or an id), or reader."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `knowledge_compare`."
+  }
+}

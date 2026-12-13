@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 26"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 27"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "46"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "47"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 26"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 27"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -1520,10 +1520,62 @@ check "world list --json" "$("$n" world list --entity CHR-000002 --json "${pw[@]
 "$n" export "$tmp/exp-pw" "${pw[@]}" >/dev/null
 check "export keeps possible worlds" "$(grep -c 'possible:' "$tmp/exp-pw/statements.jsonl")" 2
 
+# Character knowledge and beliefs (N12.2, FR-STM-002, spec 15.3): what a
+# character or the reader holds, against the fiction. A belief can say how
+# it was learned (told by whom, witnessed, inferred, suspects, could
+# discover); `knowledge` sorts it into knows, mistaken, unconfirmed and
+# within reach, and lists what they do not know.
+kn=(--db "$tmp/kn.db" --project Letters)
+"$n" init --db "$tmp/kn.db" >/dev/null
+"$n" project create Letters --db "$tmp/kn.db" >/dev/null
+for who in Ilse Marek Vera; do "$n" entity add --kind character --name "$who" --reality fictional "${kn[@]}" >/dev/null; done
+"$n" entity add --kind object --name Letter --reality fictional "${kn[@]}" >/dev/null
+"$n" statement add CHR-000002 "is loyal to" CHR-000001 "${kn[@]}" >/dev/null
+"$n" statement add CHR-000003 wrote OBJ-000004 "${kn[@]}" >/dev/null
+"$n" statement add OBJ-000004 year --value 1949 "${kn[@]}" >/dev/null
+"$n" statement add CHR-000002 "brother of" CHR-000003 "${kn[@]}" >/dev/null
+"$n" statement add CHR-000002 "is loyal to" CHR-000001 --not --world belief:CHR-000001 "${kn[@]}" >/dev/null
+"$n" statement add CHR-000003 wrote OBJ-000004 --world belief:CHR-000001 --basis told --told-by CHR-000003 "${kn[@]}" >/dev/null
+"$n" statement add OBJ-000004 year --value 1951 --world belief:CHR-000001 --basis suspects "${kn[@]}" >/dev/null
+"$n" statement add CHR-000002 loves CHR-000003 --world belief:CHR-000001 "${kn[@]}" >/dev/null
+"$n" statement add CHR-000002 "brother of" CHR-000003 --world belief:CHR-000001 --basis could-discover "${kn[@]}" >/dev/null
+"$n" statement add CHR-000003 wrote OBJ-000004 --world reader --basis suspects "${kn[@]}" >/dev/null
+check "true in the fiction and false in a belief are two statements" "$("$n" statement list --entity CHR-000002 "${kn[@]}" | grep -c 'is_loyal_to')" 2
+check "a statement shows who told it" "$("$n" statement get STM-000006 "${kn[@]}" | head -1)" \
+  "STM-000006  CHR-000003 Vera wrote OBJ-000004 Letter  [belief:CHR-000001, unverified, told by CHR-000003 Vera]"
+check "knowledge sums up a character against the fiction" "$("$n" knowledge CHR-000001 "${kn[@]}" | head -1)" \
+  "Ilse (CHR-000001) against the fiction: 1 knows, 2 mistaken, 1 unconfirmed, 1 within reach"
+check "knowledge lists each finding in order" "$("$n" knowledge CHR-000001 "${kn[@]}" | grep -v '^  ' | tail -n +2)" \
+  "Ilse knows STM-000006: the fiction agrees (STM-000002)
+Ilse is mistaken in STM-000005: the fiction says otherwise (STM-000001)
+Ilse is mistaken in STM-000007: the fiction says otherwise (STM-000003)
+Ilse believes STM-000008, which the fiction does not settle
+Ilse could find out STM-000009, which is true (STM-000004)"
+check "the reader's knowledge, with what they do not know" "$("$n" knowledge reader "${kn[@]}" | grep -v '^  ')" \
+  "The reader against the fiction: 1 suspects rightly, 3 unaware
+The reader suspects STM-000010, rightly: the fiction agrees (STM-000002)
+The reader does not know STM-000001
+The reader does not know STM-000003
+The reader does not know STM-000004"
+check "knowledge --json counts" "$("$n" knowledge CHR-000001 --json "${kn[@]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["counts"])')" \
+  "{'knows': 1, 'suspects_rightly': 0, 'mistaken': 2, 'unconfirmed': 1, 'within_reach': 1, 'unaware': 0}"
+out="$("$n" knowledge OBJ-000004 "${kn[@]}" 2>&1)"; code=$?
+check "only a character or a person holds beliefs" "$code $(echo "$out" | head -1)" "2 nabokov: only a character or a person holds beliefs: OBJ-000004"
+out="$("$n" statement add CHR-000003 wrote OBJ-000004 --basis told "${kn[@]}" 2>&1)"; code=$?
+check "a basis is refused outside belief and reader worlds" "$code $(echo "$out" | head -1)" \
+  "2 nabokov: how it was learned (--basis) is for a belief world or the reader's knowledge, not fictional"
+out="$("$n" statement add CHR-000003 wrote OBJ-000004 --world reader --basis witnessed --told-by CHR-000003 "${kn[@]}" 2>&1)"; code=$?
+check "who told them goes with --basis told" "$code $(echo "$out" | head -1)" "2 nabokov: who told them (--told-by) goes with --basis told"
+out="$("$n" statement add CHR-000003 wrote OBJ-000004 --world belief:CHR-000001 --basis told --told-by CHR-000001 "${kn[@]}" 2>&1)"; code=$?
+check "nobody tells themselves" "$code $(echo "$out" | head -1)" "2 nabokov: someone does not tell themselves: CHR-000001"
+check "doctor checks bases" "$("$n" doctor "${kn[@]}" | grep 'statement bases')" "ok    statement bases fit their worlds"
+"$n" export "$tmp/exp-kn" "${kn[@]}" >/dev/null
+check "export keeps how a belief was learned" "$(grep -c '"basis":"told","told_by":"CHR-000003"' "$tmp/exp-kn/statements.jsonl")" 1
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db nst.db pw.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db nst.db pw.db kn.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \

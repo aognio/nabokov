@@ -60,6 +60,33 @@
         "description": "real, fictional, reader, belief:<entity id> or possible:<name>"
       }
     },
+    "basis": {
+      "enum": [
+        "could_discover",
+        "inferred",
+        "suspects",
+        "told",
+        "witnessed"
+      ],
+      "nullable": true,
+      "metadata": {
+        "description": "how the holder learned it; null outside belief worlds and the reader's knowledge"
+      }
+    },
+    "told_by": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "the teller's alias, CHR-000003; null unless basis is told"
+      }
+    },
+    "told_by_id": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "the teller's machine id"
+      }
+    },
     "context": {
       "type": "string"
     },

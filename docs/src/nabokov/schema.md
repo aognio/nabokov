@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 26. The migrations, in order:
+Schema version 27. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -42,6 +42,7 @@ Schema version 26. The migrations, in order:
 | 24 | subscriptions |
 | 25 | inferred author preferences |
 | 26 | nested compositions |
+| 27 | how a belief was learned |
 
 ## Tables
 
@@ -419,7 +420,7 @@ CREATE TABLE relationship_evidence (
 
 ### `statements`
 
-Statements about entities (FR-STM-001, FR-STM-002): subject, predicate, and either an object entity or a plain `value`, never both. `negated` is 1 for a statement that something does not hold. World, valid time, status, confidence and `superseded_by` work as for relationships. Statements are optional (FR-STM-004).
+Statements about entities (FR-STM-001, FR-STM-002): subject, predicate, and either an object entity or a plain `value`, never both. `negated` is 1 for a statement that something does not hold. World, valid time, status, confidence and `superseded_by` work as for relationships. Statements are optional (FR-STM-004). `basis` says how a belief or the reader's knowledge was learned (told, witnessed, inferred, suspects, could_discover), and `told_by_id` names who told it; both are null elsewhere (N12.2).
 
 ```sql
 CREATE TABLE statements (
@@ -445,7 +446,7 @@ CREATE TABLE statements (
   revision INTEGER NOT NULL,
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL, basis TEXT CHECK (basis IS NULL OR basis IN ('told', 'witnessed', 'inferred', 'suspects', 'could_discover')), told_by_id TEXT REFERENCES entities(id),
   CHECK ((object_id IS NULL) <> (value IS NULL)),
   UNIQUE (project_id, number)
 );
