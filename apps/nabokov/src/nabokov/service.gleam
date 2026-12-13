@@ -29,6 +29,7 @@ import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
 import nabokov_core/opportunity.{type Opportunity}
+import nabokov_core/subscription.{type Subscription}
 import jtd
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
@@ -1520,9 +1521,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.feedback))
                 <> " pieces of feedback, "
                 <> int.to_string(list.length(stored.candidates))
-                <> " candidates and "
+                <> " candidates, "
                 <> int.to_string(list.length(stored.opportunities))
-                <> " opportunities)",
+                <> " opportunities and "
+                <> int.to_string(list.length(stored.subscriptions))
+                <> " subscriptions)",
               )
             differences ->
               store.Fault(
@@ -1564,6 +1567,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use given <- result_try(store.list_feedback(db, p.id, "", ""))
       use found <- result_try(store.list_candidates(db, p.id, "", ""))
       use chances <- result_try(store.list_opportunities(db, p.id, "", ""))
+      use watching <- result_try(store.list_subscriptions(db, p.id, "", ""))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
@@ -1576,6 +1580,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         list.map(given, fn(x) { #(x.id, feedback.snapshot(x)) }),
         list.map(found, fn(x) { #(x.id, candidate.snapshot(x)) }),
         list.map(chances, fn(x) { #(x.id, opportunity.snapshot(x)) }),
+        list.map(watching, fn(x) { #(x.id, subscription.snapshot(x)) }),
       ))
     }),
   )
@@ -1591,6 +1596,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     feedback: list.flat_map(parts, fn(p) { p.8 }),
     candidates: list.flat_map(parts, fn(p) { p.9 }),
     opportunities: list.flat_map(parts, fn(p) { p.10 }),
+    subscriptions: list.flat_map(parts, fn(p) { p.11 }),
   ))
 }
 
@@ -4671,6 +4677,24 @@ pub fn discover_opportunities(db: Connection, project: Project, ctx: Context) ->
     kinds.Author -> Ok([])
     _ -> withheld_from_agents(db, project.id)
   })
+  use #(facts, inputs) <- then(opportunity_facts(db, project, withheld))
+  let discovery = opportunity.discover(facts, inputs.known)
+  use made <- then(
+    store.record_opportunities(db, project.id, discovery.found, fn(found, number) {
+      opportunity.record(ctx, project.id, number, found, glust_uuid.v7(), glust_uuid.v7())
+    })
+    |> storage,
+  )
+  Ok(Discovered(made: made, too_common: discovery.too_common, more: discovery.more))
+}
+
+/// What the rules know of each artifact (rejected and superseded canon and
+/// `withheld` ids left out), in number order, with the inputs they came from.
+fn opportunity_facts(
+  db: Connection,
+  project: Project,
+  withheld: List(String),
+) -> Result(#(List(opportunity.Facts), store.OpportunityInputs), Failure) {
   use artifacts <- then(store.list_artifacts(db, project.id, "") |> storage)
   use entities <- then(store.list_entities(db, project.id, "") |> storage)
   use inputs <- then(store.opportunity_inputs(db, project.id) |> storage)
@@ -4709,14 +4733,7 @@ pub fn discover_opportunities(db: Connection, project: Project, ctx: Context) ->
         dates: list.map(a.dates, fn(d) { #(artifact.dimension_code(d.dimension), d.date) }),
       )
     })
-  let discovery = opportunity.discover(facts, inputs.known)
-  use made <- then(
-    store.record_opportunities(db, project.id, discovery.found, fn(found, number) {
-      opportunity.record(ctx, project.id, number, found, glust_uuid.v7(), glust_uuid.v7())
-    })
-    |> storage,
-  )
-  Ok(Discovered(made: made, too_common: discovery.too_common, more: discovery.more))
+  Ok(#(facts, inputs))
 }
 
 pub fn find_opportunity(db: Connection, project: Project, reference: String) -> Result(Opportunity, Failure) {
@@ -4782,4 +4799,141 @@ pub fn opportunity_line(o: Opportunity) -> String {
   <> "  ("
   <> string.join(list.map(o.bases, fn(b) { opportunity.mechanism_code(b.mechanism) }), ", ")
   <> ")"
+}
+
+// Subscriptions (N11.6, FR-DEL-004) -------------------------------------------
+
+/// Have an artifact watch for new material: its `theme:` tags or entities
+/// it mentions (all of them when `watch` is empty). Each item of `watch` is
+/// `theme:VALUE` or an entity reference. The author only.
+pub fn declare_subscription(
+  db: Connection,
+  project: Project,
+  reference: String,
+  watch: List(String),
+  reason: String,
+  ctx: Context,
+) -> Result(Subscription, Failure) {
+  use a <- then(find(db, project, reference))
+  use wanted <- then(
+    list.try_map(watch, fn(w) {
+      case string.starts_with(string.trim(w), "theme:") {
+        True -> Ok(string.trim(w))
+        False -> find_entity(db, project, w) |> then(fn(e) { Ok(e.id) })
+      }
+    }),
+  )
+  use #(facts, _) <- then(opportunity_facts(db, project, []))
+  use target <- then(case list.find(facts, fn(f) { f.id == a.id }) {
+    Ok(f) -> Ok(f)
+    Error(_) -> Error(Refused(artifact.alias(a) <> " is rejected or superseded canon; it cannot watch for new material"))
+  })
+  use chosen <- then(subscription.choose(target, wanted) |> refused)
+  use since <- then(store.last_event_seq(db, project.id) |> storage)
+  // Check the rules first, so a refusal uses no number.
+  use _ <- then(
+    subscription.declare(ctx, project.id, 0, target, chosen, since, reason, "", "") |> refused,
+  )
+  store.record_subscription(db, project.id, fn(number) {
+    let assert Ok(made) =
+      subscription.declare(ctx, project.id, number, target, chosen, since, reason, glust_uuid.v7(), glust_uuid.v7())
+    made
+  })
+  |> storage
+}
+
+pub fn find_subscription(db: Connection, project: Project, reference: String) -> Result(Subscription, Failure) {
+  use r <- then(subscription.parse_reference(reference) |> usage_error)
+  store.get_subscription(db, project.id, r) |> refused
+}
+
+/// A project's subscriptions; `status` a code or "" for all; `about` an
+/// artifact reference or "" for all.
+pub fn list_subscriptions(db: Connection, project: Project, status: String, about: String) -> Result(List(Subscription), Failure) {
+  use wanted <- then(case string.trim(status) {
+    "" -> Ok("")
+    code -> subscription.parse_status(code) |> usage_error |> then(fn(s) { Ok(subscription.status_code(s)) })
+  })
+  use artifact_id <- then(case string.trim(about) {
+    "" -> Ok("")
+    reference -> find(db, project, reference) |> then(fn(a) { Ok(a.id) })
+  })
+  store.list_subscriptions(db, project.id, wanted, artifact_id) |> storage
+}
+
+/// Cancel a subscription, with a reason (the author only).
+pub fn cancel_subscription(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Subscription, Failure) {
+  use s <- then(find_subscription(db, project, reference))
+  use #(next, evt) <- then(case subscription.cancel(ctx, s, reason, glust_uuid.v7()) {
+    Ok(done) -> Ok(done)
+    Error(message) ->
+      case string.contains(message, "needs a reason") || string.contains(message, "longer than") {
+        True -> Error(Usage(message))
+        False -> Error(Refused(message))
+      }
+  })
+  store.save_subscription(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+}
+
+/// The shared runtime (spec §20): read the events since it last looked,
+/// find the artifacts new material reached, and compare each with every
+/// active subscription that is older than the material. What scores enough
+/// is recorded as an open opportunity, by the system. Runs after the
+/// commands that bring material and on `subscription check`.
+pub fn react(db: Connection, project: Project) -> Result(List(Opportunity), Failure) {
+  use cursor <- then(store.evaluated_seq(db, project.id) |> storage)
+  use last <- then(store.last_event_seq(db, project.id) |> storage)
+  use active <- then(store.list_subscriptions(db, project.id, "active", "") |> storage)
+  use touched <- then(case active, last > cursor {
+    [_, ..], True -> store.touched_since(db, project.id, cursor) |> storage
+    _, _ -> Ok([])
+  })
+  use made <- then(case touched {
+    [] -> Ok([])
+    _ -> {
+      use #(facts, inputs) <- then(opportunity_facts(db, project, []))
+      let by_id = list.fold(facts, dict.new(), fn(d, f) { dict.insert(d, f.id, f) })
+      let found =
+        list.fold(active, #([], inputs.known), fn(acc, s) {
+          case dict.get(by_id, s.artifact_id) {
+            Error(_) -> acc
+            Ok(target) ->
+              list.fold(touched, acc, fn(acc, t) {
+                let #(found, known) = acc
+                case t.1 > s.since_seq, dict.get(by_id, t.0) {
+                  True, Ok(new) ->
+                    case list.contains(known, opportunity.pair_key(target.id, new.id)) {
+                      True -> acc
+                      False ->
+                        case subscription.evaluate(s, target, new) {
+                          Some(f) -> #([f, ..found], [opportunity.pair_key(target.id, new.id), ..known])
+                          None -> acc
+                        }
+                    }
+                  _, _ -> acc
+                }
+              })
+          }
+        }).0
+        |> list.reverse
+      let system = context(kinds.System)
+      store.record_opportunities(db, project.id, found, fn(f, number) {
+        opportunity.record(system, project.id, number, f, glust_uuid.v7(), glust_uuid.v7())
+      })
+      |> storage
+    }
+  })
+  use _ <- then(store.set_evaluated_seq(db, project.id, last) |> storage)
+  Ok(made)
+}
+
+/// One line for a subscription: alias, status, the artifact and what it watches.
+pub fn subscription_line(s: Subscription) -> String {
+  subscription.alias(s)
+  <> "  "
+  <> string.pad_end(subscription.status_code(s.status), 9, " ")
+  <> " "
+  <> s.artifact_alias
+  <> " watches "
+  <> string.join(list.map(s.watch, fn(w) { w.label }), ", ")
 }

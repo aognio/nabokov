@@ -20,7 +20,7 @@ pub fn record_files() -> List(String) {
     "revisions.jsonl", "links.jsonl", "sources.jsonl", "messages.jsonl", "spans.jsonl",
     "compositions.jsonl", "entities.jsonl", "relationships.jsonl", "statements.jsonl",
     "author.jsonl", "proposals.jsonl", "policies.jsonl", "runs.jsonl", "plans.jsonl",
-    "feedback.jsonl", "candidates.jsonl", "opportunities.jsonl", "events.jsonl",
+    "feedback.jsonl", "candidates.jsonl", "opportunities.jsonl", "subscriptions.jsonl", "events.jsonl",
   ]
 }
 
@@ -142,6 +142,8 @@ pub fn readme(s: Summary) -> String {
         <> count("candidates.jsonl") <> ").",
       "- `opportunities.jsonl`: pairs of artifacts found to share entities, sources, themes or dates, with why, and whether the author accepted or dismissed them ("
         <> count("opportunities.jsonl") <> ").",
+      "- `subscriptions.jsonl`: what each artifact watches for in new material, and whether the subscription is still active ("
+        <> count("subscriptions.jsonl") <> ").",
       "- `events.jsonl`: the append-only log of every change, canon decisions included (" <> count("events.jsonl")
         <> ").",
       "- `manifest.json`: the format, the counts and a SHA-256 for every file.",

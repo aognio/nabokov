@@ -28,6 +28,7 @@ import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
 import nabokov_core/opportunity.{type Opportunity}
+import nabokov_core/subscription.{type Subscription}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1561,6 +1562,20 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "subscription numbers within counter",
+      "SELECT count(*) FROM subscriptions x JOIN counters c ON c.project_id = x.project_id WHERE x.number > c.last_subscription_number",
+      "subscriptions above their project's counter",
+    ),
+    zero(
+      db,
+      "subscriptions match events",
+      "SELECT (SELECT count(*) FROM subscriptions x WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = x.id AND e.event_type = 'SubscriptionDeclared'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'SubscriptionDeclared' AND NOT EXISTS (SELECT 1 FROM subscriptions x WHERE x.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM subscriptions x WHERE x.revision <> (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = x.id))",
+      "subscriptions without their SubscriptionDeclared event (or the other way round), or whose revision differs from their events",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2382,6 +2397,15 @@ pub fn export_lines(
         <> " 'created_at', x.created_at, 'updated_at', x.updated_at)"
         <> " FROM opportunities x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
         <> " WHERE p.value = x.first_id OR p.value = x.second_id) ORDER BY x.number",
+      )
+    "subscriptions.jsonl" ->
+      Ok(
+        "SELECT json_object('subscription_id', x.id, 'number', x.number, 'alias', printf('SUB-%06d', x.number),"
+        <> " 'artifact_id', x.artifact_id, 'artifact_alias', x.artifact_alias, 'watch', json(x.watch),"
+        <> " 'since_seq', x.since_seq, 'status', x.status, 'reason', x.reason, 'revision', x.revision,"
+        <> " 'created_by', x.created_by, 'created_at', x.created_at, 'updated_at', x.updated_at)"
+        <> " FROM subscriptions x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
+        <> " WHERE p.value = x.artifact_id) ORDER BY x.number",
       )
     "feedback.jsonl" ->
       Ok(
@@ -5076,6 +5100,221 @@ pub fn list_opportunities(db: Connection, project_id: String, status: String, ar
     )
   {
     Ok(rows) -> list.try_map(rows, opportunity_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Subscriptions (N11.6, FR-DEL-004) -------------------------------------------
+
+const subscription_columns = "id, project_id, number, artifact_id, artifact_alias, watch, since_seq, status, reason, revision, created_by, created_at, updated_at"
+
+/// The newest event's sequence number in a project, 0 when there is none.
+pub fn last_event_seq(db: Connection, project_id: String) -> Result(Int, String) {
+  case glust_sqlite.query(db, "SELECT coalesce(max(seq), 0) FROM domain_events WHERE project_id = ?", [Text(project_id)]) {
+    Ok([[Int(n)]]) -> Ok(n)
+    Ok(_) -> Error("unexpected answer for the last event")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Record a subscription with the next number. `build` gets the number.
+pub fn record_subscription(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> #(Subscription, DomainEvent),
+) -> Result(Subscription, String) {
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_subscription_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) -> {
+          let #(s, evt) = build(last + 1)
+          use _ <- sql_then(
+            glust_sqlite.execute(tx, "UPDATE counters SET last_subscription_number = ? WHERE project_id = ?", [
+              Int(last + 1),
+              Text(project_id),
+            ]),
+          )
+          use _ <- sql_then(
+            glust_sqlite.execute(
+              tx,
+              "INSERT INTO subscriptions (" <> subscription_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              [
+                Text(s.id),
+                Text(s.project_id),
+                Int(s.number),
+                Text(s.artifact_id),
+                Text(s.artifact_alias),
+                Text(json.to_string(subscription.watch_list_to_json(s.watch))),
+                Int(s.since_seq),
+                Text(subscription.status_code(s.status)),
+                Text(s.reason),
+                Int(s.revision),
+                Text(s.created_by),
+                Text(s.created_at),
+                Text(s.updated_at),
+              ],
+            ),
+          )
+          use _ <- sql_then(append(tx, evt))
+          Ok(s)
+        }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case outcome {
+    Ok(s) -> Ok(s)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a cancelled subscription and its event.
+pub fn save_subscription(db: Connection, s: Subscription, evt: DomainEvent) -> Result(Nil, String) {
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE subscriptions SET status = ?, reason = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?",
+          [
+            Text(subscription.status_code(s.status)),
+            Text(s.reason),
+            Int(s.revision),
+            Text(s.updated_at),
+            Text(s.id),
+            Int(s.revision - 1),
+          ],
+        ),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case outcome {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn subscription_of_row(row: List(Value)) -> Result(Subscription, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(artifact_id),
+      Text(artifact_alias),
+      Text(watch),
+      Int(since_seq),
+      Text(status),
+      Text(reason),
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] -> {
+      let parsed = case json_bridge.parse(watch) {
+        Ok(json.JArray(items)) -> list.try_map(items, subscription.watch_from_json)
+        _ -> Error("watch is not a list")
+      }
+      case parsed, subscription.parse_status(status) {
+        Ok(w), Ok(st) ->
+          Ok(subscription.Subscription(
+            id: id,
+            project_id: project_id,
+            number: number,
+            artifact_id: artifact_id,
+            artifact_alias: artifact_alias,
+            watch: w,
+            since_seq: since_seq,
+            status: st,
+            reason: reason,
+            revision: revision,
+            created_by: created_by,
+            created_at: created_at,
+            updated_at: updated_at,
+          ))
+        _, _ -> Error("a stored subscription is malformed")
+      }
+    }
+    _ -> Error("unexpected row in subscriptions")
+  }
+}
+
+pub fn get_subscription(db: Connection, project_id: String, reference: Reference) -> Result(Subscription, String) {
+  let #(where, value, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), subscription.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> subscription_columns <> " FROM subscriptions WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      value,
+    ])
+  {
+    Ok([row]) -> subscription_of_row(row)
+    Ok(_) -> Error("no subscription " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's subscriptions in number order; `status` and `artifact_id`
+/// "" for all.
+pub fn list_subscriptions(db: Connection, project_id: String, status: String, artifact_id: String) -> Result(List(Subscription), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> subscription_columns <> " FROM subscriptions WHERE project_id = ?1 AND (?2 = '' OR status = ?2)"
+        <> " AND (?3 = '' OR artifact_id = ?3) ORDER BY number",
+      [Text(project_id), Text(status), Text(artifact_id)],
+    )
+  {
+    Ok(rows) -> list.try_map(rows, subscription_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Where the subscription runtime stopped reading the log.
+pub fn evaluated_seq(db: Connection, project_id: String) -> Result(Int, String) {
+  case glust_sqlite.query(db, "SELECT last_evaluated_seq FROM counters WHERE project_id = ?", [Text(project_id)]) {
+    Ok([[Int(n)]]) -> Ok(n)
+    Ok(_) -> Error("the project has no counter")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+pub fn set_evaluated_seq(db: Connection, project_id: String, seq: Int) -> Result(Nil, String) {
+  case
+    glust_sqlite.execute(db, "UPDATE counters SET last_evaluated_seq = max(last_evaluated_seq, ?) WHERE project_id = ?", [
+      Int(seq),
+      Text(project_id),
+    ])
+  {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Artifacts that new material reached after `seq`: captured, revised,
+/// tagged, given a mention or a span. Each with the newest such event's
+/// sequence number, oldest first.
+pub fn touched_since(db: Connection, project_id: String, seq: Int) -> Result(List(#(String, Int)), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT t.artifact_id, max(t.seq) FROM (SELECT CASE WHEN e.event_type = 'EntityMentioned'"
+        <> " THEN json_extract(e.payload, '$.artifact_id') ELSE e.aggregate_id END AS artifact_id, e.seq AS seq"
+        <> " FROM domain_events e WHERE e.project_id = ?1 AND e.seq > ?2 AND e.event_type IN"
+        <> " ('ArtifactCaptured', 'ArtifactRevised', 'ArtifactTagged', 'ArtifactDetailsChanged', 'EntityMentioned', 'SourceSpanAttached')) t"
+        <> " JOIN artifacts a ON a.id = t.artifact_id GROUP BY t.artifact_id ORDER BY max(t.seq)",
+      [Text(project_id), Int(seq)],
+    )
+  {
+    Ok(rows) ->
+      Ok(list.filter_map(rows, fn(row) {
+        case row {
+          [Text(id), Int(n)] -> Ok(#(id, n))
+          _ -> Error(Nil)
+        }
+      }))
     Error(SqlError(message)) -> Error(message)
   }
 }

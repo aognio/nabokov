@@ -30,6 +30,7 @@ pub fn migrations() -> List(Migration) {
     Migration(21, "runs that call a model", migration_0021),
     Migration(22, "extraction candidates", migration_0022),
     Migration(23, "creative opportunities", migration_0023),
+    Migration(24, "subscriptions", migration_0024),
   ]
 }
 
@@ -556,6 +557,28 @@ CREATE INDEX plans_status ON plans(project_id, status);
 
 /// N11.5 (FR-DEL-002, FR-DEL-003): pairs of artifacts found by fixed rules,
 /// held for the author to accept or dismiss. `bases` is a JSON array.
+const migration_0024 = "
+ALTER TABLE counters ADD COLUMN last_subscription_number INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE counters ADD COLUMN last_evaluated_seq INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE subscriptions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  artifact_alias TEXT NOT NULL,
+  watch TEXT NOT NULL CHECK (json_valid(watch) AND json_type(watch) = 'array' AND json_array_length(watch) > 0),
+  since_seq INTEGER NOT NULL CHECK (since_seq >= 0),
+  status TEXT NOT NULL CHECK (status IN ('active', 'cancelled')),
+  reason TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX subscriptions_status ON subscriptions(project_id, status);
+"
+
 const migration_0023 = "
 ALTER TABLE counters ADD COLUMN last_opportunity_number INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE opportunities (

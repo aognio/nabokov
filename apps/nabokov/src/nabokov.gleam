@@ -34,6 +34,7 @@ import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
 import nabokov_core/opportunity.{type Opportunity}
+import nabokov_core/subscription.{type Subscription}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -218,6 +219,38 @@ fn run(a: Args) -> Result(String, Failure) {
         service.dismiss_opportunity(db, project, reference, args.flag_or(a, "reason", ""), context(a))
         |> result.map(fn(o) { show_opportunity(o, a) })
       })
+    ["subscription", "add", reference] ->
+      with_project(a, fn(db, project) {
+        service.declare_subscription(db, project, reference, args.all(a, "watch"), args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(s) { show_subscription(s, a) })
+      })
+    ["subscription", "list"] ->
+      with_project(a, fn(db, project) {
+        use found <- result.try(service.list_subscriptions(db, project, args.flag_or(a, "status", ""), args.flag_or(a, "about", "")))
+        case args.has(a, "json"), found {
+          True, _ -> Ok(json.to_string(json.JArray(list.map(found, subscription.snapshot))))
+          False, [] -> Ok("no subscriptions")
+          False, _ -> Ok(string.join(list.map(found, service.subscription_line), "\n"))
+        }
+      })
+    ["subscription", "get", reference] ->
+      with_project(a, fn(db, project) {
+        service.find_subscription(db, project, reference) |> result.map(fn(s) { show_subscription(s, a) })
+      })
+    ["subscription", "cancel", reference] ->
+      with_project(a, fn(db, project) {
+        service.cancel_subscription(db, project, reference, args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(s) { show_subscription(s, a) })
+      })
+    ["subscription", "check"] ->
+      with_project(a, fn(db, project) {
+        use made <- result.try(service.react(db, project))
+        case args.has(a, "json"), made {
+          True, _ -> Ok(json.to_string(json.JArray(list.map(made, opportunity.snapshot))))
+          False, [] -> Ok("no new opportunities")
+          False, _ -> Ok(string.join(list.map(made, found_line), "\n"))
+        }
+      })
     ["plan", "list"] -> with_project(a, fn(db, project) { list_plans(db, project, a) })
     ["plan", "get", reference] ->
       with_project(a, fn(db, project) {
@@ -257,7 +290,7 @@ fn run(a: Args) -> Result(String, Failure) {
       })
     ["project", "create", name] -> with_db(a, fn(db) { create_project(db, name) })
     ["project", "list"] -> with_db(a, fn(db) { list_projects(db, a) })
-    ["add"] -> with_project(a, fn(db, project) { add(db, project, a) })
+    ["add"] -> with_project(a, fn(db, project) { add(db, project, a) |> reacting(db, project, a) })
     ["get", reference] -> with_project(a, fn(db, project) { get(db, project, reference, a) })
     ["list"] -> with_project(a, fn(db, project) { list_artifacts(db, project, a) })
     ["search", ..words] ->
@@ -294,7 +327,7 @@ fn run(a: Args) -> Result(String, Failure) {
     ["show", reference, revision] ->
       with_project(a, fn(db, project) { show_revision(db, project, reference, revision, a) })
     ["tag", reference, ..tags] ->
-      with_project(a, fn(db, project) { tag(db, project, reference, tags, a) })
+      with_project(a, fn(db, project) { tag(db, project, reference, tags, a) |> reacting(db, project, a) })
     ["untag", reference, ..tags] ->
       with_project(a, fn(db, project) { untag(db, project, reference, tags, a) })
     ["tags"] -> with_project(a, fn(db, project) { tag_counts(db, project, a) })
@@ -324,7 +357,8 @@ fn run(a: Args) -> Result(String, Failure) {
     ["conversation", "show", reference] ->
       with_project(a, fn(db, project) { show_conversation(db, project, reference, a) })
     ["conversation", "list"] -> with_project(a, fn(db, project) { list_conversations(db, project, a) })
-    ["span", "add", reference] -> with_project(a, fn(db, project) { add_span(db, project, reference, a) })
+    ["span", "add", reference] ->
+      with_project(a, fn(db, project) { add_span(db, project, reference, a) |> reacting(db, project, a) })
     ["composition", "create"] -> with_project(a, fn(db, project) { create_composition(db, project, a) })
     ["composition", "list"] -> with_project(a, fn(db, project) { list_compositions(db, project, a) })
     ["composition", "show", reference] ->
@@ -371,6 +405,7 @@ fn run(a: Args) -> Result(String, Failure) {
           Ok(#(e, art)) -> Ok(artifact.alias(art) <> " now mentions " <> entity.alias(e) <> " " <> e.name)
           Error(f) -> Error(f)
         }
+        |> reacting(db, project, a)
       })
     ["entity", "unmention", reference, artifact_ref] ->
       with_project(a, fn(db, project) {
@@ -610,6 +645,13 @@ Commands:
   opportunity accept OPP [--note TEXT]   opportunity dismiss OPP --reason WHY
       the author only; nothing is linked for you, and a dismissed pair is not
       found again
+  subscription add ART [--watch theme:VALUE|ENT]... [--reason WHY]
+      ART watches for new material that carries one of its themes or
+      entities (all of them by default); new material is compared with it
+      when added, tagged, mentioned or given a span (the author only)
+  subscription list [--status active|cancelled] [--about ART]
+      subscription get SUB   subscription cancel SUB --reason WHY
+  subscription check   compare the new material now (also runs by itself)
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2422,6 +2464,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " candidates, "
     <> int.to_string(count("opportunities.jsonl"))
     <> " opportunities, "
+    <> int.to_string(count("subscriptions.jsonl"))
+    <> " subscriptions, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -3786,6 +3830,58 @@ fn show_candidate(c: Candidate, a: Args) -> String {
             candidate.Pending -> ["waiting for review: nabokov candidate keep " <> candidate.alias(c) <> " or discard it"]
             candidate.Kept -> ["kept by " <> c.decided_by <> " at " <> c.updated_at]
             candidate.Discarded -> ["discarded by " <> c.decided_by <> ": " <> c.decision]
+          },
+        ]),
+        "\n",
+      )
+  }
+}
+
+/// After a command that brought new material: let the subscriptions look
+/// at it, and say what they found (nothing is added to --json output).
+fn reacting(outcome: Result(String, Failure), db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case outcome {
+    Error(f) -> Error(f)
+    Ok(text) ->
+      case service.react(db, project) {
+        Error(_) -> Ok(text)
+        Ok([]) -> Ok(text)
+        Ok(made) ->
+          case args.has(a, "json") {
+            True -> Ok(text)
+            False -> Ok(string.join([text, ..list.map(made, found_line)], "\n"))
+          }
+      }
+  }
+}
+
+/// `found OPP-000003: HYP-000001 + RES-000004 (SUB-000001 watches theme:exile for HYP-000001)`
+fn found_line(o: Opportunity) -> String {
+  let why = case list.find(o.bases, fn(b) { b.mechanism == opportunity.Watched }) {
+    Ok(b) -> b.label
+    Error(_) -> o.explanation
+  }
+  "found " <> opportunity.alias(o) <> ": " <> o.first.alias <> " + " <> o.second.alias <> " (" <> why <> ")"
+}
+
+fn show_subscription(s: Subscription, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(subscription.snapshot(s))
+    False ->
+      string.join(
+        list.flatten([
+          [service.subscription_line(s), "declared by " <> s.created_by <> " at " <> s.created_at],
+          case s.status, s.reason {
+            subscription.Active, "" -> []
+            subscription.Active, why -> ["why: " <> why]
+            subscription.Cancelled, why -> ["cancelled at " <> s.updated_at <> ": " <> why]
+          },
+          case s.status {
+            subscription.Active -> [
+              "new material that carries a watched thing is compared with " <> s.artifact_alias
+              <> " when it arrives; matches wait in the inbox as opportunities",
+            ]
+            subscription.Cancelled -> []
           },
         ]),
         "\n",
