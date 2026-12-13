@@ -162,6 +162,15 @@ q revise "$lost" --content "Letters lost in the post, found years later."
 j subscription_check subscription check
 j subscription_list subscription list
 j subscription_get@cancelled subscription cancel SUB-000001 --reason "settled"
+# Inferences about the author (N11.4): an AI tool's guesses, with evidence;
+# one is confirmed, one rejected, and two stay held for the context package.
+j inference_get inference add --text "Prefers night scenes" --evidence 2 --as agent:samples
+q inference add --text "Long chapters" --evidence 2 --differs-from AUT-000001 --as agent:samples
+j inference_get@rejected inference reject INF-000002 --reason "I said short chapters"
+j inference_get@confirmed inference confirm INF-000001
+q inference add --text "Likes the harbour" --evidence 1 --as agent:samples
+q inference add --text "Wants long scenes" --evidence 1 --differs-from AUT-000001 --as agent:samples
+j inference_list inference list
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

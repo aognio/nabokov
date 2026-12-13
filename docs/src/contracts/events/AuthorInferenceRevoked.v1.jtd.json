@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "description": "The author, or the AI tool that made it, revoked an inference, with a reason."
+  },
+  "properties": {
+    "inference_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "revoked"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why; never empty"
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

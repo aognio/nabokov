@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "description": "The author confirmed an inference. A confirmed author item is recorded in the author's name in the same step (AuthorItemRecorded)."
+  },
+  "properties": {
+    "inference_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "confirmed"
+          ]
+        },
+        "confirmed_as": {
+          "properties": {
+            "item_id": {
+              "type": "string"
+            },
+            "alias": {
+              "type": "string",
+              "metadata": {
+                "description": "AUT-000001"
+              }
+            }
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

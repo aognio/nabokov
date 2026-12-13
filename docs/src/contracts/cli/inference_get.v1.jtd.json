@@ -1,0 +1,126 @@
+{
+  "metadata": {
+    "description": "`nabokov inference get|add|change|reject|revoke|confirm --json`: one inference about the author"
+  },
+  "properties": {
+    "inference_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "INF-000001"
+      }
+    },
+    "kind": {
+      "enum": [
+        "constraint",
+        "current_intention",
+        "long_term_intention",
+        "preference"
+      ]
+    },
+    "text": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string",
+      "metadata": {
+        "description": "where it applies; empty for the whole work"
+      }
+    },
+    "evidence": {
+      "elements": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "artifact",
+              "feedback",
+              "proposal",
+              "run"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string",
+            "metadata": {
+              "description": "IDE-000001, FBK-000001, PRP-000001 or RUN-000001"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "description": "what the inference rests on; 1 to 20 items, never empty"
+      }
+    },
+    "differs_from": {
+      "elements": {
+        "properties": {
+          "item_id": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string",
+            "metadata": {
+              "description": "AUT-000001"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "description": "confirmed author items it differs from; while one holds, the inference is left out of context packages (FR-AUT-003)"
+      }
+    },
+    "status": {
+      "enum": [
+        "confirmed",
+        "held",
+        "rejected",
+        "revoked"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "why it was rejected or revoked; empty otherwise"
+      }
+    },
+    "confirmed_as": {
+      "properties": {
+        "item_id": {
+          "type": "string"
+        },
+        "alias": {
+          "type": "string",
+          "metadata": {
+            "description": "AUT-000001"
+          }
+        }
+      },
+      "nullable": true,
+      "metadata": {
+        "description": "the confirmed item made from it; null until confirmed"
+      }
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string",
+      "metadata": {
+        "description": "the AI tool that inferred it, such as agent:helper"
+      }
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  }
+}

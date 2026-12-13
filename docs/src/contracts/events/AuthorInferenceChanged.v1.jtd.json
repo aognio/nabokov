@@ -1,0 +1,46 @@
+{
+  "metadata": {
+    "description": "The author edited a held inference. Only the fields that changed are named."
+  },
+  "properties": {
+    "inference_id": {
+      "type": "string"
+    },
+    "changed": {
+      "optionalProperties": {
+        "kind": {
+          "enum": [
+            "constraint",
+            "current_intention",
+            "long_term_intention",
+            "preference"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "differs_from": {
+          "elements": {
+            "properties": {
+              "item_id": {
+                "type": "string"
+              },
+              "alias": {
+                "type": "string",
+                "metadata": {
+                  "description": "AUT-000001"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

@@ -126,6 +126,49 @@
         "ref": "item"
       }
     },
+    "author_model": {
+      "elements": {
+        "properties": {
+          "alias": {
+            "type": "string",
+            "metadata": {
+              "description": "AUT-000001 or INF-000001"
+            }
+          },
+          "standing": {
+            "enum": [
+              "confirmed",
+              "inferred"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "constraint",
+              "current_intention",
+              "long_term_intention",
+              "preference"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "evidence": {
+            "elements": {
+              "type": "string"
+            },
+            "metadata": {
+              "description": "aliases of what an inferred item rests on; empty for a confirmed one"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "description": "confirmed author items first, then held inferences that no confirmed item overrides (FR-AUT-003); an inference left out is in omissions"
+      }
+    },
     "decisions": {
       "elements": {
         "ref": "item"

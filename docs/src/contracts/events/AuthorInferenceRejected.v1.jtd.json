@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "description": "The author rejected an inference, with a reason. The record stays, and the same text is not inferred again."
+  },
+  "properties": {
+    "inference_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "rejected"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why; never empty"
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

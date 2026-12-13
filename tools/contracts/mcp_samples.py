@@ -119,6 +119,9 @@ CALLS = [
         "motivation": "The ferry scene and the harbour log name the same night.",
         "observations": ["both mention the late ferry"], "benefit": "a link the author can follow",
         "risks": ["the dates may not match"]}),
+    ("author_infer", "author_infer", {
+        "project": P, "text": "Likes endings at night", "evidence": ["SCN-000003"], "kind": "preference",
+        "scope": "chapter endings", "differs_from": []}),
     ("context_build@tight", "context_build", {"project": P, "objective": "Write the ferry scene",
                                               "artifacts": ["SCN-000003"], "depth": 2,
                                               "max_context_tokens": 420}),

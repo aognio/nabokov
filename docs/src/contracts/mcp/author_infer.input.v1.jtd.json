@@ -1,0 +1,49 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "text": {
+      "type": "string",
+      "metadata": {
+        "description": "What you infer about the author, up to 1000 characters."
+      }
+    },
+    "evidence": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "What it rests on: artifacts by alias, number or id, or feedback (FBK-000001), proposals (PRP-000001) or runs (RUN-000001). At least 1, at most 20."
+      }
+    }
+  },
+  "optionalProperties": {
+    "kind": {
+      "type": "string",
+      "metadata": {
+        "description": "preference, current_intention, long_term_intention or constraint. Default preference."
+      }
+    },
+    "scope": {
+      "type": "string",
+      "metadata": {
+        "description": "Where it applies, such as dialogue or chapter 3. Default: the whole work."
+      }
+    },
+    "differs_from": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Confirmed author items (AUT-000001) it differs from. At most 10."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `author_infer`."
+  }
+}
