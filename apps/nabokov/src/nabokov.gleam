@@ -23,6 +23,7 @@ import glust_http
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
+import nabokov_core/author
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -243,6 +244,23 @@ fn run(a: Args) -> Result(String, Failure) {
       Error(Refused(
         "statements are not deleted: record the right one with --supersedes STM, and the old one stays readable",
       ))
+    ["author", "add"] -> with_project(a, fn(db, project) { add_author_item(db, project, a) })
+    ["author", "list"] -> with_project(a, fn(db, project) { list_author_items(db, project, a) })
+    ["author", "get", reference] ->
+      with_project(a, fn(db, project) {
+        case service.find_author_item(db, project, reference) {
+          Ok(item) -> Ok(show_author_item(item, a))
+          Error(f) -> Error(f)
+        }
+      })
+    ["author", "change", reference] -> with_project(a, fn(db, project) { change_author_item(db, project, reference, a) })
+    ["author", "remove", reference] ->
+      with_project(a, fn(db, project) {
+        case service.remove_author_item(db, project, reference, args.flag_or(a, "reason", ""), context(a)) {
+          Ok(item) -> Ok("removed " <> author.alias(item) <> "; it stays readable with author list --all")
+          Error(f) -> Error(f)
+        }
+      })
     ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
     ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
@@ -355,6 +373,11 @@ Commands:
   statement change STM [--status S] [--context TEXT] [--from DATE|--no-from]
       [--to DATE|--no-to] [--confidence N|--no-confidence] [--supports REF]...
       [--contradicts REF]... [--remove-evidence REF]...
+  author add --kind K --text TEXT [--scope WHERE]   record a confirmed
+      preference, current_intention, long_term_intention or constraint
+      (the author only)   author list [--kind K] [--all]   author get AUT
+  author change AUT [--kind K] [--text TEXT] [--scope WHERE]
+  author remove AUT [--reason TEXT]   kept, with the reason, for list --all
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2769,6 +2792,65 @@ fn show_timeline(db: Connection, project: store.Project, a: Args) -> Result(Stri
             }),
             "\n",
           ))
+      }
+  }
+}
+
+// The author model (N9.1) ------------------------------------------------------
+
+fn optional_flag(a: Args, name: String) -> Option(String) {
+  case args.flag(a, name) {
+    Ok(value) -> Some(value)
+    Error(Nil) -> None
+  }
+}
+
+fn add_author_item(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case args.flag(a, "kind"), args.flag(a, "text") {
+    Ok(kind), Ok(item_text) ->
+      case service.record_author_item(db, project, kind, item_text, args.flag_or(a, "scope", ""), context(a)) {
+        Ok(item) -> Ok(show_author_item(item, a))
+        Error(f) -> Error(f)
+      }
+    _, _ ->
+      Error(Usage(
+        "author add needs --kind (preference, current_intention, long_term_intention, constraint) and --text",
+      ))
+  }
+}
+
+fn change_author_item(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case
+    service.change_author_item(
+      db,
+      project,
+      reference,
+      optional_flag(a, "kind"),
+      optional_flag(a, "text"),
+      optional_flag(a, "scope"),
+      context(a),
+    )
+  {
+    Ok(item) -> Ok(show_author_item(item, a))
+    Error(f) -> Error(f)
+  }
+}
+
+fn show_author_item(item: author.Item, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(author.snapshot(item))
+    False -> service.author_item_line(item)
+  }
+}
+
+fn list_author_items(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.list_author_items(db, project, args.flag_or(a, "kind", ""), args.has(a, "all")) {
+    Error(f) -> Error(f)
+    Ok(items) ->
+      case args.has(a, "json"), items {
+        True, _ -> Ok(json.to_string(json.JArray(list.map(items, author.snapshot))))
+        False, [] -> Ok("no preferences, intentions or constraints yet")
+        False, _ -> Ok(string.join(list.map(items, service.author_item_line), "\n"))
       }
   }
 }

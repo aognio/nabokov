@@ -6,7 +6,8 @@
 //// ArtifactClassified, ArtifactTagged, ArtifactUntagged,
 //// CanonDecisionRecorded, ArtifactDetailsChanged (artifacts), and
 //// ArtifactLinked, ArtifactUnlinked (links). `material` does the same for
-//// sources, conversations, spans and compositions, and `codex` for
+//// sources, conversations, spans and compositions, and `codex` for the
+//// author model's items (recorded, changed, removed) and for
 //// entities (EntityCreated, EntityNamesChanged), relationships and
 //// statements (created, changed, superseded). Other events do not change
 //// these records and are skipped.
@@ -393,6 +394,7 @@ pub type Codex {
     entities: List(#(String, List(#(String, Json)))),
     relationships: List(#(String, List(#(String, Json)))),
     statements: List(#(String, List(#(String, Json)))),
+    author_items: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -400,7 +402,12 @@ pub type Codex {
 
 /// The stored codex, as snapshots by id: what `compare_codex` checks.
 pub type StoredCodex {
-  StoredCodex(entities: List(#(String, Json)), relationships: List(#(String, Json)), statements: List(#(String, Json)))
+  StoredCodex(
+    entities: List(#(String, Json)),
+    relationships: List(#(String, Json)),
+    statements: List(#(String, Json)),
+    author_items: List(#(String, Json)),
+  )
 }
 
 // Sources, conversations, spans and compositions (N5.9a) ---------------------
@@ -553,11 +560,13 @@ pub fn codex(events: List(Logged)) -> Codex {
   let entities = records(events, "entity", "EntityCreated", ["EntityNamesChanged"])
   let relationships = records(events, "relationship", "RelationshipRecorded", ["RelationshipChanged", "RelationshipSuperseded"])
   let statements = records(events, "statement", "StatementAsserted", ["StatementChanged", "StatementSuperseded"])
-  let groups = [entities, relationships, statements]
+  let author_items = records(events, "author item", "AuthorItemRecorded", ["AuthorItemChanged", "AuthorItemRemoved"])
+  let groups = [entities, relationships, statements, author_items]
   Codex(
     entities: present(entities),
     relationships: present(relationships),
     statements: present(statements),
+    author_items: present(author_items),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -623,6 +632,7 @@ fn apply_record(
         | "CompositionItemRemoved"
         | "CompositionItemAnnotated"
         | "CompositionItemPinned" -> apply_item(f, e)
+        "AuthorItemRemoved" -> set_from(f, e.payload, [#("removed", "removed"), #("revision", "revision")])
         "RelationshipSuperseded" | "StatementSuperseded" ->
           set_from(f, e.payload, [#("superseded_by", "superseded_by"), #("revision", "revision")])
         _ ->
@@ -644,6 +654,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("entity", state.entities, stored.entities),
     compare_records("relationship", state.relationships, stored.relationships),
     compare_records("statement", state.statements, stored.statements),
+    compare_records("author item", state.author_items, stored.author_items),
   ])
 }
 

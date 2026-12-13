@@ -2,6 +2,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import nabokov_core/author
 import nabokov_core/artifact.{type Artifact, NewArtifact, Tag}
 import nabokov_core/details.{Details, High}
 import nabokov_core/event.{type DomainEvent, Context}
@@ -147,6 +148,7 @@ fn codex_history() {
       entities: [#("Ilse", entity.snapshot(ilse)), #("Marek", entity.snapshot(marek))],
       relationships: [#("r1", relationship.snapshot(r1)), #("r2", relationship.snapshot(r2))],
       statements: [#("s1", statement.snapshot(s1))],
+      author_items: [],
     )
   #(stored, logged([c1, c2, c3, c4, c5, c6, c7, c8, c9]))
 }
@@ -182,7 +184,7 @@ pub fn codex_events_out_of_order_are_reported_test() {
   let assert True = string.contains(difference, "CHR-000002: stored but no event created it")
   // A change with no creation is a problem with that event.
   let orphan = [Logged(1, "StatementChanged", "s9", JObject([#("changed", JObject([])), #("revision", json.JInt(2))]))]
-  let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], []))
+  let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], [], []))
   let assert True = string.contains(problem, "changes a statement that no event created")
 }
 
@@ -218,4 +220,17 @@ pub fn replay_rebuilds_a_composition_test() {
   let assert [difference] =
     replay.compare_material(state, replay.StoredMaterial([], [], [], [#("k1", swapped)]))
   let assert True = string.contains(difference, "CMP-000001: items is")
+}
+
+pub fn replay_rebuilds_author_items_test() {
+  let assert Ok(#(item, a1)) = author.record(ctx(), "p1", 1, author.Preference, "Short chapters.", "", "u1", "a1")
+  let assert Ok(#(item, a2)) =
+    author.change(ctx(), item, author.Change(None, Some("Short chapters, long scenes."), Some("structure")), "a2")
+  let assert Ok(#(item, a3)) = author.remove(ctx(), item, "Changed my mind.", "a3")
+  let state = replay.codex(logged([a1, a2, a3]))
+  let assert 3 = state.applied
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(item))]))
+  let assert [difference] =
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(author.Item(..item, removed: None)))]))
+  let assert True = string.contains(difference, "AUT-000001: removed is null but the events give \"Changed my mind.\"")
 }

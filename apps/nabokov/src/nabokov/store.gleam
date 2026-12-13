@@ -10,6 +10,7 @@ import nabokov/json_bridge
 import nabokov/schema
 import nabokov/search_query
 import nabokov_core/artifact.{type Artifact, Artifact, DatedReference}
+import nabokov_core/author
 import nabokov_core/composition.{type Composition, Composition}
 import nabokov_core/conversation.{type Imported, type Message}
 import nabokov_core/dates
@@ -1425,6 +1426,20 @@ pub fn doctor(db: Connection) -> List(Finding) {
         <> " + (SELECT count(*) FROM statements s WHERE s.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type IN ('StatementChanged', 'StatementSuperseded')))"
         <> " + (SELECT count(*) FROM statements s WHERE coalesce(s.superseded_by, '') <> coalesce((SELECT json_extract(e.payload, '$.superseded_by') FROM domain_events e WHERE e.aggregate_id = s.id AND e.event_type = 'StatementSuperseded'), ''))",
       "statements without their StatementAsserted event (or the other way round), or whose revision or replacement differs from their events",
+    ),
+    zero(
+      db,
+      "author item numbers within counter",
+      "SELECT count(*) FROM author_items a JOIN counters c ON c.project_id = a.project_id WHERE a.number > c.last_author_item_number",
+      "author items above their project's counter",
+    ),
+    zero(
+      db,
+      "author items match events",
+      "SELECT (SELECT count(*) FROM author_items a WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = a.id AND e.event_type = 'AuthorItemRecorded'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'AuthorItemRecorded' AND NOT EXISTS (SELECT 1 FROM author_items a WHERE a.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM author_items a WHERE a.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = a.id AND e.event_type IN ('AuthorItemChanged', 'AuthorItemRemoved')))",
+      "author items without their AuthorItemRecorded event (or the other way round), or whose revision differs from their events",
     ),
     zero(
       db,
@@ -3297,5 +3312,161 @@ pub fn dated_artifacts(db: Connection, project_id: String, entity_id: Option(Str
   {
     Error(SqlError(message)) -> Error(message)
     Ok(rows) -> all_artifacts(rows, [])
+  }
+}
+
+// The author model (N9.1) ------------------------------------------------------
+
+/// Record an author item with the project's next number, and its event.
+pub fn create_author_item(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(author.Item, DomainEvent), String),
+) -> Result(author.Item, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_author_item_number FROM counters WHERE project_id = ?", [Text(project_id)])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(item, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_author_item_number = ? WHERE project_id = ?", [
+                  Int(item.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO author_items (id, project_id, number, kind, text, scope, removed, revision, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(item.id),
+                    Text(item.project_id),
+                    Int(item.number),
+                    Text(author.kind_code(item.kind)),
+                    Text(item.text),
+                    Text(item.scope),
+                    maybe_text(item.removed),
+                    Int(item.revision),
+                    Text(item.created_by),
+                    Text(item.created_at),
+                    Text(item.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(append(tx, evt))
+              Ok(item)
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(item) -> Ok(item)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a changed or removed author item and its event.
+pub fn save_author_item(db: Connection, item: author.Item, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE author_items SET kind = ?, text = ?, scope = ?, removed = ?, revision = ?, updated_at = ? WHERE id = ?",
+          [
+            Text(author.kind_code(item.kind)),
+            Text(item.text),
+            Text(item.scope),
+            maybe_text(item.removed),
+            Int(item.revision),
+            Text(item.updated_at),
+            Text(item.id),
+          ],
+        ),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+const author_item_columns = "id, project_id, number, kind, text, scope, removed, revision, created_by, created_at, updated_at"
+
+fn author_item_of_row(row: List(Value)) -> Result(author.Item, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(kind),
+      Text(item_text),
+      Text(scope),
+      removed,
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case author.parse_kind(kind), removed {
+        Ok(k), Null -> Ok(author.Item(id, project_id, number, k, item_text, scope, None, revision, created_by, created_at, updated_at))
+        Ok(k), Text(why) ->
+          Ok(author.Item(id, project_id, number, k, item_text, scope, Some(why), revision, created_by, created_at, updated_at))
+        _, _ -> Error("a stored author item is malformed")
+      }
+    _ -> Error("unexpected row in author_items")
+  }
+}
+
+pub fn get_author_item(db: Connection, project_id: String, reference: Reference) -> Result(author.Item, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), author.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> author_item_columns <> " FROM author_items WHERE project_id = ? AND " <> where,
+      [Text(project_id), key],
+    )
+  {
+    Ok([row]) -> author_item_of_row(row)
+    Ok(_) -> Error("no author item " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's author items in number order: of one kind (a stored code)
+/// or all, and with or without removed ones.
+pub fn list_author_items(
+  db: Connection,
+  project_id: String,
+  kind: Option(String),
+  include_removed: Bool,
+) -> Result(List(author.Item), String) {
+  let #(kind_sql, params) = case kind {
+    Some(k) -> #(" AND kind = ?", [Text(project_id), Text(k)])
+    None -> #("", [Text(project_id)])
+  }
+  let removed_sql = case include_removed {
+    True -> ""
+    False -> " AND removed IS NULL"
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> author_item_columns <> " FROM author_items WHERE project_id = ?" <> kind_sql <> removed_sql <> " ORDER BY number",
+      params,
+    )
+  {
+    Ok(rows) -> list.try_map(rows, author_item_of_row)
+    Error(SqlError(message)) -> Error(message)
   }
 }

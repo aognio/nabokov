@@ -846,8 +846,8 @@ check "timeline needs a known world" "$(code "$n" timeline --world mars "${ent[@
 check "timeline needs a known entity" "$(code "$n" timeline --entity CHR-000099 "${ent[@]}")" 1
 # Replay of the codex (N5.9a, FR-EVT-005): entities, relationships and
 # statements rebuild from their events; a row changed by hand is named.
-check "replay rebuilds the codex" "$("$n" doctor --replay --db "$tmp/ent.db" | grep '^ok    replay matches' | grep -o '[0-9]* entities, [0-9]* relationships and [0-9]* statements')" \
-  "$(python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('%d entities, %d relationships and %d statements' % tuple(c.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('entities','relationships','statements')))" "$tmp/ent.db")"
+check "replay rebuilds the codex" "$("$n" doctor --replay --db "$tmp/ent.db" | grep '^ok    replay matches' | grep -o '[0-9]* entities, [0-9]* relationships, [0-9]* statements')" \
+  "$(python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('%d entities, %d relationships, %d statements' % tuple(c.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('entities','relationships','statements')))" "$tmp/ent.db")"
 cp "$tmp/ent.db" "$tmp/codex-tampered.db"
 python3 -I - "$tmp/codex-tampered.db" <<'PY'
 import sqlite3, sys

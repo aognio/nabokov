@@ -21,6 +21,7 @@ pub fn migrations() -> List(Migration) {
     Migration(12, "entities", migration_0012),
     Migration(13, "relationships", migration_0013),
     Migration(14, "statements", migration_0014),
+    Migration(15, "author model", migration_0015),
   ]
 }
 
@@ -423,5 +424,23 @@ CREATE TABLE statement_evidence (
   PRIMARY KEY (statement_id, position),
   UNIQUE (statement_id, artifact_id),
   UNIQUE (statement_id, source_id)
+);
+"
+
+const migration_0015 = "
+ALTER TABLE counters ADD COLUMN last_author_item_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE author_items (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('preference', 'current_intention', 'long_term_intention', 'constraint')),
+  text TEXT NOT NULL CHECK (length(text) > 0),
+  scope TEXT NOT NULL,
+  removed TEXT,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
 );
 "

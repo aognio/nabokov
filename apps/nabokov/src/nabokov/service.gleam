@@ -16,6 +16,7 @@ import glust_uuid
 import nabokov/json_bridge
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
+import nabokov_core/author
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
@@ -1488,9 +1489,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.entities))
                 <> " entities, "
                 <> int.to_string(list.length(stored.relationships))
-                <> " relationships and "
+                <> " relationships, "
                 <> int.to_string(list.length(stored.statements))
-                <> " statements)",
+                <> " statements and "
+                <> int.to_string(list.length(stored.author_items))
+                <> " author items)",
               )
             differences ->
               store.Fault(
@@ -1524,10 +1527,12 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use statements <- result_try(
         store.list_statements(db, p.id, store.StatementFilter(None, None, None, None, True)),
       )
+      use items <- result_try(store.list_author_items(db, p.id, None, True))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
         list.map(statements, fn(s) { #(s.id, statement.snapshot(s)) }),
+        list.map(items, fn(i) { #(i.id, author.snapshot(i)) }),
       ))
     }),
   )
@@ -1535,6 +1540,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     entities: list.flat_map(parts, fn(p) { p.0 }),
     relationships: list.flat_map(parts, fn(p) { p.1 }),
     statements: list.flat_map(parts, fn(p) { p.2 }),
+    author_items: list.flat_map(parts, fn(p) { p.3 }),
   ))
 }
 
@@ -2901,4 +2907,129 @@ pub fn timeline_json(e: timeline.Entry) -> json.Json {
     #("label", json.JString(e.label)),
     #("status", json.JString(kinds.epistemic_code(e.status))),
   ])
+}
+
+// The author model (N9.1, FR-AUT-001) ---------------------------------------------
+
+/// Record a preference, intention or constraint. `kind` is a code as typed.
+pub fn record_author_item(
+  db: Connection,
+  project: Project,
+  kind: String,
+  item_text: String,
+  scope: String,
+  ctx: Context,
+) -> Result(author.Item, Failure) {
+  use k <- then(author.parse_kind(kind) |> usage_error)
+  let id = glust_uuid.v7()
+  let event_id = glust_uuid.v7()
+  use _ <- then(author_rule(author.record(ctx, project.id, 1, k, item_text, scope, id, event_id), ctx))
+  case
+    store.create_author_item(db, project.id, fn(number) {
+      author.record(ctx, project.id, number, k, item_text, scope, id, event_id)
+    })
+  {
+    Ok(item) -> Ok(item)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// An agent asking to speak for the author is refused; anything else wrong
+/// with the request is a usage error.
+fn author_rule(outcome: Result(a, String), ctx: Context) -> Result(a, Failure) {
+  case outcome, ctx.actor {
+    Ok(value), _ -> Ok(value)
+    Error(message), kinds.Author -> Error(Usage(message))
+    Error(message), _ -> Error(Refused(message))
+  }
+}
+
+/// Find an author item by `AUT-000001`, `1` or its id.
+pub fn find_author_item(db: Connection, project: Project, reference: String) -> Result(author.Item, Failure) {
+  case author.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get_author_item(db, project.id, r) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+/// Change an item's kind, text or scope; None leaves a part as it is.
+pub fn change_author_item(
+  db: Connection,
+  project: Project,
+  reference: String,
+  kind: Option(String),
+  item_text: Option(String),
+  scope: Option(String),
+  ctx: Context,
+) -> Result(author.Item, Failure) {
+  use item <- then(find_author_item(db, project, reference))
+  use k <- then(case kind {
+    Some(code) -> author.parse_kind(code) |> usage_error |> then(fn(k) { Ok(Some(k)) })
+    None -> Ok(None)
+  })
+  use #(changed, evt) <- then(
+    author_rule(author.change(ctx, item, author.Change(k, item_text, scope), glust_uuid.v7()), ctx),
+  )
+  case store.save_author_item(db, changed, evt) {
+    Ok(Nil) -> Ok(changed)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Mark an item removed, keeping it and the reason.
+pub fn remove_author_item(
+  db: Connection,
+  project: Project,
+  reference: String,
+  reason: String,
+  ctx: Context,
+) -> Result(author.Item, Failure) {
+  use item <- then(find_author_item(db, project, reference))
+  use #(removed, evt) <- then(case author.remove(ctx, item, reason, glust_uuid.v7()) {
+    Ok(pair) -> Ok(pair)
+    Error(message) -> Error(Refused(message))
+  })
+  case store.save_author_item(db, removed, evt) {
+    Ok(Nil) -> Ok(removed)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// A project's author items; `kind` is a code or "" for every kind.
+pub fn list_author_items(
+  db: Connection,
+  project: Project,
+  kind: String,
+  include_removed: Bool,
+) -> Result(List(author.Item), Failure) {
+  use wanted <- then(case string.trim(kind) {
+    "" -> Ok(None)
+    code -> author.parse_kind(code) |> usage_error |> then(fn(k) { Ok(Some(author.kind_code(k))) })
+  })
+  case store.list_author_items(db, project.id, wanted, include_removed) {
+    Ok(items) -> Ok(items)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// One line for an item: `AUT-000001  preference  (dialogue)  text`.
+pub fn author_item_line(item: author.Item) -> String {
+  author.alias(item)
+  <> "  "
+  <> string.pad_end(author.kind_code(item.kind), 19, " ")
+  <> "  "
+  <> case item.scope {
+    "" -> ""
+    s -> "(" <> s <> ")  "
+  }
+  <> item.text
+  <> case item.removed {
+    Some("") -> "  [removed]"
+    Some(why) -> "  [removed: " <> why <> "]"
+    None -> ""
+  }
 }
