@@ -149,22 +149,6 @@ pub fn parse_canon(code: String) -> Result(CanonStatus, String) {
   }
 }
 
-pub type AutonomyLevel {
-  ManualOnly
-  SuggestOnly
-  ApprovalRequired
-  AutomaticallyAllowed
-}
-
-pub fn autonomy_code(level: AutonomyLevel) -> String {
-  case level {
-    ManualOnly -> "manual_only"
-    SuggestOnly -> "suggest_only"
-    ApprovalRequired -> "approval_required"
-    AutomaticallyAllowed -> "automatically_allowed"
-  }
-}
-
 /// Who performed an operation. ANNE-P015: only the author decides canon.
 pub type Actor {
   Author
