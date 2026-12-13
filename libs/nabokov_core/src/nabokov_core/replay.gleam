@@ -5,7 +5,9 @@
 //// Supported event types: ArtifactCaptured, ArtifactRevised,
 //// ArtifactClassified, ArtifactTagged, ArtifactUntagged,
 //// CanonDecisionRecorded, ArtifactDetailsChanged (artifacts), and
-//// ArtifactLinked, ArtifactUnlinked (links). Other events do not change
+//// ArtifactLinked, ArtifactUnlinked (links). `codex` does the same for
+//// entities (EntityCreated, EntityNamesChanged), relationships and
+//// statements (created, changed, superseded). Other events do not change
 //// these records and are skipped.
 
 import gleam/int
@@ -376,4 +378,184 @@ fn short(text: String) -> String {
     True -> string.slice(text, 0, 57) <> "..."
     False -> text
   }
+}
+
+// The codex: entities, relationships and statements (N5.9a) ----------------
+//
+// Each record starts from the full snapshot in its creation event; later
+// events set fields. Mentions are checked by the doctor's "mentions match
+// events" query, so they are not folded here.
+
+/// The codex rebuilt from events: each record by id with its fields.
+pub type Codex {
+  Codex(
+    entities: List(#(String, List(#(String, Json)))),
+    relationships: List(#(String, List(#(String, Json)))),
+    statements: List(#(String, List(#(String, Json)))),
+    applied: Int,
+    problems: List(#(Int, String)),
+  )
+}
+
+/// The stored codex, as snapshots by id: what `compare_codex` checks.
+pub type StoredCodex {
+  StoredCodex(entities: List(#(String, Json)), relationships: List(#(String, Json)), statements: List(#(String, Json)))
+}
+
+pub fn codex(events: List(Logged)) -> Codex {
+  let entities = records(events, "entity", "EntityCreated", ["EntityNamesChanged"])
+  let relationships = records(events, "relationship", "RelationshipRecorded", ["RelationshipChanged", "RelationshipSuperseded"])
+  let statements = records(events, "statement", "StatementAsserted", ["StatementChanged", "StatementSuperseded"])
+  let groups = [entities, relationships, statements]
+  Codex(
+    entities: present(entities),
+    relationships: present(relationships),
+    statements: present(statements),
+    applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
+    problems: groups
+      |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
+      |> list.sort(fn(x, y) { int.compare(x.0, y.0) }),
+  )
+}
+
+fn present(groups: List(Group(#(String, List(#(String, Json)))))) -> List(#(String, List(#(String, Json)))) {
+  list.filter_map(groups, fn(g) { option.to_result(g.0, Nil) })
+}
+
+fn records(
+  events: List(Logged),
+  noun: String,
+  created: String,
+  changes: List(String),
+) -> List(Group(#(String, List(#(String, Json))))) {
+  events
+  |> list.filter(fn(e) { e.event_type == created || list.contains(changes, e.event_type) })
+  |> list.sort(fn(x, y) { by_key_then_seq(x.aggregate_id, x.seq, y.aggregate_id, y.seq) })
+  |> list.chunk(fn(e) { e.aggregate_id })
+  |> list.map(fn(group) {
+    let id = case group {
+      [first, ..] -> first.aggregate_id
+      [] -> ""
+    }
+    let #(fields, applied, problems) =
+      list.fold(group, #(None, 0, []), fn(acc, e) {
+        let #(fields, applied, problems) = acc
+        case apply_record(noun, created, fields, e) {
+          Ok(next) -> #(Some(next), applied + 1, problems)
+          Error(message) -> #(fields, applied, [describe(e, message), ..problems])
+        }
+      })
+    #(option.map(fields, fn(f) { #(id, f) }), applied, list.reverse(problems))
+  })
+}
+
+fn apply_record(
+  noun: String,
+  created: String,
+  fields: Option(List(#(String, Json))),
+  e: Logged,
+) -> Result(List(#(String, Json)), String) {
+  case e.event_type == created, fields {
+    True, Some(_) -> Error("creates a " <> noun <> " that an earlier event created")
+    True, None ->
+      case e.payload {
+        JObject(snapshot) -> Ok(snapshot)
+        _ -> Error("payload is not an object")
+      }
+    False, None -> Error("changes a " <> noun <> " that no event created")
+    False, Some(f) ->
+      case e.event_type {
+        "EntityNamesChanged" ->
+          case get(e.payload, "added"), get(e.payload, "removed"), get_list(f, "names") {
+            Ok(JArray(added)), Ok(JArray(removed)), Ok(names) ->
+              Ok(set(f, "names", JArray(list.append(list.filter(names, fn(n) { !list.contains(removed, n) }), added))))
+            _, _, _ -> Error("no added or removed names")
+          }
+        "RelationshipSuperseded" | "StatementSuperseded" ->
+          set_from(f, e.payload, [#("superseded_by", "superseded_by"), #("revision", "revision")])
+        _ ->
+          case get(e.payload, "changed") {
+            Ok(JObject(changed)) ->
+              set_from(list.fold(changed, f, fn(acc, c) { set(acc, c.0, c.1) }), e.payload, [#("revision", "revision")])
+            _ -> Error("no changed object")
+          }
+      }
+  }
+}
+
+/// Every difference between the rebuilt codex and the stored one. Times of
+/// the last change are not compared: no event carries them. Names and
+/// evidence compare as sets. An empty list means replay matches.
+pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
+  list.flatten([
+    list.map(state.problems, fn(p) { p.1 }),
+    compare_records("entity", state.entities, stored.entities),
+    compare_records("relationship", state.relationships, stored.relationships),
+    compare_records("statement", state.statements, stored.statements),
+  ])
+}
+
+fn compare_records(
+  noun: String,
+  rebuilt: List(#(String, List(#(String, Json)))),
+  stored: List(#(String, Json)),
+) -> List(String) {
+  side_by_side(rebuilt, stored)
+  |> list.flat_map(fn(item) {
+    let #(id, replayed, kept) = item
+    case replayed, kept {
+      Some(_), None -> [noun <> " " <> id <> ": in the events but not stored"]
+      None, Some(s) -> [label(noun, s, id) <> ": stored but no event created it"]
+      Some(replayed), Some(JObject(fields) as snapshot) -> {
+        let a = comparable(replayed)
+        let b = comparable(fields)
+        case a == b {
+          True -> []
+          False ->
+            list.append(a, b)
+            |> list.map(fn(f) { f.0 })
+            |> list.unique
+            |> list.sort(string.compare)
+            |> list.filter_map(fn(field) {
+              let x = value_of(a, field)
+              let y = value_of(b, field)
+              case x == y {
+                True -> Error(Nil)
+                False ->
+                  Ok(
+                    label(noun, snapshot, id)
+                    <> ": "
+                    <> field
+                    <> " is "
+                    <> short(json.to_string(y))
+                    <> " but the events give "
+                    <> short(json.to_string(x)),
+                  )
+              }
+            })
+        }
+      }
+      _, _ -> [noun <> " " <> id <> ": stored state is not an object"]
+    }
+  })
+}
+
+fn label(noun: String, snapshot: Json, id: String) -> String {
+  case get(snapshot, "alias") {
+    Ok(JString(alias)) -> alias
+    _ -> noun <> " " <> id
+  }
+}
+
+fn comparable(fields: List(#(String, Json))) -> List(#(String, Json)) {
+  fields
+  |> list.filter(fn(f) { f.0 != "updated_at" })
+  |> list.map(fn(f) {
+    case f.0, f.1 {
+      "names", JArray(items) | "evidence", JArray(items) ->
+        #(f.0, JArray(list.map(list.sort(list.unique(list.map(items, json.to_string)), string.compare), JString)))
+      _, _ -> f
+    }
+  })
+  |> list.sort(fn(x, y) { string.compare(x.0, y.0) })
 }

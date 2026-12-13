@@ -1455,19 +1455,34 @@ pub fn replay_check(db: Connection) -> store.Finding {
         })
       case parsed {
         Error(message) -> store.Fault(check, message)
-        Ok(events) -> {
+        Ok(events) ->
+          case stored_codex(db) {
+            Error(message) -> store.Fault(check, message)
+            Ok(stored) -> {
           let state = replay.run(events)
-          case replay.compare(state, list.map(artifacts, fn(a) { #(a.id, artifact.snapshot(a)) }), links) {
+          let codex = replay.codex(events)
+          case
+            list.append(
+              replay.compare(state, list.map(artifacts, fn(a) { #(a.id, artifact.snapshot(a)) }), links),
+              replay.compare_codex(codex, stored),
+            )
+          {
             [] ->
               store.Passed(
                 check
                 <> " ("
-                <> int.to_string(state.applied)
+                <> int.to_string(state.applied + codex.applied)
                 <> " events rebuilt "
                 <> int.to_string(list.length(artifacts))
-                <> " artifacts and "
+                <> " artifacts, "
                 <> int.to_string(list.length(links))
-                <> " links)",
+                <> " links, "
+                <> int.to_string(list.length(stored.entities))
+                <> " entities, "
+                <> int.to_string(list.length(stored.relationships))
+                <> " relationships and "
+                <> int.to_string(list.length(stored.statements))
+                <> " statements)",
               )
             differences ->
               store.Fault(
@@ -1481,9 +1496,44 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 },
               )
           }
-        }
+            }
+          }
       }
     }
+  }
+}
+
+/// Every entity, relationship and statement in every project, as the
+/// snapshots their events carry, for the replay check.
+fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
+  use projects <- result_try(store.list_projects(db))
+  use parts <- result_try(
+    list.try_map(projects, fn(p) {
+      use entities <- result_try(store.list_entities(db, p.id, ""))
+      use relationships <- result_try(
+        store.list_relationships(db, p.id, store.RelationshipFilter(None, None, None, True)),
+      )
+      use statements <- result_try(
+        store.list_statements(db, p.id, store.StatementFilter(None, None, None, None, True)),
+      )
+      Ok(#(
+        list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
+        list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
+        list.map(statements, fn(s) { #(s.id, statement.snapshot(s)) }),
+      ))
+    }),
+  )
+  Ok(replay.StoredCodex(
+    entities: list.flat_map(parts, fn(p) { p.0 }),
+    relationships: list.flat_map(parts, fn(p) { p.1 }),
+    statements: list.flat_map(parts, fn(p) { p.2 }),
+  ))
+}
+
+fn result_try(r: Result(a, String), next: fn(a) -> Result(b, String)) -> Result(b, String) {
+  case r {
+    Ok(v) -> next(v)
+    Error(e) -> Error(e)
   }
 }
 

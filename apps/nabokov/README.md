@@ -44,7 +44,7 @@ nabokov events --artifact 1
 nabokov untag 1 theme:loss && nabokov tags --facet character
 nabokov set 1 --importance high --editorial drafted --language es-PE --metadata '{"pov":"Vera"}'
 nabokov set 1 --language ""   # an empty value clears a detail
-nabokov doctor --replay   # also rebuild artifacts and links from the event log
+nabokov doctor --replay   # also rebuild artifacts, links and the codex from the event log
 nabokov export lighthouse-export --exclude-private   # plain files, readable without Nabokov
 nabokov backup nabokov-2026-12-11.db
 nabokov restore nabokov-2026-12-11.db --force   # keeps the old file
@@ -205,9 +205,8 @@ artifacts to that entity instead. `entity get` shows each attached artifact
 and how it was attached (`author`, `agent:NAME`, or `tag:character:Ilse`).
 
 Entities are in the project export (`entities.jsonl`), and AI clients use
-them over MCP (`entity_get`, `entity_create`, `entity_mention`). Not built
-yet: entities in `doctor --replay` (N5.9a), and web pages for entities
-(N8.6).
+them over MCP (`entity_get`, `entity_create`, `entity_mention`), the web
+view has codex pages, and `doctor --replay` rebuilds them from events.
 
 ## Relationships
 
@@ -243,8 +242,9 @@ reader takes `key: value` lines, `- item` lists and `[a, b]` lists, and
 refuses anything else (nested values, anchors, block text, unknown keys)
 with the line number. A file is checked whole before anything is saved.
 `entity get` lists an entity's relationships. Relationships are in the
-export (`relationships.jsonl`) and in `doctor`. Not built yet: relationship
-tools over MCP (N8.2a), and relationships in `doctor --replay` (N5.9a).
+export (`relationships.jsonl`), in `doctor` and `doctor --replay`, and AI
+clients use them over MCP (`relationship_create`, `relationship_get`,
+`relationship_list`).
 
 ## Statements
 
@@ -270,9 +270,9 @@ nabokov statement search "private room"      statement get STM-000003 [--json]
 Worlds, dates, statuses and confidence work as for relationships. Search
 looks in predicates, values and context notes; ASCII letters match in any
 case. `entity get` lists the statements an entity is in. Statements are in
-the export (`statements.jsonl`) and in `doctor`. Not built yet: statement
-tools over MCP (N8.2a), statements in `doctor --replay` (N5.9a), and
-listing contradictions (FR-STM-005, M5).
+the export (`statements.jsonl`), in `doctor` and `doctor --replay`, and AI
+clients use them over MCP (`statement_create`, `statement_get`,
+`statement_search`). Not built yet: listing contradictions (FR-STM-005, M5).
 
 ## Timeline
 
@@ -332,8 +332,9 @@ refused.
 
 Every change is an event, and the tables are the current state those events
 lead to. `doctor --replay` checks that this is still true: it plays the
-events for captures, revisions, kinds, canon decisions, details, tags and
-links, and compares the result with the stored rows. A row changed behind
+events for captures, revisions, kinds, canon decisions, details, tags,
+links, entities and their names, relationships and statements, and compares
+the result with the stored rows. A row changed behind
 Nabokov's back shows up like this:
 
 ```text
@@ -341,7 +342,8 @@ FAIL  replay matches stored state: 1 differences: SCN-000001: title is "Changed 
 ```
 
 Plain `doctor` stays fast and does not replay. Conversations, sources,
-spans, compositions and entities are not replayed yet (task N5.9a); doctor checks entities against their events.
+spans and compositions are not replayed yet (task N5.9a); mentions are
+checked by plain `doctor` against their last event.
 
 `doctor` opens the database read-only, so a check never changes the file:
 `doctor --db backup.db` leaves a backup exactly as it was, and a path with no

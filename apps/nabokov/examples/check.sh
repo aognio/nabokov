@@ -831,6 +831,24 @@ check "timeline of one character" "$("$n" timeline --entity CHR-000001 "${ent[@]
 check "timeline of an empty world" "$("$n" timeline --world reader "${ent[@]}")" "nothing dated yet"
 check "timeline needs a known world" "$(code "$n" timeline --world mars "${ent[@]}")" 2
 check "timeline needs a known entity" "$(code "$n" timeline --entity CHR-000099 "${ent[@]}")" 1
+# Replay of the codex (N5.9a, FR-EVT-005): entities, relationships and
+# statements rebuild from their events; a row changed by hand is named.
+check "replay rebuilds the codex" "$("$n" doctor --replay --db "$tmp/ent.db" | grep '^ok    replay matches' | grep -o '[0-9]* entities, [0-9]* relationships and [0-9]* statements')" \
+  "$(python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('%d entities, %d relationships and %d statements' % tuple(c.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('entities','relationships','statements')))" "$tmp/ent.db")"
+cp "$tmp/ent.db" "$tmp/codex-tampered.db"
+python3 -I - "$tmp/codex-tampered.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE entities SET notes = 'Edited by hand' WHERE number = 1")
+db.execute("UPDATE relationships SET context = 'Edited by hand' WHERE number = 1")
+db.execute("UPDATE statements SET status = 'author_confirmed' WHERE number = 1")
+db.commit()
+PY
+codex_fault="$("$n" doctor --replay --db "$tmp/codex-tampered.db" | grep '^FAIL  replay')"
+check "replay finds an entity changed by hand" "$(echo "$codex_fault" | grep -o ': notes is "Edited by hand" but the events give' | head -1)" ': notes is "Edited by hand" but the events give'
+check "replay finds a relationship changed by hand" "$(echo "$codex_fault" | grep -o 'REL-000001: context is "Edited by hand"')" 'REL-000001: context is "Edited by hand"'
+check "replay finds a statement changed by hand" "$(echo "$codex_fault" | grep -o 'STM-000001: status is "author_confirmed"')" 'STM-000001: status is "author_confirmed"'
+check "the plain doctor misses those edits" "$(code "$n" doctor --db "$tmp/codex-tampered.db")" 0
 
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.

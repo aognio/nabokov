@@ -6,7 +6,12 @@ import nabokov_core/details.{Details, High}
 import nabokov_core/event.{type DomainEvent, Context}
 import nabokov_core/link.{Supports}
 import nabokov_core/kinds.{Approved, Author, Candidate, Idea, NotApplicable, SceneDraft, Unverified}
+import nabokov_core/entity
+import nabokov_core/json.{JObject, JString}
+import nabokov_core/relationship
 import nabokov_core/replay.{Logged}
+import nabokov_core/statement
+import nabokov_core/world
 
 // Synthetic demo text only.
 fn ctx() {
@@ -74,4 +79,107 @@ pub fn links_open_and_close_test() {
   let assert ["link l1: stored open but the events leave it closed"] = replay.compare(state, [], [#("l1", True)])
   let assert [twice] = replay.compare(replay.run(logged([opened, closed, closed])), [], [#("l1", False)])
   let assert True = string.contains(twice, "closes link l1 twice")
+}
+
+// The codex (N5.9a) -----------------------------------------------------------
+
+fn character(name: String, number: Int) {
+  let assert Ok(#(e, evt)) =
+    entity.create(ctx(), "p1", number, entity.Draft(entity.Character, name, entity.Fictional, [], "", None), name, "ev-" <> name)
+  #(e, evt)
+}
+
+fn rel_draft(subject, object, predicate: String) {
+  relationship.Draft(
+    subject: subject,
+    predicate: predicate,
+    object: object,
+    direction: relationship.OneWay,
+    context: "",
+    valid_from: None,
+    valid_to: None,
+    world: world.Fiction,
+    believer: None,
+    status: Unverified,
+    evidence: [],
+    confidence: None,
+  )
+}
+
+/// Two characters with a renamed one, a changed and superseded
+/// relationship, and a changed statement: the records and their events.
+fn codex_history() {
+  let #(ilse, c1) = character("Ilse", 1)
+  let #(marek, c2) = character("Marek", 2)
+  let assert Ok(#(ilse, c3)) =
+    entity.change_names(ctx(), ilse, [entity.Name(entity.Alias, "the keeper's niece")], [], "c3")
+  let assert Ok(#(r1, c4)) = relationship.create(ctx(), "p1", 1, rel_draft(ilse, marek, "knows"), "r1", "c4")
+  let assert Ok(#(r1, c5)) = relationship.change(ctx(), r1, [relationship.SetStatus(kinds.Hypothetical)], "c5")
+  let assert Ok(#(r2, c6)) = relationship.create(ctx(), "p1", 2, rel_draft(ilse, marek, "distrusts"), "r2", "c6")
+  let assert Ok(#(r1, c7)) = relationship.supersede(ctx(), r1, r2, "c7")
+  let assert Ok(#(s1, c8)) =
+    statement.create(
+      ctx(),
+      "p1",
+      1,
+      statement.Draft(
+        subject: ilse,
+        predicate: "keeps",
+        object: statement.DraftValue("a ledger"),
+        negated: False,
+        world: world.Fiction,
+        believer: None,
+        context: "",
+        valid_from: None,
+        valid_to: None,
+        status: Unverified,
+        evidence: [],
+        confidence: None,
+      ),
+      "s1",
+      "c8",
+    )
+  let assert Ok(#(s1, c9)) = statement.change(ctx(), s1, [statement.SetContext("after the storm")], "c9")
+  let stored =
+    replay.StoredCodex(
+      entities: [#("Ilse", entity.snapshot(ilse)), #("Marek", entity.snapshot(marek))],
+      relationships: [#("r1", relationship.snapshot(r1)), #("r2", relationship.snapshot(r2))],
+      statements: [#("s1", statement.snapshot(s1))],
+    )
+  #(stored, logged([c1, c2, c3, c4, c5, c6, c7, c8, c9]))
+}
+
+pub fn replay_rebuilds_the_codex_test() {
+  let #(stored, events) = codex_history()
+  let state = replay.codex(events)
+  let assert 9 = state.applied
+  let assert [] = replay.compare_codex(state, stored)
+}
+
+pub fn a_changed_codex_row_is_reported_test() {
+  let #(stored, events) = codex_history()
+  let assert [#(id, JObject(fields)), other] = stored.relationships
+  let tampered =
+    JObject(list.map(fields, fn(f) {
+      case f.0 {
+        "status" -> #("status", JString("author_confirmed"))
+        _ -> f
+      }
+    }))
+  let assert [difference] =
+    replay.compare_codex(replay.codex(events), replay.StoredCodex(..stored, relationships: [#(id, tampered), other]))
+  let assert True = string.contains(difference, "REL-000001: status is \"author_confirmed\"")
+}
+
+pub fn codex_events_out_of_order_are_reported_test() {
+  let #(stored, events) = codex_history()
+  // Drop Marek's creation: the relationship events still name him, but
+  // the entity is stored without its event.
+  let events = list.filter(events, fn(e) { e.aggregate_id != "Marek" })
+  let assert [difference] = replay.compare_codex(replay.codex(events), stored)
+  let assert True = string.contains(difference, "CHR-000002: stored but no event created it")
+  // A change with no creation is a problem with that event.
+  let orphan = [Logged(1, "StatementChanged", "s9", JObject([#("changed", JObject([])), #("revision", json.JInt(2))]))]
+  let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], []))
+  let assert True = string.contains(problem, "changes a statement that no event created")
 }
