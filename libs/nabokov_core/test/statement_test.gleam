@@ -136,3 +136,14 @@ fn list_length(items: List(a)) -> Int {
     [_, ..rest] -> 1 + list_length(rest)
   }
 }
+
+// ANNE-P017: only the author marks a statement author_confirmed.
+pub fn only_the_author_confirms_test() {
+  let agent = Context(kinds.Agent("researcher"), "2026-12-13T00:00:00Z", "corr")
+  let confirmed = Draft(..draft(marek(), DraftEntity(ilse())), status: kinds.AuthorConfirmed)
+  let assert Error("only the author can mark something author_confirmed") =
+    statement.create(agent, "p1", 1, confirmed, "s1", "e1")
+  let assert Ok(#(s, _)) = statement.create(agent, "p1", 1, draft(marek(), DraftEntity(ilse())), "s1", "e1")
+  let assert Error(_) = statement.change(agent, s, [statement.SetStatus(kinds.AuthorConfirmed)], "e2")
+  let assert Ok(_) = statement.change(ctx(), s, [statement.SetStatus(kinds.AuthorConfirmed)], "e2")
+}

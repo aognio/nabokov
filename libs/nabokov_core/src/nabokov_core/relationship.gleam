@@ -17,6 +17,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/string
+import nabokov_core/artifact
 import nabokov_core/dates.{type FuzzyDate}
 import nabokov_core/entity.{type Entity}
 import nabokov_core/event.{type Context, type DomainEvent}
@@ -152,6 +153,7 @@ pub fn create(
   use world <- try(check_world(draft))
   use _ <- try(check_period(draft.valid_from, draft.valid_to))
   use _ <- try(check_confidence(draft.confidence))
+  use _ <- try(artifact.may_set_epistemic(ctx, draft.status))
   use evidence <- try(check_evidence(draft.evidence))
   let same = draft.subject.id == draft.object.id
   case same, draft.direction, draft.subject.project_id == project_id && draft.object.project_id == project_id {
@@ -260,6 +262,10 @@ pub fn change(
   use changed <- try(list.try_fold(changes, r, apply))
   use _ <- try(check_period(changed.valid_from, changed.valid_to))
   use _ <- try(check_confidence(changed.confidence))
+  use _ <- try(case changed.status == r.status {
+    True -> Ok(Nil)
+    False -> artifact.may_set_epistemic(ctx, changed.status)
+  })
   use _ <- try(case changed.direction, changed.subject == changed.object {
     Mutual, True -> Error("an entity cannot have a mutual relationship with itself")
     _, _ -> Ok(Nil)

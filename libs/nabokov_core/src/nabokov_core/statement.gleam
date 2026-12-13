@@ -21,6 +21,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import nabokov_core/artifact
 import nabokov_core/dates.{type FuzzyDate}
 import nabokov_core/entity.{type Entity}
 import nabokov_core/event.{type Context, type DomainEvent}
@@ -140,6 +141,7 @@ pub fn create(
   use world <- try(check_world(draft))
   use _ <- try(check_period(draft.valid_from, draft.valid_to))
   use _ <- try(check_confidence(draft.confidence))
+  use _ <- try(artifact.may_set_epistemic(ctx, draft.status))
   use evidence <- try(check_evidence(draft.evidence))
   let s =
     Statement(
@@ -267,6 +269,10 @@ pub fn change(
   use changed <- try(list.try_fold(changes, s, apply))
   use _ <- try(check_period(changed.valid_from, changed.valid_to))
   use _ <- try(check_confidence(changed.confidence))
+  use _ <- try(case changed.status == s.status {
+    True -> Ok(Nil)
+    False -> artifact.may_set_epistemic(ctx, changed.status)
+  })
   let before = fields(s)
   let after = fields(changed)
   let differences = list.filter(after, fn(pair) { list.key_find(before, pair.0) != Ok(pair.1) })

@@ -147,3 +147,17 @@ pub fn references_and_worlds_parse_test() {
   let assert Error(_) = world.parse("dream")
   let assert Ok(world.BeliefOf("x")) = world.from_code("belief:x")
 }
+
+// ANNE-P017: an agent may not present a relationship as confirmed by the
+// author, when recording it or when changing its status.
+pub fn only_the_author_confirms_test() {
+  let agent = Context(kinds.Agent("researcher"), "2026-12-13T00:00:00Z", "corr")
+  let confirmed = Draft(..draft(ilse(), marek()), status: kinds.AuthorConfirmed)
+  let assert Error("only the author can mark something author_confirmed") =
+    relationship.create(agent, "p1", 1, confirmed, "r1", "e1")
+  let assert Ok(_) = relationship.create(ctx(), "p1", 1, confirmed, "r1", "e1")
+  let assert Ok(#(r, _)) = relationship.create(agent, "p1", 1, draft(ilse(), marek()), "r1", "e1")
+  let assert Error(_) = relationship.change(agent, r, [SetStatus(kinds.AuthorConfirmed)], "e2")
+  let assert Ok(_) = relationship.change(agent, r, [SetStatus(Contested)], "e2")
+  let assert Ok(_) = relationship.change(ctx(), r, [SetStatus(kinds.AuthorConfirmed)], "e2")
+}
