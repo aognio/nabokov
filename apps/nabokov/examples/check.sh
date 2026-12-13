@@ -1291,7 +1291,7 @@ check "a discarded candidate keeps the reason" "$("$n" candidate discard 3 --rea
 check "candidate events" "$("$n" events --project Tide --db "$tmp/cnd.db" | awk '$4 ~ /^Candidate/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
   " 1 CandidateDiscarded; 4 CandidateExtracted; 2 CandidateKept;"
 check "doctor checks candidates against events" "$("$n" doctor --db "$tmp/cnd.db" | grep -c 'candidate')" 2
-check "replay rebuilds candidates" "$("$n" doctor --replay --db "$tmp/cnd.db" | grep -c '^ok    replay.* 4 candidates and')" 1
+check "replay rebuilds candidates" "$("$n" doctor --replay --db "$tmp/cnd.db" | grep -c '^ok    replay.* 4 candidates, ')" 1
 "$n" export "$tmp/exp-cnd" "${cnd[@]}" >/dev/null
 check "export keeps each candidate" "$(python3 -I -c 'import json,sys; print([json.loads(l)["status"] for l in open(sys.argv[1])])' "$tmp/exp-cnd/candidates.jsonl")" \
   "['kept', 'kept', 'discarded', 'pending']"
