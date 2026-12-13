@@ -3477,3 +3477,48 @@ pub fn list_author_items(
     Error(SqlError(message)) -> Error(message)
   }
 }
+
+// Private material and AI tools (FR-AUT-005) --------------------------------
+
+/// Whether the author has let AI tools read private material in this
+/// project: the last PrivacyPermissionChanged event decides, and with none
+/// the answer is no.
+pub fn agents_may_read_private(db: Connection, project_id: String) -> Result(Bool, String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT json_extract(payload, '$.agents_may_read_private') FROM domain_events"
+        <> " WHERE project_id = ? AND event_type = 'PrivacyPermissionChanged' ORDER BY seq DESC LIMIT 1",
+      [Text(project_id)],
+    )
+  {
+    Ok([]) -> Ok(False)
+    Ok([[Int(1)]]) -> Ok(True)
+    Ok([[Int(0)]]) -> Ok(False)
+    Ok(_) -> Error("unexpected privacy setting")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// The ids of the project's private artifacts: autobiographical memories
+/// and anything tagged privacy:private (the same rule as
+/// context.is_private).
+pub fn private_artifact_ids(db: Connection, project_id: String) -> Result(List(String), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT id FROM artifacts WHERE project_id = ? AND (kind = 'autobiographical_memory'"
+        <> " OR EXISTS (SELECT 1 FROM json_each(artifacts.tags) WHERE value = 'privacy:private')) ORDER BY number",
+      [Text(project_id)],
+    )
+  {
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(id)] -> Ok(id)
+          _ -> Error("unexpected private artifact row")
+        }
+      })
+    Error(SqlError(message)) -> Error(message)
+  }
+}

@@ -6,6 +6,7 @@ Needs the `mcp` Python package; prints `skip` and exits 0 without it.
 """
 import asyncio
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -437,6 +438,48 @@ async def main(program, db):
                     check(f"mcp {name} rejects {words!r}", False)
                 except McpError as e:
                     check(f"mcp {name} rejects {words!r}", words in str(e))
+            # FR-AUT-005: private material is kept from AI tools until the
+            # author allows it, on the command line, with a reason.
+            def privacy(*words):
+                return subprocess.run([program, "privacy", *words, "--db", db, "--project", "Lighthouse"],
+                                      capture_output=True, text=True).returncode
+            error, text, data = await call("artifact_create", {
+                "project": "Lighthouse", "kind": "autobiographical_memory", "title": "The kitchen in winter",
+                "content": "A synthetic memory: the stove, the radio, the window."})
+            check("mcp a private item an agent saves is not shown back", not error and data is None
+                  and "private material" in text)
+            memory = subprocess.run([program, "list", "--kind", "autobiographical_memory", "--db", db,
+                                     "--project", "Lighthouse"], capture_output=True, text=True).stdout.split()[0]
+            error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": memory})
+            check("mcp artifact_get on a private item is a tool error", error and "FR-AUT-005" in text)
+            error, text, data = await call("artifact_link", {
+                "project": "Lighthouse", "from": scene_alias, "type": "inspired_by", "to": memory})
+            check("mcp a link to a private item is made, without showing it", not error and "private material" in text
+                  and memory not in text)
+            error, text, data = await call("artifact_get_related", {"project": "Lighthouse", "reference": scene_alias})
+            check("mcp related leaves the private item out and says so",
+                  not error and "private items were left out" in text and memory not in text)
+            try:
+                error, text, data = await call("context_build", {
+                    "project": "Lighthouse", "objective": "x", "artifacts": [scene_alias], "include_private": True})
+                check("mcp include_private needs the author's permission", error and "permission" in text)
+            except McpError as e:
+                check("mcp include_private needs the author's permission", False)
+            check("an agent cannot allow itself", privacy("allow-agents", "--reason", "x", "--as", "agent:mcp") == 1)
+            check("the author allows AI tools to read private material",
+                  privacy("allow-agents", "--reason", "for the memoir chapter") == 0)
+            error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": memory})
+            check("mcp artifact_get on a private item once allowed", not error and data["title"] == "The kitchen in winter")
+            error, text, data = await call("context_build", {
+                "project": "Lighthouse", "objective": "x", "artifacts": [memory], "include_private": True})
+            check("mcp include_private once allowed", not error and "The kitchen in winter" in text)
+            check("the author keeps it private again", privacy("keep-private", "--reason", "chapter done") == 0)
+            error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": memory})
+            check("mcp artifact_get on a private item after keep-private", error)
+            res = await session.read_resource(project_res[0].uri)
+            check("mcp the project resource leaves private items out",
+                  memory not in [a["alias"] for a in __import__("json").loads(res.contents[0].text)["artifacts"]])
+
             await session.send_ping()
             check("mcp ping", True)
 

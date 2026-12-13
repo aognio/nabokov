@@ -20,6 +20,7 @@ import nabokov_core/author
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
+import nabokov_core/privacy
 import nabokov_core/diff
 import nabokov_core/entity.{type Entity}
 import nabokov_core/export
@@ -3038,5 +3039,67 @@ pub fn author_item_line(item: author.Item) -> String {
     Some("") -> "  [removed]"
     Some(why) -> "  [removed: " <> why <> "]"
     None -> ""
+  }
+}
+
+// Private material and AI tools (FR-AUT-005) --------------------------------
+
+/// Whether AI tools may read this project's private material.
+pub fn agents_may_read_private(db: Connection, project: Project) -> Result(Bool, Failure) {
+  store.agents_may_read_private(db, project.id) |> storage
+}
+
+/// The author allows or stops sending private material to AI tools.
+pub fn set_agent_access(
+  db: Connection,
+  project: Project,
+  allow: Bool,
+  reason: String,
+  ctx: Context,
+) -> Result(Bool, Failure) {
+  use current <- then(agents_may_read_private(db, project))
+  use evt <- then(case privacy.set_agent_access(ctx, project.id, current, allow, reason, glust_uuid.v7()) {
+    Ok(evt) -> Ok(evt)
+    Error(message) ->
+      case ctx.actor, string.starts_with(message, "say why") || string.starts_with(message, "the reason") {
+        kinds.Author, True -> Error(Usage(message))
+        _, _ -> Error(Refused(message))
+      }
+  })
+  use _ <- then(store.record_event(db, evt) |> storage)
+  Ok(allow)
+}
+
+/// The private artifacts an AI tool may not see in this project: all of
+/// them unless the author allowed it, else none.
+pub fn withheld_from_agents(db: Connection, project_id: String) -> Result(List(String), Failure) {
+  use allowed <- then(store.agents_may_read_private(db, project_id) |> storage)
+  case allowed {
+    True -> Ok([])
+    False -> store.private_artifact_ids(db, project_id) |> storage
+  }
+}
+
+/// The ids of the project's private artifacts, whatever the setting.
+pub fn private_ids(db: Connection, project: Project) -> Result(List(String), Failure) {
+  store.private_artifact_ids(db, project.id) |> storage
+}
+
+/// An agent asking for private material in a context package needs the
+/// author's permission; the author never does.
+pub fn private_context_allowed(db: Connection, project: Project, include_private: Bool, ctx: Context) -> Result(Nil, Failure) {
+  case include_private, ctx.actor {
+    False, _ -> Ok(Nil)
+    True, kinds.Author -> Ok(Nil)
+    True, _ -> {
+      use allowed <- then(agents_may_read_private(db, project))
+      case allowed {
+        True -> Ok(Nil)
+        False ->
+          Error(Refused(
+            "include_private needs the author's permission: the author has not allowed AI tools to read private material (FR-AUT-005)",
+          ))
+      }
+    }
   }
 }

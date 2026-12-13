@@ -53,7 +53,7 @@
     "include_private": {
       "type": "boolean",
       "metadata": {
-        "description": "Include private and autobiographical items. Default false."
+        "description": "Include private and autobiographical items. Refused unless the author has allowed AI tools to read private material. Default false."
       }
     }
   },

@@ -71,11 +71,20 @@ What an agent can and cannot do:
   why.
 - **Every change is recorded with the agent's name**, as
   `agent:<client name>`, in the event log and in each revision.
-- **It can read everything in the database.** `artifact_get` and
-  `artifact_search` return private and autobiographical artifacts too, and
-  any project can be opened by name. Only `context_build` leaves private
-  items out unless asked (`include_private`). If some material must never
-  reach a model, keep it in a separate database file.
+- **It cannot read private material unless the author allows it**
+  (FR-AUT-005). Autobiographical memories and anything tagged
+  `privacy:private` are left out of every tool answer and resource: a
+  request for one is a tool error, and a list that held one says how many
+  were left out, without their titles. `include_private` in
+  `context_build` is refused too. The author changes this per project
+  with `nabokov privacy allow-agents --reason WHY` and turns it off with
+  `nabokov privacy keep-private --reason WHY`; each change is an event.
+  The guard works on the whole answer, so a new tool cannot forget it.
+  An agent may still save a new private item, or link to one it was told
+  about; the answer then confirms the change without showing the item.
+  Everything else in the database can be read, and any project can be
+  opened by name. If some material must never reach a model, keep it in
+  a separate database file.
 - **It can create, revise, tag and link artifacts** without asking. Each
   change is a new revision or event, so nothing is lost and every change
   can be seen (`nabokov history`, `nabokov events`) and undone

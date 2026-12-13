@@ -36,7 +36,7 @@ server and any later interface apply the same ones.
 | Link artifacts, register sources, import conversations | Delete or unlink: no MCP tool removes material |
 | Create compositions and add items to them | |
 | Propose canon: mark an artifact `exploratory` or `candidate` | |
-| Build context packages (private items left out unless asked) | |
+| Build context packages (private items left out unless asked, and an agent may ask only if the author allowed it) | |
 
 In the spec's terms, capturing and organizing material is delegated with a
 fixed scope (like level 3), and canon is approval-based (like level 2): the

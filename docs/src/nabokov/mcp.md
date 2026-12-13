@@ -71,6 +71,13 @@ argument and a real request and reply for each tool.
 | `artifact_set_canon` | `project`, `reference`, `status`, `reason` | the artifact. An agent may set `exploratory` or `candidate`. `approved`, `rejected` and `superseded` are the author's: the request is refused (`isError`), nothing changes, and a `CanonChangeRefused` event records who asked, the move and the reason. |
 | `capture_creative_contributions` | `project`, `items` (1 to 50): each has `kind`, `title`, `content`; optional `epistemic`, `tags`, `dates` (`historical:2017`, `fictional:~1999`), `links` (`type`, `to`: `#2` for another item or a saved alias, optional `note`, `epistemic`) | `aliases` in item order, `artifacts`, and the number of `links`. All items are saved in one transaction, or none: the error names the item (`item 3: ...`), and a refused batch uses no numbers. Each item may have a `source_span`. A span that does not check out refuses the whole batch. A field it does not know is refused rather than dropped. |
 
+Private material (autobiographical memories and items tagged
+`privacy:private`) is left out of every answer and resource unless the
+author has run `nabokov privacy allow-agents` for the project
+(FR-AUT-005). Asking for a private item is a tool error; a list that held
+one starts with how many were left out. A change that touches a private
+item is still made, and the answer says so without showing it.
+
 An artifact made with `artifact_create` starts as `not_applicable`. Canon
 changes go through `artifact_set_canon`, which applies the same rule as the
 command line (FR-CAN-002): an agent proposes, the author decides.

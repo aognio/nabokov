@@ -25,6 +25,7 @@ import mcp_protocol.{
   ToolSpec,
 }
 import nabokov/json_bridge
+import nabokov/private_guard
 import nabokov/prompts
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
@@ -38,6 +39,7 @@ import nabokov_core/filter.{Filter}
 import nabokov_core/json as nabokov_json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/privacy
 import nabokov_core/relationship
 import nabokov_core/statement
 import nabokov_core/source
@@ -496,7 +498,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
     ),
     ToolSpec(
       name: "context_build",
-      description: "Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for, and every omission is listed with its reason. Returns the package as Markdown text and as JSON.",
+      description: "Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for (private ones only if the author has allowed AI tools to read private material), and every omission is listed with its reason. Returns the package as Markdown text and as JSON.",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),
@@ -506,7 +508,7 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("kinds", string_array_schema("Only gather these kinds around the starting artifacts, such as research_note. Starting artifacts and the author's constraints always stay.")),
           #("depth", integer_schema("How many link steps to follow from the starting artifacts, 0 to 5. Default 1.")),
           #("max_context_tokens", integer_schema("The token budget, 200 to 200000. Default 4000. Tokens are estimated at four characters each.")),
-          #("include_private", boolean_schema("Include private and autobiographical items. Default false.")),
+          #("include_private", boolean_schema("Include private and autobiographical items. Refused unless the author has allowed AI tools to read private material. Default false.")),
         ],
         ["project", "objective"],
       ),
@@ -589,10 +591,10 @@ fn read_project(db: Connection, uri: String, id: String) -> Answer {
           case service.list_artifacts(db, project, filter.everything()) {
             Error(f) -> Invalid(service.failure_message(f))
             Ok(found) ->
-              ResourceText(
+              private_resource(
+                db,
+                project.id,
                 uri,
-                json_type,
-                glust_json.to_string(
                   with_fields(project_json(project), [
                     #(
                       "artifacts",
@@ -609,7 +611,6 @@ fn read_project(db: Connection, uri: String, id: String) -> Answer {
                       ),
                     ),
                   ]),
-                ),
               )
           }
       }
@@ -618,7 +619,7 @@ fn read_project(db: Connection, uri: String, id: String) -> Answer {
 
 fn read_artifact(db: Connection, uri: String, id: String) -> Answer {
   case service.find_anywhere(db, id) {
-    Ok(found) -> ResourceText(uri, json_type, glust_json.to_string(artifact_json(found)))
+    Ok(found) -> private_resource(db, found.project_id, uri, artifact_json(found))
     Error(_) -> NotFound("Resource not found: " <> uri)
   }
 }
@@ -627,10 +628,22 @@ fn read_composition(db: Connection, uri: String, id: String) -> Answer {
   case service.find_composition_anywhere(db, id) {
     Ok(#(project, c)) ->
       case service.view_composition(db, project, c) {
-        Ok(views) -> ResourceText(uri, json_type, glust_json.to_string(json_bridge.to_glue(service.composition_json(c, views))))
+        Ok(views) -> private_resource(db, project.id, uri, json_bridge.to_glue(service.composition_json(c, views)))
         Error(f) -> Invalid(service.failure_message(f))
       }
     Error(_) -> NotFound("Resource not found: " <> uri)
+  }
+}
+
+/// A resource passes the same guard as a tool answer (FR-AUT-005).
+fn private_resource(db: Connection, project_id: String, uri: String, value: Json) -> Answer {
+  case service.withheld_from_agents(db, project_id) {
+    Error(f) -> Invalid(service.failure_message(f))
+    Ok(ids) ->
+      case private_guard.scrub(value, ids) {
+        private_guard.Kept(kept, _) -> ResourceText(uri, json_type, glust_json.to_string(kept))
+        private_guard.Private -> NotFound("Resource not found: " <> uri <> " is private material (FR-AUT-005)")
+      }
   }
 }
 
@@ -640,6 +653,54 @@ fn project_uri(p: Project) -> String {
 
 /// Run one tool by name.
 pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
+  let outcome = dispatch(db, session, name, arguments)
+  case required_string(arguments, "project") {
+    Error(_) -> outcome
+    Ok(project_name) ->
+      case service.find_project(db, project_name) {
+        Error(_) -> outcome
+        Ok(project) -> guard_private(db, project.id, writes(name), outcome)
+      }
+  }
+}
+
+/// Tools that change something. Their answer is still sent when the result
+/// is private, without the private material, because the change was made.
+fn writes(name: String) -> Bool {
+  list.any(["_create", "_update", "_link", "_set_canon", "_add_item", "_mention", "_import"], fn(end) {
+    string.ends_with(name, end)
+  })
+  || name == "capture_creative_contributions"
+}
+
+/// FR-AUT-005: leave private material out of an answer unless the author
+/// has allowed AI tools to read it.
+fn guard_private(db: Connection, project_id: String, wrote: Bool, outcome: ToolOutcome) -> ToolOutcome {
+  case outcome {
+    mcp_protocol.ToolText(_, Some(value)) ->
+      case service.withheld_from_agents(db, project_id) {
+        Error(f) -> mcp_protocol.ToolFailed(service.failure_message(f))
+        Ok(ids) ->
+          case private_guard.scrub(value, ids), wrote {
+            private_guard.Kept(_, 0), _ -> outcome
+            private_guard.Kept(kept, n), _ ->
+              structured(privacy.withheld_note(n) <> "\n\n" <> glust_json.to_string(kept), kept)
+            private_guard.Private, True ->
+              mcp_protocol.ToolText(
+                "Done. The result is private material, so it is not shown: the author has not allowed AI tools to read private material (FR-AUT-005).",
+                None,
+              )
+            private_guard.Private, False ->
+              mcp_protocol.ToolFailed(
+                "That is private material, and the author has not allowed AI tools to read it (FR-AUT-005).",
+              )
+          }
+      }
+    _ -> outcome
+  }
+}
+
+fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
   case name {
     "project_list" -> project_list(db)
     "project_get" -> with_project(db, arguments, fn(project) { project_get(db, project) })
@@ -669,7 +730,7 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
     "composition_add_item" ->
       with_project(db, arguments, fn(project) { composition_add_item(db, session, project, arguments) })
     "composition_get" -> with_project(db, arguments, fn(project) { composition_get(db, project, arguments) })
-    "context_build" -> with_project(db, arguments, fn(project) { context_build(db, project, arguments) })
+    "context_build" -> with_project(db, arguments, fn(project) { context_build(db, session, project, arguments) })
     "entity_get" -> with_project(db, arguments, fn(project) { entity_get(db, project, arguments) })
     "entity_create" -> with_project(db, arguments, fn(project) { entity_create(db, session, project, arguments) })
     "entity_mention" ->
@@ -1089,8 +1150,9 @@ fn composition_get(db: Connection, project: Project, arguments: Json) -> ToolOut
   }
 }
 
-fn context_build(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+fn context_build(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
   use ask <- argument(context_ask(arguments))
+  use _ <- done(service.private_context_allowed(db, project, ask.include_private, service.context(actor(session))))
   use package <- done(service.build_context(db, project, ask))
   structured(context_package.markdown(package), json_bridge.to_glue(context_package.to_json(package)))
 }

@@ -1751,7 +1751,7 @@ Structured reply:
 
 ## `context_build`
 
-Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for, and every omission is listed with its reason. Returns the package as Markdown text and as JSON.
+Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for (private ones only if the author has allowed AI tools to read private material), and every omission is listed with its reason. Returns the package as Markdown text and as JSON.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -1762,7 +1762,7 @@ Build a context package for one writing task, such as drafting the next scene. G
 | `kinds` | array | no | Only gather these kinds around the starting artifacts, such as research_note. Starting artifacts and the author's constraints always stay. |
 | `depth` | integer | no | How many link steps to follow from the starting artifacts, 0 to 5. Default 1. |
 | `max_context_tokens` | integer | no | The token budget, 200 to 200000. Default 4000. Tokens are estimated at four characters each. |
-| `include_private` | boolean | no | Include private and autobiographical items. Default false. |
+| `include_private` | boolean | no | Include private and autobiographical items. Refused unless the author has allowed AI tools to read private material. Default false. |
 
 Example arguments:
 

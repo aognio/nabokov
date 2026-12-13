@@ -33,6 +33,7 @@
           "EntityMentioned",
           "EntityNamesChanged",
           "EntityUnmentioned",
+          "PrivacyPermissionChanged",
           "RelationshipChanged",
           "RelationshipRecorded",
           "RelationshipSuperseded",

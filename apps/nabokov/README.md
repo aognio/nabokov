@@ -315,8 +315,25 @@ nabokov author remove AUT-000002 --reason "changed my mind"
 nabokov author list --all --json
 ```
 
-Not yet: an MCP tool to read the model, the guard on private material
-(N9.2) and a page to edit it (N9.3).
+Not yet: an MCP tool to read the model and a page to edit it (N9.3).
+
+## Private material and AI tools
+
+Autobiographical memories, and anything tagged `privacy:private`, are
+private. An AI tool connected over MCP never sees them unless you allow
+it for the project (FR-AUT-005): asking for one is an error, and an answer
+that would have held one says how many were left out. The same holds for
+`include_private` in a context package an agent asks for. Your own
+commands and pages always show everything.
+
+```sh
+nabokov privacy                                         # the setting now
+nabokov privacy allow-agents --reason "for the memoir chapter"
+nabokov privacy keep-private --reason "chapter done"
+```
+
+Each change is an event with its reason, so `nabokov events` shows when
+private material could leave and why.
 
 ## The canon and its decisions
 

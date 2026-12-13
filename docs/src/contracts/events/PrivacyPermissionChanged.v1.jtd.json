@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "description": "The author allowed AI tools to read the project's private material, or stopped it (FR-AUT-005). The aggregate is the project."
+  },
+  "properties": {
+    "agents_may_read_private": {
+      "type": "boolean",
+      "metadata": {
+        "description": "true: private items may go to AI tools; false: they are left out"
+      }
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "why, in the author's words"
+      }
+    }
+  }
+}

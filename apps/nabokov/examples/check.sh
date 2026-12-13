@@ -687,11 +687,13 @@ if command -v python3 >/dev/null; then
     || { fail=1; out="$out
 FAIL mcp_check.py stopped: $(tail -1 "$mcp_db.err")"; }
   echo "$out"
-  # FR-MCP-008: changes made over MCP are recorded as the client, an agent.
+  # FR-MCP-008: changes made over MCP are recorded as the client, an agent
+  # (the privacy setting mcp_check.py changes on the command line is the
+  # author's).
   case "$out" in
     skip*) ;;
     *) check "mcp changes are the client's, as an agent" \
-         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '{print $3}' | sort -u)" "agent:mcp"
+         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$4 != "PrivacyPermissionChanged" {print $3}' | sort -u)" "agent:mcp"
        check "mcp a refused approval is logged" \
          "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$3 == "agent:mcp" && $4 == "CanonChangeRefused"' | wc -l | tr -d ' ')" 1 ;;
   esac
@@ -894,6 +896,22 @@ check "replay finds an author item changed by hand" "$("$n" doctor --replay --db
 "$n" export "$tmp/exp-aut" "${aut[@]}" >/dev/null
 check "export has every author item, removed too" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["alias"], r[0]["revision"], r[2]["removed"])' "$tmp/exp-aut/author.jsonl")" \
   "3 AUT-000001 2 done early"
+
+# FR-AUT-005: private material is kept from AI tools unless the author
+# allows it, with a reason; the MCP side is checked in mcp_check.py.
+"$n" add --kind autobiographical_memory --title "The kitchen in winter" --content "A synthetic memory." "${aut[@]}" >/dev/null
+"$n" add --kind idea --title "Ferry plan" --content "x" --tag privacy:private "${aut[@]}" >/dev/null
+check "private by default" "$("$n" privacy "${aut[@]}")" "private material is kept from AI tools in Tide (2 private items)"
+check "allowing needs a reason" "$(code "$n" privacy allow-agents "${aut[@]}")" 2
+check "an agent cannot allow itself" "$(code "$n" privacy allow-agents --reason please --as agent:helper "${aut[@]}")" 1
+check "an agent's context package cannot include private items" "$(code "$n" context build --objective x --include-private --as agent:helper "${aut[@]}")" 1
+check "the author's own package can" "$(code "$n" context build --objective x --include-private "${aut[@]}")" 0
+check "the author allows it" "$("$n" privacy allow-agents --reason "for the memoir chapter" "${aut[@]}")" "AI tools may read private material in Tide"
+check "allowing twice is refused" "$(code "$n" privacy allow-agents --reason again "${aut[@]}")" 1
+check "then an agent's package can" "$(code "$n" context build --objective x --include-private --as agent:helper "${aut[@]}")" 0
+check "the author keeps it private again" "$("$n" privacy keep-private --reason "chapter done" "${aut[@]}")" "private material is kept from AI tools in Tide"
+check "each change is an event with its reason" "$("$n" events --json "${aut[@]}" | python3 -I -c 'import json,sys; print([(e["actor"], e["payload"]["agents_may_read_private"], e["payload"]["reason"]) for e in json.load(sys.stdin) if e["type"] == "PrivacyPermissionChanged"])')" \
+  "[('author', True, 'for the memoir chapter'), ('author', False, 'chapter done')]"
 
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.

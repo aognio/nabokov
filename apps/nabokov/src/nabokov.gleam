@@ -24,6 +24,7 @@ import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/author
+import nabokov_core/privacy
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -261,6 +262,9 @@ fn run(a: Args) -> Result(String, Failure) {
           Error(f) -> Error(f)
         }
       })
+    ["privacy"] -> with_project(a, fn(db, project) { show_privacy(db, project) })
+    ["privacy", "allow-agents"] -> with_project(a, fn(db, project) { set_privacy(db, project, True, a) })
+    ["privacy", "keep-private"] -> with_project(a, fn(db, project) { set_privacy(db, project, False, a) })
     ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
     ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
@@ -378,6 +382,9 @@ Commands:
       (the author only)   author list [--kind K] [--all]   author get AUT
   author change AUT [--kind K] [--text TEXT] [--scope WHERE]
   author remove AUT [--reason TEXT]   kept, with the reason, for list --all
+  privacy          whether AI tools may read private material (memories and
+      items tagged privacy:private); they may not unless the author allows it
+  privacy allow-agents --reason WHY   privacy keep-private --reason WHY
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2027,6 +2034,7 @@ fn build_context(db: Connection, project: store.Project, a: Args) -> Result(Stri
       max_tokens: max_tokens,
       include_private: args.has(a, "include-private"),
     )
+  use _ <- result_then(service.private_context_allowed(db, project, ask.include_private, context(a)))
   use package <- result_then(service.build_context(db, project, ask))
   case args.has(a, "json") {
     True -> Ok(json.to_string(context_package.to_json(package)))
@@ -2857,4 +2865,24 @@ fn list_author_items(db: Connection, project: store.Project, a: Args) -> Result(
         False, _ -> Ok(string.join(list.map(items, service.author_item_line), "\n"))
       }
   }
+}
+
+// Private material and AI tools (FR-AUT-005) --------------------------------
+
+fn show_privacy(db: Connection, project: store.Project) -> Result(String, Failure) {
+  use allowed <- result_then(service.agents_may_read_private(db, project))
+  use ids <- result_then(service.private_ids(db, project))
+  Ok(
+    privacy.state_words(allowed)
+    <> " in "
+    <> project.name
+    <> " ("
+    <> int.to_string(list.length(ids))
+    <> " private items)",
+  )
+}
+
+fn set_privacy(db: Connection, project: store.Project, allow: Bool, a: Args) -> Result(String, Failure) {
+  use allowed <- result_then(service.set_agent_access(db, project, allow, args.flag_or(a, "reason", ""), context(a)))
+  Ok(privacy.state_words(allowed) <> " in " <> project.name)
 }
