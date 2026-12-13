@@ -427,6 +427,7 @@ pub type Codex {
     plans: List(#(String, List(#(String, Json)))),
     feedback: List(#(String, List(#(String, Json)))),
     candidates: List(#(String, List(#(String, Json)))),
+    opportunities: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -445,6 +446,7 @@ pub type StoredCodex {
     plans: List(#(String, Json)),
     feedback: List(#(String, Json)),
     candidates: List(#(String, Json)),
+    opportunities: List(#(String, Json)),
   )
 }
 
@@ -605,7 +607,10 @@ pub fn codex(events: List(Logged)) -> Codex {
   let plans = records(events, "plan", "PlanCreated", ["PlanGateApproved", "PlanWaiting", "PlanStepFinished", "PlanFinished"])
   let feedback = records(events, "feedback", "FeedbackRecorded", [])
   let candidates = records(events, "candidate", "CandidateExtracted", ["CandidateKept", "CandidateDiscarded"])
-  let groups = [entities, relationships, statements, author_items, proposals, policies, runs, plans, feedback, candidates]
+  let opportunities = records(events, "opportunity", "OpportunityFound", ["OpportunityAccepted", "OpportunityDismissed"])
+  let groups = [
+    entities, relationships, statements, author_items, proposals, policies, runs, plans, feedback, candidates, opportunities,
+  ]
   Codex(
     entities: present(entities),
     relationships: present(relationships),
@@ -617,6 +622,7 @@ pub fn codex(events: List(Logged)) -> Codex {
     plans: present(plans),
     feedback: present(feedback),
     candidates: present(candidates),
+    opportunities: present(opportunities),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -776,6 +782,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("plan", state.plans, stored.plans),
     compare_records("feedback", state.feedback, stored.feedback),
     compare_records("candidate", state.candidates, stored.candidates),
+    compare_records("opportunity", state.opportunities, stored.opportunities),
   ])
 }
 
