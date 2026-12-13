@@ -42,6 +42,7 @@
   - [ADR 0011: An imported conversation is a source](adr/0011-conversation-is-a-source.md)
   - [ADR 0012: Protocol libraries may use glue that does no I/O](adr/0012-protocol-libraries.md)
   - [ADR 0013: Tests run natively with `glust test`](adr/0013-native-tests.md)
+  - [ADR 0014: Search by meaning is an optional index](adr/0014-search-by-meaning.md)
 
 # Nabokov
 

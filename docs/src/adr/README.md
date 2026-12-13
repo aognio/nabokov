@@ -19,6 +19,7 @@ the owner can change them.
 | 0011 | [An imported conversation is a source](0011-conversation-is-a-source.md) | Made by Claude; reversible; the owner can change it |
 | 0012 | [Protocol libraries may use glue that does no I/O](0012-protocol-libraries.md) | Made by Claude; reversible; the owner can change it |
 | 0013 | [Tests run natively with `glust test`](0013-native-tests.md) | Decided (2026-12-10) |
+| 0014 | [Search by meaning is an optional index beside the text search](0014-search-by-meaning.md) | Made by Claude; reversible; the owner can change it |
 
 ## Open, waiting on the owner
 
