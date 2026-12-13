@@ -37,6 +37,11 @@ q tag 2 place:Grey-Harbour
 q entity add --kind person --name "Vera Example" --reality real --alias "V. Example" --external-id Q0
 q entity add --kind character --name Vera --reality fictional --based-on PER-000001 --historical "Vera Keeper"
 q entity mention CHR-000002 3
+# Relationships: time-bound with evidence, a belief, one superseded.
+q relation add CHR-000002 "is modelled on" PER-000001 --from 1990 --to "before 2001" \
+  --evidence SRC-000001 --evidence 7 --confidence 60 --context "the atlas years"
+q relation add CHR-000002 trusts PER-000001 --world belief:CHR-000002 --status contested
+q relation add CHR-000002 admires PER-000001 --supersedes REL-000001 --status hypothetical
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -59,6 +64,8 @@ j entity_promote entity promote place:Grey-Harbour --reality fictional
 j entity_get entity get CHR-000002
 j entity_list entity list
 j entity_search entity search vera
+j relation_get relation get REL-000001
+j relation_list relation list --all
 j context_build context build --objective "Write the ferry scene" --from 2
 # A tight budget, so that omissions are filled too.
 j context_build@tight context build --objective "Write the ferry scene" --from 2 --max-tokens 420

@@ -32,6 +32,7 @@ import nabokov_core/manuscript
 import nabokov_core/context as context_package
 import nabokov_core/diff
 import nabokov_core/entity.{type Entity}
+import nabokov_core/relationship.{type Relationship}
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -213,6 +214,17 @@ fn run(a: Args) -> Result(String, Failure) {
       Error(Refused(
         "entities are never merged: a real person and their fictional version stay two entities; make the fictional one with --based-on to link them",
       ))
+    ["relation", "add", subject, predicate, object] ->
+      with_project(a, fn(db, project) { add_relation(db, project, subject, predicate, object, a) })
+    ["relation", "get", reference] -> with_project(a, fn(db, project) { get_relation(db, project, reference, a) })
+    ["relation", "list"] -> with_project(a, fn(db, project) { list_relations(db, project, a) })
+    ["relation", "change", reference] ->
+      with_project(a, fn(db, project) { change_relation(db, project, reference, a) })
+    ["relation", "import", path] -> with_project(a, fn(db, project) { import_relations(db, project, path, a) })
+    ["relation", "delete", ..] | ["relation", "remove", ..] ->
+      Error(Refused(
+        "relationships are not deleted: record the right one with --supersedes REL, and the old one stays readable",
+      ))
     ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
     ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
@@ -293,6 +305,21 @@ Commands:
   entity promote facet:value [--kind KIND] [--reality real|fictional]
       [--into ENT]   make an entity from a tag (or use ENT) and attach
       every artifact with the tag; the tags stay
+  relation add SUBJECT PREDICATE OBJECT [--mutual] [--world W]
+      [--status S] [--from DATE] [--to DATE] [--context TEXT]
+      [--evidence REF]... [--confidence PERCENT] [--supersedes REL]
+      one-way unless --mutual. W: real, fictional, reader,
+      belief:ENT or possible:NAME (default: real if both entities are
+      real, else fictional). S: an epistemic status (default unverified).
+      Evidence is an artifact or a source (SRC-000001)
+  relation get REL [--yaml]   relation import FILE   (flat YAML, as in
+      spec 14.2; several relationships are separated by ---)
+  relation list [--entity ENT] [--world W] [--at DATE] [--all] [--yaml]
+      --at keeps those that hold at that time; --all adds superseded ones
+  relation change REL [--status S] [--context TEXT] [--from DATE|--no-from]
+      [--to DATE|--no-to] [--confidence N|--no-confidence]
+      [--direction one_way|mutual] [--add-evidence REF]...
+      [--remove-evidence REF]...   each change is a new revision
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2249,5 +2276,197 @@ fn entity_text(db: Connection, project: store.Project, e: Entity, mentions: List
       })
     ]
   }
-  string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, ["id: " <> e.id]]), "\n")
+  let related = case
+    service.list_relationships(db, project, service.RelationshipQuery(entity.alias(e), "", "", False))
+  {
+    Ok([]) | Error(_) -> []
+    Ok(found) -> [
+      "relationships:",
+      ..list.map(found, fn(r) {
+        case service.relationship_line(db, project, r) {
+          Ok(line) -> "  " <> line
+          Error(_) -> "  " <> relationship.alias(r)
+        }
+      })
+    ]
+  }
+  string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, related, ["id: " <> e.id]]), "\n")
+}
+
+// Relationships (N8.2) --------------------------------------------------------
+
+fn relation_ask_flags(a: Args) -> service.RelationshipAsk {
+  service.RelationshipAsk(
+    ..service.empty_relationship_ask(),
+    direction: case args.has(a, "mutual") {
+      True -> "mutual"
+      False -> ""
+    },
+    context: args.flag_or(a, "context", ""),
+    valid_from: args.flag_or(a, "from", ""),
+    valid_to: args.flag_or(a, "to", ""),
+    world: args.flag_or(a, "world", ""),
+    status: args.flag_or(a, "status", ""),
+    evidence: args.all(a, "evidence"),
+    confidence: args.flag_or(a, "confidence", ""),
+    supersedes: args.flag_or(a, "supersedes", ""),
+  )
+}
+
+fn add_relation(
+  db: Connection,
+  project: store.Project,
+  subject: String,
+  predicate: String,
+  object: String,
+  a: Args,
+) -> Result(String, Failure) {
+  let ask = service.RelationshipAsk(..relation_ask_flags(a), subject: subject, predicate: predicate, object: object)
+  case service.record_relationship(db, project, ask, context(a)) {
+    Ok(r) -> show_relation(db, project, r, a)
+    Error(f) -> Error(f)
+  }
+}
+
+fn get_relation(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case service.find_relationship(db, project, reference) {
+    Ok(r) -> show_relation(db, project, r, a)
+    Error(f) -> Error(f)
+  }
+}
+
+fn show_relation(db: Connection, project: store.Project, r: Relationship, a: Args) -> Result(String, Failure) {
+  case args.has(a, "json"), args.has(a, "yaml") {
+    True, True -> Error(Usage("give --json or --yaml, not both"))
+    True, False ->
+      case service.relationship_view(db, project, r) {
+        Ok(view) -> Ok(json.to_string(view))
+        Error(f) -> Error(f)
+      }
+    False, True ->
+      case service.relationship_yaml(db, project, r) {
+        Ok(yaml) -> Ok(string.drop_end(yaml, 1))
+        Error(f) -> Error(f)
+      }
+    False, False -> relation_text(db, project, r)
+  }
+}
+
+fn relation_text(db: Connection, project: store.Project, r: Relationship) -> Result(String, Failure) {
+  case service.relationship_line(db, project, r), service.relationship_view(db, project, r) {
+    Ok(line), Ok(json.JObject(view)) -> {
+      let evidence = case list.key_find(view, "evidence") {
+        Ok(json.JArray([])) | Error(_) -> ["evidence: none"]
+        Ok(json.JArray(items)) -> [
+          "evidence:",
+          ..list.map(items, fn(item) {
+            case item {
+              json.JObject(fields) ->
+                case list.key_find(fields, "alias") {
+                  Ok(json.JString(alias)) -> "  " <> alias
+                  _ -> "  ?"
+                }
+              _ -> "  ?"
+            }
+          })
+        ]
+        _ -> []
+      }
+      let extra =
+        list.flatten([
+          case r.context {
+            "" -> []
+            c -> ["context: " <> c]
+          },
+          case r.confidence {
+            Some(c) -> ["confidence: " <> int.to_string(c) <> "%"]
+            None -> []
+          },
+        ])
+      Ok(string.join(
+        list.flatten([
+          [line],
+          extra,
+          evidence,
+          ["revision " <> int.to_string(r.revision) <> ", by " <> r.created_by, "id: " <> r.id],
+        ]),
+        "\n",
+      ))
+    }
+    Error(f), _ | _, Error(f) -> Error(f)
+    _, _ -> Error(Storage("a relationship view is not an object"))
+  }
+}
+
+fn list_relations(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  let q =
+    service.RelationshipQuery(
+      entity: args.flag_or(a, "entity", ""),
+      world: args.flag_or(a, "world", ""),
+      at: args.flag_or(a, "at", ""),
+      superseded: args.has(a, "all"),
+    )
+  case service.list_relationships(db, project, q) {
+    Error(f) -> Error(f)
+    Ok(found) -> relations_out(db, project, found, a)
+  }
+}
+
+fn relations_out(db: Connection, project: store.Project, found: List(Relationship), a: Args) -> Result(String, Failure) {
+  case args.has(a, "json"), args.has(a, "yaml") {
+    True, True -> Error(Usage("give --json or --yaml, not both"))
+    True, False ->
+      list.try_map(found, fn(r) { service.relationship_view(db, project, r) })
+      |> result_then(fn(views) { Ok(json.to_string(json.JArray(views))) })
+    False, True ->
+      list.try_map(found, fn(r) { service.relationship_yaml(db, project, r) })
+      |> result_then(fn(docs) { Ok(string.drop_end(string.join(docs, "---\n"), 1)) })
+    False, False ->
+      list.try_map(found, fn(r) { service.relationship_line(db, project, r) })
+      |> result_then(fn(lines) { Ok(string.join(lines, "\n")) })
+  }
+}
+
+fn change_relation(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  let change =
+    service.RelationshipChange(
+      status: args.flag_or(a, "status", ""),
+      context: option.from_result(args.flag(a, "context")),
+      valid_from: args.flag_or(a, "from", ""),
+      clear_valid_from: args.has(a, "no-from"),
+      valid_to: args.flag_or(a, "to", ""),
+      clear_valid_to: args.has(a, "no-to"),
+      confidence: args.flag_or(a, "confidence", ""),
+      clear_confidence: args.has(a, "no-confidence"),
+      direction: args.flag_or(a, "direction", ""),
+      add_evidence: args.all(a, "add-evidence"),
+      remove_evidence: args.all(a, "remove-evidence"),
+    )
+  case service.change_relationship(db, project, reference, change, context(a)) {
+    Ok(r) -> show_relation(db, project, r, a)
+    Error(f) -> Error(f)
+  }
+}
+
+fn import_relations(db: Connection, project: store.Project, path: String, a: Args) -> Result(String, Failure) {
+  let text = case path {
+    "-" -> process.read_all_input() |> result_fs("standard input")
+    _ -> glust_fs.read_text(path) |> result_fs(path)
+  }
+  case text {
+    Error(message) -> Error(Usage(message))
+    Ok(input) ->
+      case service.import_relationships_yaml(db, project, input, context(a)) {
+        Error(f) -> Error(f)
+        Ok(made) ->
+          case args.has(a, "json") {
+            True -> relations_out(db, project, made, a)
+            False ->
+              relations_out(db, project, made, a)
+              |> result_then(fn(lines) {
+                Ok("recorded " <> int.to_string(list.length(made)) <> " " <> plural(list.length(made), "relationship") <> "\n" <> lines)
+              })
+          }
+      }
+  }
 }

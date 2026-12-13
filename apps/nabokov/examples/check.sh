@@ -724,6 +724,51 @@ cp "$tmp/ent.db" "$tmp/ent-broken.db"
 python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('DELETE FROM entity_mentions WHERE rowid = (SELECT min(rowid) FROM entity_mentions)'); c.commit()" "$tmp/ent-broken.db"
 check "doctor finds a lost mention" "$("$n" doctor --db "$tmp/ent-broken.db" | grep '^FAIL')" "FAIL  mentions match events: 1 mentions that differ from the last EntityMentioned or EntityUnmentioned event"
 
+# FR-ENT-005, FR-ENT-006: relationships between entities, in worlds, with
+# time, status, evidence and revisions. The spec 14.2 example itself is
+# stored and read back in apps/nabokov/test/relationship_store_test.gleam.
+"$n" source add --type book --title "Station records" "${ent[@]}" >/dev/null
+cat > "$tmp/rel.yaml" <<'YAML'
+# two relationships in the spec's shape
+subject: CHR-000004
+predicate: knows
+object: CHR-000001
+world: fictional
+valid_from: 2017
+status: hypothetical
+evidence:
+  - SRC-000001
+  - IDE-000002
+---
+subject: CHR-000001
+predicate: admires
+object: CHR-000004
+YAML
+check "import relationships from YAML" "$("$n" relation import "$tmp/rel.yaml" "${ent[@]}" | head -1)" "recorded 2 relationships"
+check "a relationship reads back as written" "$("$n" relation get REL-000001 --yaml "${ent[@]}")" "$(sed -n 2,10p "$tmp/rel.yaml")"
+check "one-way: A admires B says nothing about B" "$("$n" relation get REL-000002 --json "${ent[@]}" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["subject_entity"]["alias"], r["predicate"], r["object_entity"]["alias"], r["direction"])')" \
+  "CHR-000001 admires CHR-000004 one_way"
+check "a belief that the fiction may contradict" "$("$n" relation add CHR-000004 "is trustworthy to" CHR-000001 --world belief:CHR-000001 --status contested "${ent[@]}" | head -1)" \
+  "REL-000003  CHR-000004 Ilse W. is_trustworthy_to CHR-000001 Ilse  [belief:CHR-000001, contested]"
+check "only a character or person believes" "$(code "$n" relation add 1 knows 4 --world belief:LOC-000002 "${ent[@]}")" 2
+check "a real-world relationship needs real entities" "$(code "$n" relation add 1 met 3 --world real "${ent[@]}")" 2
+check "the default world follows the entities" "$("$n" relation add PER-000003 "wrote to" PER-000003 "${ent[@]}" | head -1 | grep -o '\[[a-z, ]*\]')" "[real, unverified]"
+check "mutual with itself is refused" "$(code "$n" relation add 3 knows 3 --mutual "${ent[@]}")" 2
+check "an end before the start is refused" "$(code "$n" relation add 1 knows 4 --from 2019 --to 2018 "${ent[@]}")" 2
+check "confidence is a whole percent" "$(code "$n" relation add 1 knows 4 --confidence 120 "${ent[@]}")" 2
+check "change makes a revision" "$("$n" relation change 1 --status supported --to "before 2020" --add-evidence IDE-000001 --confidence 80% "${ent[@]}" | grep -c '^revision 2\|^confidence: 80%\|^  IDE-000001')" 3
+check "a change that changes nothing is refused" "$(code "$n" relation change 1 --status supported "${ent[@]}")" 1
+check "time-bound: holds in 2018, not in 2021" "$("$n" relation list --at 2018 --entity 4 "${ent[@]}" | cut -c1-10 | tr '\n' ' ')/$("$n" relation list --at 2021 --entity 4 "${ent[@]}" | cut -c1-10 | tr '\n' ' ')" \
+  "REL-000001 REL-000002 REL-000003 /REL-000002 REL-000003 "
+check "supersede keeps the old one readable" "$("$n" relation add 1 envies 4 --supersedes REL-000002 "${ent[@]}" >/dev/null; "$n" relation get 2 "${ent[@]}" | head -1 | grep -o 'superseded by REL-[0-9]*')" "superseded by REL-000005"
+check "superseded ones are listed only with --all" "$("$n" relation list "${ent[@]}" | grep -c REL-000002)/$("$n" relation list --all "${ent[@]}" | grep -c '^REL-000002')" "0/1"
+check "a superseded relationship does not change" "$(code "$n" relation change 2 --status contested "${ent[@]}")" 1
+check "relationships are not deleted" "$(code "$n" relation delete 1 "${ent[@]}")" 1
+check "an unknown YAML key is refused" "$(printf 'subject: 1\nmood: grey\n' | code "$n" relation import - "${ent[@]}")" 2
+check "a file with one bad relationship saves none" "$(printf 'subject: 1\npredicate: knows\nobject: 4\n---\nsubject: 1\npredicate: knows\nobject: 99\n' | code "$n" relation import - "${ent[@]}")/$("$n" relation list --all "${ent[@]}" | wc -l | tr -d ' ')" "1/5"
+check "the entity page lists its relationships" "$("$n" entity get CHR-000004 "${ent[@]}" | grep -c '^  REL-')" 3
+check "relationship events" "$("$n" events "${ent[@]}" | awk '$4 ~ /^Relationship/ {print $4}' | sort | uniq -c | awk '{print $2"="$1}' | tr '\n' ' ')" "RelationshipChanged=1 RelationshipRecorded=5 RelationshipSuperseded=1 "
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()

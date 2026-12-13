@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "relationship_id": {
+      "type": "string"
+    },
+    "superseded_by": {
+      "type": "string",
+      "metadata": {
+        "description": "the relationship that replaces it"
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  },
+  "metadata": {
+    "description": "A relationship was replaced by another; the old one stays readable (FR-ENT-006)."
+  }
+}

@@ -32,6 +32,9 @@
         "EntityMentioned",
         "EntityNamesChanged",
         "EntityUnmentioned",
+        "RelationshipChanged",
+        "RelationshipRecorded",
+        "RelationshipSuperseded",
         "SourceRegistered",
         "SourceSpanAttached"
       ]

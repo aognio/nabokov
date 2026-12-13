@@ -1,0 +1,85 @@
+{
+  "properties": {
+    "relationship_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "changed": {
+      "optionalProperties": {
+        "direction": {
+          "enum": [
+            "mutual",
+            "one_way"
+          ]
+        },
+        "context": {
+          "type": "string",
+          "metadata": {
+            "description": "free text; empty when not given"
+          }
+        },
+        "valid_from": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "when it starts holding, a date: 2017, 2017-11, 2017-11-18, ~2017 (about), 2016..2018, <2018-06 (before) or >2019 (after)"
+          }
+        },
+        "valid_to": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "when it stops holding, a date: 2017, 2017-11, 2017-11-18, ~2017 (about), 2016..2018, <2018-06 (before) or >2019 (after)"
+          }
+        },
+        "status": {
+          "enum": [
+            "author_confirmed",
+            "contested",
+            "contradicted",
+            "fictionally_established",
+            "hypothetical",
+            "supported",
+            "unverified"
+          ],
+          "metadata": {
+            "description": "epistemic status"
+          }
+        },
+        "evidence": {
+          "elements": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "artifact",
+                  "source"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "metadata": {
+                  "description": "the machine id of the artifact or source"
+                }
+              }
+            }
+          }
+        },
+        "confidence": {
+          "type": "uint8",
+          "nullable": true,
+          "metadata": {
+            "description": "whole percent, 0 to 100"
+          }
+        }
+      },
+      "metadata": {
+        "description": "only the fields that changed, with their new values"
+      }
+    }
+  },
+  "metadata": {
+    "description": "A recorded relationship changed: a new revision (FR-ENT-005)."
+  }
+}
