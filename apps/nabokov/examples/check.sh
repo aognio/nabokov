@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 24"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 25"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "43"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "45"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 24"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 25"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 20 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 21 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -1391,10 +1391,64 @@ check "export keeps each subscription" "$(python3 -I -c 'import json,sys; print(
   "['cancelled', 'active']"
 check "a public export leaves out a private piece's subscription" "$(wc -l < "$tmp/exp-sub-public/subscriptions.jsonl" | tr -d ' ')" 1
 
+# Inferred author preferences (N11.4, FR-AUT-002, FR-AUT-003): an AI tool's
+# guess about the author is kept apart from what the author said, with the
+# evidence it rests on; the author edits, rejects, confirms or revokes it,
+# and a guess that differs from a confirmed item never reaches the model.
+inf=(--db "$tmp/inf.db" --project Reed)
+"$n" init --db "$tmp/inf.db" >/dev/null
+"$n" project create Reed --db "$tmp/inf.db" >/dev/null
+"$n" add --kind idea --title "Storm page" --content "Short lines in a storm." "${inf[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "My diary" --content "A private memory." "${inf[@]}" >/dev/null
+"$n" author add --kind constraint --text "Keep dialogue short" --scope dialogue "${inf[@]}" >/dev/null
+check "an agent's inference is held, with its evidence" "$("$n" inference add --text "Likes storms as omens." --evidence 1 --as agent:helper "${inf[@]}" | head -2 | tr '\n' ';')" \
+  "INF-000001  held       preference: Likes storms as omens.;evidence: IDE-000001 (artifact);"
+check "an inference may say which confirmed item it differs from" "$("$n" inference add --text "Long speeches" --scope dialogue --evidence 1 --differs-from AUT-000001 --as agent:helper "${inf[@]}" | grep '^differs')" \
+  "differs from: AUT-000001"
+check "an inference needs evidence" "$(code "$n" inference add --text x --as agent:helper "${inf[@]}")" 2
+check "the author does not infer about themselves" "$(code "$n" inference add --text x --evidence 1 "${inf[@]}")" 1
+check "private evidence is refused to an agent" "$("$n" inference add --text "Hides the diary" --evidence 2 --as agent:helper "${inf[@]}" 2>&1 | head -1)" \
+  "nabokov: a piece of evidence is private material, and the author has not allowed AI tools to read it (FR-AUT-005)"
+"$n" autonomy set manual --reason "drafting alone" "${inf[@]}" >/dev/null
+check "a manual project refuses an agent's inference" "$(code "$n" inference add --text x --evidence 1 --as agent:helper "${inf[@]}")" 1
+"$n" autonomy set approval --reason "back to work" "${inf[@]}" >/dev/null
+check "the context package shows confirmed items first" "$("$n" context build --objective "write the storm" "${inf[@]}" | grep -A6 '^## Author model' | grep '^- ' | tr '\n' ';')" \
+  "- AUT-000001 constraint (dialogue): Keep dialogue short [confirmed];- INF-000001 preference: Likes storms as omens. [inferred, not confirmed; evidence IDE-000001];"
+check "a confirmed item wins over an inference that differs (FR-AUT-003)" "$("$n" context build --objective "write the storm" "${inf[@]}" | grep 'INF-000002')" \
+  "- INF-000002: differs from confirmed AUT-000001, which wins (FR-AUT-003)"
+check "context json carries the author model" "$("$n" context build --objective "write the storm" --json "${inf[@]}" | python3 -I -c 'import json,sys; print([l["alias"]+" "+l["standing"] for l in json.load(sys.stdin)["author_model"]])')" \
+  "['AUT-000001 confirmed', 'INF-000001 inferred']"
+check "an agent cannot reject an inference" "$(code "$n" inference reject 2 --reason x --as agent:other "${inf[@]}")" 1
+check "rejecting needs a reason" "$(code "$n" inference reject 2 "${inf[@]}")" 2
+check "the author rejects an inference and the record stays" "$("$n" inference reject 2 --reason "I like them short" "${inf[@]}" >/dev/null; "$n" inference get 2 "${inf[@]}" | head -1)" \
+  "INF-000002  rejected   preference (dialogue): Long speeches"
+check "a rejected guess is not made again" "$("$n" inference add --text "long speeches." --evidence 1 --as agent:helper "${inf[@]}" 2>&1 | head -1)" \
+  "nabokov: the author rejected this as INF-000002: I like them short"
+check "the author edits an inference" "$("$n" inference change 1 --text "Storms carry the plot" "${inf[@]}" | head -1)" \
+  "INF-000001  held       preference: Storms carry the plot"
+check "confirming makes a confirmed item in the author's name" "$("$n" inference confirm 1 "${inf[@]}" | head -1)" \
+  "confirmed INF-000001 as AUT-000002, in your name"
+check "a confirmed inference is not changed again" "$(code "$n" inference change 1 --text x "${inf[@]}")" 1
+"$n" inference add --text "Prefers night scenes" --evidence 1 --as agent:helper "${inf[@]}" >/dev/null
+check "only the author or its maker revokes it" "$(code "$n" inference revoke 3 --reason x --as agent:other "${inf[@]}")" 1
+check "the agent that made it revokes it" "$(code "$n" inference revoke 3 --reason "a wrong guess" --as agent:helper "${inf[@]}")" 0
+check "list by status" "$("$n" inference list --status confirmed "${inf[@]}" | cut -c1-21)" "INF-000001  confirmed"
+check "inference events" "$("$n" events --project Reed --db "$tmp/inf.db" | awk '$4 ~ /^AuthorInference/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
+  " 1 AuthorInferenceChanged; 1 AuthorInferenceConfirmed; 3 AuthorInferenceRecorded; 1 AuthorInferenceRejected; 1 AuthorInferenceRevoked;"
+check "doctor checks inferences against events" "$("$n" doctor --db "$tmp/inf.db" | grep -c '^ok    inference')" 2
+check "replay rebuilds inferences" "$("$n" doctor --replay --db "$tmp/inf.db" | grep -c '^ok    replay.* 3 inferences)')" 1
+"$n" privacy allow-agents --reason "for this test" "${inf[@]}" >/dev/null
+"$n" inference add --text "Writes from memory" --evidence 2 --as agent:helper "${inf[@]}" >/dev/null
+"$n" export "$tmp/exp-inf" "${inf[@]}" >/dev/null
+"$n" export "$tmp/exp-inf-public" --exclude-private "${inf[@]}" >/dev/null
+check "export keeps each inference" "$(python3 -I -c 'import json,sys; print([json.loads(l)["status"] for l in open(sys.argv[1])])' "$tmp/exp-inf/author_inferences.jsonl")" \
+  "['confirmed', 'rejected', 'revoked', 'held']"
+check "a public export leaves out an inference that rests on private material" "$(wc -l < "$tmp/exp-inf-public/author_inferences.jsonl" | tr -d ' ')" 3
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1403,7 +1457,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public exp-inf exp-inf-public; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1
