@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 23"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 24"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "41"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "43"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 23"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 24"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 19 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 20 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -1337,7 +1337,7 @@ check "an unknown status is a usage error" "$(code "$n" opportunity list --statu
 check "opportunity events" "$("$n" events --project Tide --db "$tmp/opp.db" | awk '$4 ~ /^Opportunity/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
   " 1 OpportunityAccepted; 1 OpportunityDismissed; 3 OpportunityFound;"
 check "doctor checks opportunities against events" "$("$n" doctor --db "$tmp/opp.db" | grep -c '^ok    opportunit')" 2
-check "replay rebuilds opportunities" "$("$n" doctor --replay --db "$tmp/opp.db" | grep -c '^ok    replay.* 3 opportunities)')" 1
+check "replay rebuilds opportunities" "$("$n" doctor --replay --db "$tmp/opp.db" | grep -c '^ok    replay.* 3 opportunities and')" 1
 check "open opportunities wait in the inbox" "$("$n" inbox "${opp[@]}" | sed -n '/^Creative opportunities/,/^[A-Z]/p' | grep -o 'OPP-[0-9]*')" "OPP-000003"
 "$n" autonomy set manual --reason "drafting alone" "${opp[@]}" >/dev/null
 check "a manual project refuses an agent's discovery" "$(code "$n" opportunity discover --as agent:helper "${opp[@]}")" 1
@@ -1347,10 +1347,54 @@ check "export keeps each opportunity" "$(python3 -I -c 'import json,sys; print([
   "['accepted', 'dismissed', 'open']"
 check "a public export leaves out pairs with private material" "$(wc -l < "$tmp/exp-opp-public/opportunities.jsonl" | tr -d ' ')" 1
 
+# Subscriptions (N11.6, FR-DEL-004): an artifact declares what it watches
+# (its theme tags or the entities it mentions); new material that carries a
+# watched thing is compared with it when it arrives, and a match is recorded
+# as an opportunity. One shared runtime with a cursor, not an agent per piece.
+sub=(--db "$tmp/sub.db" --project Tide)
+"$n" init --db "$tmp/sub.db" >/dev/null
+"$n" project create Tide --db "$tmp/sub.db" >/dev/null
+"$n" add --kind historical_hypothesis --title "Exiles kept the letters" --content "They kept every letter." --tag theme:exile "${sub[@]}" >/dev/null
+"$n" add --kind research_note --title "Older note" --content "Written before the watch." --tag theme:exile "${sub[@]}" >/dev/null
+"$n" entity add --kind character --name Irena --reality fictional "${sub[@]}" >/dev/null
+"$n" entity mention CHR-000001 1 "${sub[@]}" >/dev/null
+check "a subscription names what it watches" "$("$n" subscription add 1 --reason "follow the exile idea" "${sub[@]}" | head -1)" \
+  "SUB-000001  active    HYP-000001 watches theme:exile, Irena (CHR-000001)"
+check "only what the piece carries can be watched" "$(code "$n" subscription add 1 --watch theme:sea "${sub[@]}")" 1
+check "an agent cannot declare a subscription" "$(code "$n" subscription add 1 --as agent:helper "${sub[@]}")" 1
+check "material older than the subscription is left alone" "$("$n" subscription check "${sub[@]}")" "no new opportunities"
+check "new material with a watched theme finds an opportunity" "$("$n" add --kind research_note --title "Port records" --content "Ship lists from 1953." --tag theme:exile "${sub[@]}" | tail -1)" \
+  "found OPP-000001: HYP-000001 + NOT-000003 (SUB-000001 watches theme:exile for HYP-000001)"
+"$n" add --kind observation --title "Irena at the station" --content "She waits for a train." "${sub[@]}" >/dev/null
+check "a mention of a watched entity finds an opportunity" "$("$n" entity mention CHR-000001 4 "${sub[@]}" | tail -1)" \
+  "found OPP-000002: HYP-000001 + OBS-000004 (SUB-000001 watches Irena (CHR-000001) for HYP-000001)"
+check "unwatched material finds nothing" "$("$n" add --kind idea --title "Lighthouse" --content "A light at sea." --tag theme:sea "${sub[@]}" | grep -c '^found')" 0
+check "json output stays clean" "$("$n" add --kind idea --title "Exile again" --content "More exile." --tag theme:exile --json "${sub[@]}" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["alias"])')" "IDE-000006"
+check "the runtime caught up already" "$("$n" subscription check "${sub[@]}")" "no new opportunities"
+check "the opportunity says which subscription found it" "$("$n" opportunity get 1 "${sub[@]}" | grep '^why:')" \
+  "why: HYP-000001 and NOT-000003 share theme:exile; SUB-000001 watches theme:exile for HYP-000001"
+check "cancelling needs a reason" "$(code "$n" subscription cancel 1 "${sub[@]}")" 2
+check "a cancelled subscription keeps its reason" "$("$n" subscription cancel 1 --reason "the idea is settled" "${sub[@]}" | grep '^cancelled')" \
+  "cancelled at $("$n" subscription get 1 --json "${sub[@]}" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["updated_at"])'): the idea is settled"
+check "a cancelled subscription finds nothing" "$("$n" add --kind idea --title "Exile once more" --content "Still exile." --tag theme:exile "${sub[@]}" | grep -c '^found')" 0
+check "a cancelled subscription is not cancelled again" "$(code "$n" subscription cancel 1 --reason again "${sub[@]}")" 1
+check "list by status" "$("$n" subscription list --status cancelled "${sub[@]}" | cut -c1-20)" "SUB-000001  cancelle"
+check "subscription events" "$("$n" events --project Tide --db "$tmp/sub.db" | awk '$4 ~ /^Subscription/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
+  " 1 SubscriptionCancelled; 1 SubscriptionDeclared;"
+check "doctor checks subscriptions against events" "$("$n" doctor --db "$tmp/sub.db" | grep -c '^ok    subscription')" 2
+check "replay rebuilds subscriptions" "$("$n" doctor --replay --db "$tmp/sub.db" | grep -c '^ok    replay.* 3 opportunities and 1 subscriptions)')" 1
+"$n" add --kind autobiographical_memory --title "My own exile" --content "A private memory." --tag theme:exile "${sub[@]}" >/dev/null
+"$n" subscription add 8 --reason "my own story" "${sub[@]}" >/dev/null
+"$n" export "$tmp/exp-sub" "${sub[@]}" >/dev/null
+"$n" export "$tmp/exp-sub-public" --exclude-private "${sub[@]}" >/dev/null
+check "export keeps each subscription" "$(python3 -I -c 'import json,sys; print([json.loads(l)["status"] for l in open(sys.argv[1])])' "$tmp/exp-sub/subscriptions.jsonl")" \
+  "['cancelled', 'active']"
+check "a public export leaves out a private piece's subscription" "$(wc -l < "$tmp/exp-sub-public/subscriptions.jsonl" | tr -d ' ')" 1
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1359,7 +1403,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1
