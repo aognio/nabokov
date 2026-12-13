@@ -31,6 +31,7 @@ DIR/
   runs.jsonl           runs of catalog actions and their steps
   plans.jsonl          plans: runs in order with approval gates
   feedback.jsonl       the author's feedback on what AI tools suggested
+  candidates.jsonl     what a model found in conversations, and the author's decisions
   events.jsonl         the append-only log of every change
 ```
 
@@ -214,6 +215,18 @@ Ordered by number. One line for each piece of feedback. Fields:
 its `motivation`, or `authorized_by` and `reason` for a run, and its
 `status` then), `given_by`, `created_at`. With `--exclude-private`,
 feedback on private material is left out.
+
+## candidates.jsonl
+
+Ordered by number. One line for each candidate a model found in an
+imported conversation (FR-AI-005). Fields: `candidate_id`, `number`,
+`alias` (such as `CND-000001`), `run_id`, `model`, `source_id`,
+`source_alias`, `message` (from 1), `message_id`, `start`, `end`, `quote`,
+`kind`, `title`, `reason`, `status` (`pending`, `kept` or `discarded`),
+`artifact_id` (the artifact made when kept, or empty), `decision` (the
+reason when discarded, or empty), `decided_by`, `revision`, `created_by`,
+`created_at`, `updated_at`. With `--exclude-private`, a candidate kept as a
+private artifact is left out.
 
 ## events.jsonl
 

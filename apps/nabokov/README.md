@@ -349,8 +349,8 @@ as `capture`, `link`, `summarize` and `promote_to_canon`. Each one says its
 inputs, preconditions, effects, who may run it (the author, an agent, or an
 agent only after the author approves), its cost, whether it can be undone,
 how a result is checked, and whether it runs today and through which
-command or MCP tool. Actions that need an AI model are defined but not
-built. See [the act model](../../docs/src/nabokov/actions.md).
+command or MCP tool. Actions that need an AI model run with the offline
+mock only, or are not built yet. See [the act model](../../docs/src/nabokov/actions.md).
 
 ```sh
 nabokov action list --status available
@@ -404,6 +404,19 @@ knows. See [runs that call a model](../../docs/src/nabokov/actions.md#runs-that-
 ```sh
 nabokov models
 nabokov run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000
+```
+
+`extract` asks a model for the creative contributions in an imported
+conversation. Each find waits as a candidate, with an exact quote of its
+message, until the author keeps it as an unverified artifact or discards
+it with a reason. See
+[extraction into candidates](../../docs/src/nabokov/actions.md#extraction-into-candidates).
+
+```sh
+nabokov run start extract --input '{"source":"SRC-000001"}' --model mock/mock-small --max-tokens 9000
+nabokov candidate list --status pending
+nabokov candidate keep CND-000001 --title "The keeper"
+nabokov candidate discard CND-000002 --reason "already kept"
 ```
 
 A plan runs several actions in order, and stops before a gated step until

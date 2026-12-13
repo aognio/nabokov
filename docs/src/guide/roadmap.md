@@ -37,7 +37,7 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N8 Codex: entities, relationships, statements | M4 | 6 of 6 (entities with names and promoted tags; relationships with worlds, periods and evidence; statements with evidence for and against; the canon and its decision history; the timeline; the codex pages; MCP tools for entities, relationships and statements) |
 | N9 Author model | M4 | 3 of 3 (confirmed preferences, intentions and constraints; private material kept from AI tools unless the author allows it; a page to edit the model) |
 | N10 Act model and autonomy | M5 | 6 of 6 (the catalog of actions; proposals and the inbox; levels and policies; runs with limits and cancel; plans with approval gates; feedback and contradiction listing) |
-| N11 AI providers | M6 | 1 of 6 (the provider interface and an offline mock; `summarize` runs with it) |
+| N11 AI providers | M6 | 2 of 6 (the provider interface and an offline mock; `summarize` runs with it; `extract` holds what a model finds in a conversation as candidates for review) |
 | N12 Advanced narrative engineering | M7 | not started |
 
 ## Left before R1

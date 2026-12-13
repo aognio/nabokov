@@ -62,6 +62,24 @@ gets the same reply:
 The program lists it with `nabokov models` as `mock/mock-small` and
 `mock/mock-large`. It needs no key and sends nothing out.
 
+### Scripted mock replies
+
+The program's mock can read rules from a JSON file named by the
+`NABOKOV_MOCK_RULES` environment variable. Each rule has an optional `when`
+(text to look for in the last user message) and one of `text`, `data` (a
+structured reply) or `fail` with a `message`. The checks and the contract
+samples use this to make `extract` find candidates in a known conversation:
+
+```json
+[{"when": "Conversation", "data": {"candidates": [
+  {"kind": "idea", "title": "Reading by candle", "message": 3,
+   "quote": "The lamp fails and he reads by candle."}]}}]
+```
+
+A file that cannot be read or does not hold such rules makes the call fail
+with the reason, so a run stops instead of guessing. The file is test data:
+it never reaches a real provider.
+
 ## What the program does around a call
 
 - A run that calls a model names it as `provider/model` and must have a
@@ -72,3 +90,6 @@ The program lists it with `nabokov models` as `mock/mock-small` and
   unless the author allowed agents to read it.
 - What a model writes is kept as unverified, tagged `origin:model`, and
   linked to what it came from. It never becomes canon by itself.
+- What `extract` finds is held as candidates for the author's review, each
+  with an exact quote of its message; see
+  [extraction into candidates](../nabokov/actions.md#extraction-into-candidates).

@@ -1,0 +1,137 @@
+{
+  "metadata": {
+    "description": "`candidate get --json`: one candidate"
+  },
+  "properties": {
+    "candidate_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "CND-000001"
+      }
+    },
+    "run_id": {
+      "type": "string",
+      "metadata": {
+        "description": "the extract run that found it"
+      }
+    },
+    "model": {
+      "type": "string",
+      "metadata": {
+        "description": "the model that found it, such as mock/mock-small"
+      }
+    },
+    "source_id": {
+      "type": "string"
+    },
+    "source_alias": {
+      "type": "string",
+      "metadata": {
+        "description": "SRC-000001"
+      }
+    },
+    "message": {
+      "type": "int32",
+      "metadata": {
+        "description": "the message's position in the conversation, from 1"
+      }
+    },
+    "message_id": {
+      "type": "string"
+    },
+    "start": {
+      "type": "int32",
+      "metadata": {
+        "description": "character offset where the quote starts in the message"
+      }
+    },
+    "end": {
+      "type": "int32",
+      "metadata": {
+        "description": "character offset just after the quote"
+      }
+    },
+    "quote": {
+      "type": "string",
+      "metadata": {
+        "description": "the exact text the model quoted"
+      }
+    },
+    "kind": {
+      "enum": [
+        "authorial_decision",
+        "autobiographical_memory",
+        "character_insight",
+        "creative_constraint",
+        "dialogue_fragment",
+        "historical_hypothesis",
+        "idea",
+        "methodological_principle",
+        "narrative_hypothesis",
+        "observation",
+        "philosophical_concept",
+        "research_note",
+        "scene_draft",
+        "unresolved_question"
+      ],
+      "metadata": {
+        "description": "the kind the model suggested"
+      }
+    },
+    "title": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "why the model suggested it; may be empty"
+      }
+    },
+    "status": {
+      "enum": [
+        "discarded",
+        "kept",
+        "pending"
+      ]
+    },
+    "artifact_id": {
+      "type": "string",
+      "metadata": {
+        "description": "the artifact made when it was kept; empty otherwise"
+      }
+    },
+    "decision": {
+      "type": "string",
+      "metadata": {
+        "description": "the reason it was discarded; empty otherwise"
+      }
+    },
+    "decided_by": {
+      "type": "string",
+      "metadata": {
+        "description": "always author once decided; empty while pending"
+      }
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string",
+      "metadata": {
+        "description": "who started the run"
+      }
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  }
+}

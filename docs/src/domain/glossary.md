@@ -59,6 +59,11 @@ rule set ([Agent autonomy](../design/autonomy.md)).
 **Canon decision.** A recorded change of canon status, with its actor and
 reason. A refused change is recorded too.
 
+**Candidate (extraction).** An artifact a model suggested from one message of
+an imported conversation, with an exact quote. It waits until the author
+keeps it (it becomes an unverified artifact with a span) or discards it.
+Not the same as the canon status `candidate`.
+
 **Composition.** An ordered arrangement of artifacts, such as a chapter. It
 never copies the artifacts it holds.
 

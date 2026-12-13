@@ -1802,7 +1802,7 @@ Example arguments:
 Reply text:
 
 ```text
-extract (pragmatic, any_actor, partial)
+extract (pragmatic, agent_needs_approval, partial)
 summarize (pragmatic, agent_needs_approval, partial)
 split (pragmatic, any_actor, partial)
 merge (pragmatic, any_actor, partial)
@@ -1816,7 +1816,7 @@ Structured reply:
     {
       "id": "extract",
       "name": "Extract",
-      "description": "Take part of a source, such as a passage of an imported conversation, as a new artifact that points back to it.",
+      "description": "Find the creative contributions in an imported conversation and hold each as a candidate, pointing at the exact part it came from, until the author keeps or discards it.",
       "dimension": "pragmatic",
       "kinds": [],
       "input_schema": {
@@ -1824,57 +1824,49 @@ Structured reply:
           "source": {
             "type": "string",
             "metadata": {
-              "description": "the source, such as SRC-000004"
+              "description": "the imported conversation, such as SRC-000004"
             }
-          },
-          "span": {
+          }
+        },
+        "optionalProperties": {
+          "instructions": {
             "type": "string",
             "metadata": {
-              "description": "the part: a message and a quote or character range"
-            }
-          },
-          "kind": {
-            "type": "string",
-            "metadata": {
-              "description": "the artifact kind"
-            }
-          },
-          "title": {
-            "type": "string",
-            "metadata": {
-              "description": "a short title"
+              "description": "What the author or agent wants from it."
             }
           }
         }
       },
       "preconditions": [
-        "the source exists",
-        "the quoted part appears exactly once"
+        "the source is an imported conversation"
       ],
       "effects": [
-        "a new artifact whose text is the part",
-        "a span saying where it came from"
+        "candidates that wait for the author's review",
+        "a kept candidate becomes an artifact whose text is the quoted part, with a span saying where it came from"
       ],
       "side_effects": [
-        "new material is unverified and exploratory until the author says otherwise"
+        "new material is unverified and exploratory until the author says otherwise",
+        "model tokens are spent"
       ],
       "capabilities": [
         "read_repository",
-        "write_repository"
+        "write_repository",
+        "call_model"
       ],
-      "authorization": "any_actor",
-      "agent_may_run": true,
-      "cost": "local",
+      "authorization": "agent_needs_approval",
+      "agent_may_run": false,
+      "cost": "model_tokens",
       "reversibility": "reversible",
-      "validation": "the artifact's text equals the quoted part of the source",
+      "validation": "each candidate's quote appears exactly once in the message it names, and the author reviews each one",
       "availability": {
         "status": "partial",
         "through": [
+          "nabokov run start extract --model mock/mock-small",
+          "nabokov candidate keep",
           "nabokov add --from",
-          "nabokov span add",
           "the web form under each message"
         ],
-        "missing": "extraction of candidates by a model is N11.3"
+        "missing": "only the offline mock model exists until a real provider (N11.2)"
       }
     },
     {

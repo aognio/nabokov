@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "description": "The author discarded a candidate, with a reason."
+  },
+  "properties": {
+    "candidate_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "discarded"
+          ]
+        },
+        "artifact_id": {
+          "type": "string",
+          "metadata": {
+            "description": "always empty"
+          }
+        },
+        "decision": {
+          "type": "string",
+          "metadata": {
+            "description": "why it was discarded"
+          }
+        },
+        "decided_by": {
+          "type": "string",
+          "metadata": {
+            "description": "always author"
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

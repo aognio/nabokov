@@ -136,6 +136,15 @@ j feedback_get feedback get FBK-000002
 j feedback_list feedback list
 j run_get@model run start summarize --input '{"artifact":"2"}' --model mock/mock-small --max-tokens 2000
 j models models
+# Extraction with scripted mock replies (N11.3): candidates, then a review.
+export NABOKOV_MOCK_RULES="$here/apps/nabokov/examples/fixtures/mock/extract-storm.json"
+j run_get@extract run start extract --input '{"source":"SRC-000002"}' --model mock/mock-small --max-tokens 9000
+unset NABOKOV_MOCK_RULES
+j candidate_list candidate list
+j candidate_get candidate get CND-000001
+j candidate_get@kept candidate keep CND-000001
+q candidate discard CND-000002 --reason "not needed"
+j candidate_get@discarded candidate get CND-000002
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

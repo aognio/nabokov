@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 21. The migrations, in order:
+Schema version 22. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -37,6 +37,7 @@ Schema version 21. The migrations, in order:
 | 19 | plans with approval gates |
 | 20 | feedback on suggestions |
 | 21 | runs that call a model |
+| 22 | extraction candidates |
 
 ## Tables
 
@@ -68,7 +69,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0, last_candidate_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -641,6 +642,41 @@ CREATE TABLE feedback (
   UNIQUE (project_id, number)
 );
 CREATE INDEX feedback_subject ON feedback(subject_id);
+```
+
+### `candidates`
+
+Extraction candidates (FR-AI-005): artifacts a model suggested from an imported conversation in an `extract` run (`run_id`, `model`). Each quotes one message exactly (`message`, `message_id`, `start_at`, `end_at`, `quote`) and carries the suggested `kind`, `title` and `reason`. `status` is pending until the author keeps it (`artifact_id` names the unverified artifact made, with the quote as its span) or discards it (`decision` holds the reason). Only the author decides.
+
+```sql
+CREATE TABLE candidates (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  model TEXT NOT NULL,
+  source_id TEXT NOT NULL REFERENCES sources(id),
+  source_alias TEXT NOT NULL,
+  message INTEGER NOT NULL CHECK (message >= 1),
+  message_id TEXT NOT NULL,
+  start_at INTEGER NOT NULL CHECK (start_at >= 0),
+  end_at INTEGER NOT NULL CHECK (end_at > start_at),
+  quote TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'kept', 'discarded')),
+  artifact_id TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  decided_by TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX candidates_status ON candidates(project_id, status);
+CREATE INDEX candidates_source ON candidates(source_id);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

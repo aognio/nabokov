@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "description": "The author kept a candidate; it became an unverified artifact with the quote's span."
+  },
+  "properties": {
+    "candidate_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "kept"
+          ]
+        },
+        "artifact_id": {
+          "type": "string",
+          "metadata": {
+            "description": "the artifact made from it"
+          }
+        },
+        "decision": {
+          "type": "string",
+          "metadata": {
+            "description": "always empty"
+          }
+        },
+        "decided_by": {
+          "type": "string",
+          "metadata": {
+            "description": "always author"
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

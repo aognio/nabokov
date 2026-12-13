@@ -54,7 +54,7 @@ widen "author only"; see [agent autonomy](../design/autonomy.md).
 | `capture` | Record a new fragment as an artifact, with its kind, tags, dates and where it came from. | pragmatic | author or agent | available: nabokov add; MCP artifact_create; MCP capture_creative_contributions |
 | `classify` | Give an artifact its kind when it is first captured. | epistemic | author or agent | available: nabokov add --kind; nabokov classify; MCP artifact_create |
 | `annotate` | Add tags and details to an artifact without changing its text. | epistemic | author or agent | available: nabokov tag; nabokov set; MCP artifact_update |
-| `extract` | Take part of a source, such as a passage of an imported conversation, as a new artifact that points back to it. | pragmatic | author or agent | partial: nabokov add --from; nabokov span add; the web form under each message. Not yet: extraction of candidates by a model is N11.3 |
+| `extract` | Find the creative contributions in an imported conversation and hold each as a candidate, pointing at the exact part it came from, until the author keeps or discards it. | pragmatic | agent needs approval | partial: nabokov run start extract --model mock/mock-small; nabokov candidate keep; nabokov add --from; the web form under each message. Not yet: only the offline mock model exists until a real provider (N11.2) |
 | `summarize` | Write a short summary of an artifact or a composition as a new artifact. | pragmatic | agent needs approval | partial: nabokov run start summarize --model mock/mock-small. Not yet: only the offline mock model exists until a real provider (N11.2); compositions are not summarized yet |
 | `condense` | Write a shorter version of an artifact, keeping its substance. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
 | `expand` | Write a longer version of an artifact, adding detail or scene. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
@@ -166,6 +166,36 @@ nabokov run start summarize --input '{"artifact":"SCN-000001"}' \
 - A model that is not on this computer is not sent private material unless
   the author allowed agents to read it (FR-AUT-005). The mock is local.
 - How the provider interface works is on [AI providers](../design/providers.md).
+
+### Extraction into candidates
+
+`extract` (FR-AI-005) asks a model to find the creative contributions in one
+imported conversation: characters, scenes, ideas, constraints and the like.
+Nothing it finds goes into the project by itself. Each find is held as a
+candidate (`CND-000001`) until the author keeps or discards it:
+
+```sh
+nabokov run start extract --input '{"source":"SRC-000001"}' \
+  --model mock/mock-small --max-tokens 9000
+nabokov candidate list --status pending
+nabokov candidate keep CND-000001 --kind idea --title "Reading aloud"
+nabokov candidate discard CND-000002 --reason "already kept"
+```
+
+- The model must quote the message it took each candidate from. A quote
+  that is not exactly in that message, an unknown kind or a missing title is
+  left out, and the run's step says how many were left out and why.
+- Keeping a candidate makes an unverified artifact whose text is the quote,
+  with a span pointing at the exact characters in the message. `--kind` and
+  `--title` change what the model suggested.
+- Only the author keeps or discards. Discarding needs a reason, which is
+  kept on the candidate.
+- `candidate list` takes `--status` (pending, kept or discarded) and
+  `--from SRC-000001`. Doctor checks candidates against their events, replay
+  rebuilds them, and export writes `candidates.jsonl`.
+- The offline mock finds nothing on its own. For tests and demos it can be
+  given scripted replies, as described on
+  [AI providers](../design/providers.md#scripted-mock-replies).
 
 ## Plans
 
