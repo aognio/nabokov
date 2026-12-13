@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 27"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 28"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "47"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "48"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 27"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 28"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -1572,10 +1572,45 @@ check "doctor checks bases" "$("$n" doctor "${kn[@]}" | grep 'statement bases')"
 "$n" export "$tmp/exp-kn" "${kn[@]}" >/dev/null
 check "export keeps how a belief was learned" "$(grep -c '"basis":"told","told_by":"CHR-000003"' "$tmp/exp-kn/statements.jsonl")" 1
 
+# Search by meaning (N12.3, FR-SRCH-007, ADR 0014): an optional index, off
+# until the author builds it with an embedding model. The offline mock
+# embeds by words, so texts that share words are found together.
+mn=(--db "$tmp/mn.db" --project Sea)
+"$n" init --db "$tmp/mn.db" >/dev/null
+"$n" project create Sea --db "$tmp/mn.db" >/dev/null
+"$n" add --kind scene_draft --title "The ferry at night" --content "The ferry crossed the dark harbour while Vera watched the lamp." "${mn[@]}" >/dev/null
+"$n" add --kind idea --title "Lighthouse keeper" --content "A keeper writes letters to the sea." "${mn[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "My grandmother" --content "She kept a lamp by the window." "${mn[@]}" >/dev/null
+check "search by meaning is off by default" "$("$n" meaning status "${mn[@]}")" \
+  "search by meaning is off: nothing is indexed (nabokov meaning index --model PROVIDER/MODEL)"
+check "searching before indexing says how to turn it on" "$(code "$n" meaning search ferry "${mn[@]}")" 2
+check "indexing needs an embedding model" "$("$n" meaning index --model mock/mock-small "${mn[@]}" 2>&1 | head -1)" \
+  "nabokov: mock has no embedding model mock-small; it has mock-embed"
+check "indexing embeds every artifact" "$("$n" meaning index --model mock/mock-embed "${mn[@]}")" "mock/mock-embed: embedded 3, already current 0"
+check "indexing again embeds nothing new" "$("$n" meaning index --model mock/mock-embed --json "${mn[@]}")" \
+  '{"model":"mock/mock-embed","embedded":0,"current":3,"private_left_out":0}'
+check "search by meaning ranks by score" "$("$n" meaning search ferry "${mn[@]}")" "by meaning with mock/mock-embed:
+0.333  SCN-000001  The ferry at night"
+check "nothing in common finds nothing" "$("$n" meaning search zebra "${mn[@]}" | tail -1)" "no artifacts"
+"$n" revise 1 --content "The ferry left at dawn." "${mn[@]}" >/dev/null
+check "a changed artifact is left out until indexed again" "$("$n" meaning search lamp "${mn[@]}" | tail -1)" \
+  "left out: 1 changed since they were embedded; run nabokov meaning index --model mock/mock-embed"
+check "the status counts what changed" "$("$n" meaning status "${mn[@]}")" "mock/mock-embed: 2 current, 1 changed since, 0 not embedded"
+"$n" meaning index --model mock/mock-embed "${mn[@]}" >/dev/null
+check "search --json" "$("$n" meaning search "letters keeper" --limit 1 --json "${mn[@]}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["hits"][0]["alias"], d["hits"][0]["score"], d["stale"], d["missing"])')" \
+  "IDE-000002 0.64 0 0"
+check "the limit is checked" "$(code "$n" meaning search ferry --limit 0 "${mn[@]}")" 2
+check "doctor checks vectors" "$("$n" doctor "${mn[@]}" | grep 'meaning vectors')" "ok    meaning vectors fit their models"
+check "dropping the index changes nothing else" "$("$n" meaning drop --model mock/mock-embed "${mn[@]}"; "$n" list "${mn[@]}" | wc -l | tr -d ' ')" \
+  "dropped 3 vectors; nothing else changed
+3"
+"$n" export "$tmp/exp-mn" "${mn[@]}" >/dev/null
+check "the index is not exported" "$(ls "$tmp/exp-mn" | grep -c embedding)" 0
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db nst.db pw.db kn.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db nst.db pw.db kn.db mn.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1584,7 +1619,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public exp-inf exp-inf-public exp-nst exp-nst-public exp-pw; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public exp-inf exp-inf-public exp-nst exp-nst-public exp-pw exp-kn exp-mn; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

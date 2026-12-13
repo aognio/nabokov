@@ -2455,3 +2455,67 @@ Structured reply:
   "omissions": []
 }
 ```
+
+## `meaning_search`
+
+Find artifacts close in meaning to some words, best first, with a score from -1 to 1 (FR-SRCH-007). Search by meaning is optional and off by default: it works only after the author has built its index with an embedding model (nabokov meaning index); otherwise the answer says so. Artifacts changed since they were indexed are left out and counted as stale. For exact words, use artifact_search. Reads only.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `query` | string | yes | What to look for, in plain words. |
+| `model` | string | no | The embedding model, provider/model, such as mock/mock-embed. Optional when only one is indexed. |
+| `limit` | integer | no | How many artifacts at most, 1 to 100. Default 10. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "query": "the keeper's ledger"
+}
+```
+
+Reply text:
+
+```text
+by meaning with mock/mock-embed:
+0.913  IDE-000001  The keeper's ledger  [idea]
+0.730  QST-000003  Who reads the ledger?  [unresolved_question]
+0.700  SCN-000002  Storm night  [scene_draft]
+```
+
+Structured reply:
+
+```json
+{
+  "meaning": {
+    "model": "mock/mock-embed",
+    "hits": [
+      {
+        "artifact_id": "<id>",
+        "alias": "IDE-000001",
+        "title": "The keeper's ledger",
+        "kind": "idea",
+        "score": 0.913
+      },
+      {
+        "artifact_id": "<id>",
+        "alias": "QST-000003",
+        "title": "Who reads the ledger?",
+        "kind": "unresolved_question",
+        "score": 0.73
+      },
+      {
+        "artifact_id": "<id>",
+        "alias": "SCN-000002",
+        "title": "Storm night",
+        "kind": "scene_draft",
+        "score": 0.7
+      }
+    ],
+    "stale": 0,
+    "missing": 0
+  }
+}
+```

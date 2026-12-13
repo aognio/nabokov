@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 27. The migrations, in order:
+Schema version 28. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -43,6 +43,7 @@ Schema version 27. The migrations, in order:
 | 25 | inferred author preferences |
 | 26 | nested compositions |
 | 27 | how a belief was learned |
+| 28 | search by meaning |
 
 ## Tables
 
@@ -772,6 +773,23 @@ CREATE TABLE "composition_items" (
 );
 CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
 CREATE INDEX composition_items_child ON composition_items(child_id);
+```
+
+### `embeddings`
+
+The optional index for search by meaning (N12.3, FR-SRCH-007; ADR 0014): one vector per artifact and embedding model (`provider/model`), made from the artifact's `revision`, as `dimensions` numbers separated by spaces. Derived data like the full-text index: no events, not exported, dropped and rebuilt at will. Empty until the author runs `meaning index`.
+
+```sql
+CREATE TABLE embeddings (
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  model TEXT NOT NULL CHECK (instr(model, '/') > 1),
+  revision INTEGER NOT NULL CHECK (revision >= 1),
+  dimensions INTEGER NOT NULL CHECK (dimensions >= 1),
+  vector TEXT NOT NULL,
+  embedded_at TEXT NOT NULL,
+  PRIMARY KEY (artifact_id, model)
+);
+CREATE INDEX embeddings_model ON embeddings(model);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

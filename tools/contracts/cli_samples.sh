@@ -124,6 +124,10 @@ j statement_list@possible statement list --with-possible
 j world_list world list
 j knowledge knowledge CHR-000002
 j knowledge@reader knowledge reader
+j meaning_status@off meaning status
+j meaning_index meaning index --model mock/mock-embed
+j meaning_status meaning status
+j meaning_search meaning search keeper lighthouse
 j author_get author get AUT-000002
 j author_list author list --all
 j proposal_get proposal get PRP-000002

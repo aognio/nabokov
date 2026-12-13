@@ -16,6 +16,9 @@ import sys
 import tempfile
 
 # One example per tool, in the order they run (later ones use earlier data).
+# Tools in AFTER_INDEX run last, in a second session, once the author's
+# `nabokov meaning index` has built the optional index they read (N12.3).
+AFTER_INDEX = {"meaning_search"}
 EXAMPLES = [
     ("project_create", {"name": "Lighthouse"}),
     ("project_list", {}),
@@ -78,6 +81,7 @@ EXAMPLES = [
                       "evidence": ["SCN-000002"], "scope": "part one"}),
     ("context_build", {"project": "Lighthouse", "objective": "Draft the scene after the storm",
                        "artifacts": ["SCN-000002"], "max_context_tokens": 1500}),
+    ("meaning_search", {"project": "Lighthouse", "query": "the keeper's ledger"}),
 ]
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -96,12 +100,19 @@ def main(program):
                          "clientInfo": {"name": "docs", "version": "1"}}},
              {"jsonrpc": "2.0", "method": "notifications/initialized"},
              {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}]
+    later = lines[:2]
     for i, (name, arguments) in enumerate(EXAMPLES):
-        lines.append({"jsonrpc": "2.0", "id": 100 + i, "method": "tools/call",
-                      "params": {"name": name, "arguments": arguments}})
+        call = {"jsonrpc": "2.0", "id": 100 + i, "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}}
+        (later if name in AFTER_INDEX else lines).append(call)
     run = subprocess.run([program, "mcp", "--db", db], input="\n".join(json.dumps(l) for l in lines) + "\n",
                          capture_output=True, text=True, check=True)
     replies = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+    subprocess.run([program, "meaning", "index", "--model", "mock/mock-embed", "--db", db, "--project", "Lighthouse"],
+                   capture_output=True, text=True, check=True)
+    run = subprocess.run([program, "mcp", "--db", db], input="\n".join(json.dumps(l) for l in later) + "\n",
+                         capture_output=True, text=True, check=True)
+    replies.update({r["id"]: r for r in map(json.loads, run.stdout.splitlines())})
     tools = {t["name"]: t for t in replies[1]["result"]["tools"]}
     documented = [name for name, _ in EXAMPLES]
     missing = sorted(set(tools) - set(documented))

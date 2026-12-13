@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "description": "`meaning index --model PROVIDER/MODEL --json`: what one indexing run did (N12.3)"
+  },
+  "properties": {
+    "model": {
+      "type": "string"
+    },
+    "embedded": {
+      "type": "int32",
+      "metadata": {
+        "description": "artifacts embedded now: new or changed since"
+      }
+    },
+    "current": {
+      "type": "int32",
+      "metadata": {
+        "description": "artifacts whose vector was already for their current revision"
+      }
+    },
+    "private_left_out": {
+      "type": "int32",
+      "metadata": {
+        "description": "private artifacts kept from a model that is not on this computer (FR-AUT-005)"
+      }
+    }
+  }
+}

@@ -19,6 +19,13 @@ P = "Samples"
 TALK = ("# Talk about the storm\n\nExternal id: talk-7\n\n## Ana (2026-03-01 10:15)\n\n"
         "What if the lamp fails?\n\n## Claude\n\nThen the keeper reads the ledger aloud.\n")
 
+# Search by meaning works only once the author has built its index, which
+# no AI tool may do; these calls run in a second session after
+# `nabokov meaning index` (N12.3).
+AFTER_INDEX = [
+    ("meaning_search", "meaning_search", {"project": P, "query": "keeper letters", "limit": 3}),
+]
+
 CALLS = [
     ("project_create", "project_create", {"name": P}),
     ("artifact_create", "artifact_create", {
@@ -159,9 +166,17 @@ def main(program, out):
     run = subprocess.run([program, "mcp", "--db", db], capture_output=True, text=True, check=True,
                          input="\n".join(json.dumps(line) for line in lines) + "\n")
     answers = {r["id"]: r for r in map(json.loads, run.stdout.splitlines())}
+    subprocess.run([program, "meaning", "index", "--model", "mock/mock-embed", "--db", db, "--project", P],
+                   capture_output=True, text=True, check=True)
+    later = lines[:2] + [{"jsonrpc": "2.0", "id": 10 + len(CALLS) + i, "method": "tools/call",
+                          "params": {"name": tool, "arguments": args}}
+                         for i, (_, tool, args) in enumerate(AFTER_INDEX)]
+    run = subprocess.run([program, "mcp", "--db", db], capture_output=True, text=True, check=True,
+                         input="\n".join(json.dumps(line) for line in later) + "\n")
+    answers.update({r["id"]: r for r in map(json.loads, run.stdout.splitlines())})
     with open(os.path.join(out, "tools.json"), "w", encoding="utf-8") as f:
         json.dump(answers[1]["result"], f, indent=1)
-    for i, (sample, _, args) in enumerate(CALLS):
+    for i, (sample, _, args) in enumerate(CALLS + AFTER_INDEX):
         answer = answers.get(10 + i, {})
         result = answer.get("result", {})
         if "error" in answer or result.get("isError") or "structuredContent" not in result:
@@ -170,7 +185,7 @@ def main(program, out):
             json.dump(args, f, indent=1)
         with open(os.path.join(out, sample + ".json"), "w", encoding="utf-8") as f:
             json.dump(result["structuredContent"], f, indent=1)
-    print(f"{len(CALLS)} calls saved")
+    print(f"{len(CALLS) + len(AFTER_INDEX)} calls saved")
 
 
 if __name__ == "__main__":

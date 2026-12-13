@@ -1,0 +1,59 @@
+{
+  "metadata": {
+    "description": "`meaning_search`: artifacts closest in meaning, from the optional index (FR-SRCH-007, ADR 0014)"
+  },
+  "properties": {
+    "meaning": {
+      "properties": {
+        "model": {
+          "type": "string",
+          "metadata": {
+            "description": "the embedding model, provider/model"
+          }
+        },
+        "hits": {
+          "elements": {
+            "properties": {
+              "artifact_id": {
+                "type": "string"
+              },
+              "alias": {
+                "type": "string",
+                "metadata": {
+                  "description": "SCN-000001"
+                }
+              },
+              "title": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "score": {
+                "type": "float64",
+                "metadata": {
+                  "description": "cosine similarity to the query, -1 to 1, rounded to three decimals; only scores above 0 are listed"
+                }
+              }
+            }
+          },
+          "metadata": {
+            "description": "best first"
+          }
+        },
+        "stale": {
+          "type": "int32",
+          "metadata": {
+            "description": "artifacts changed since they were embedded, left out until indexed again"
+          }
+        },
+        "missing": {
+          "type": "int32",
+          "metadata": {
+            "description": "artifacts with no vector for this model"
+          }
+        }
+      }
+    }
+  }
+}

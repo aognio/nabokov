@@ -1,0 +1,33 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "query": {
+      "type": "string",
+      "metadata": {
+        "description": "What to look for, in plain words."
+      }
+    }
+  },
+  "optionalProperties": {
+    "model": {
+      "type": "string",
+      "metadata": {
+        "description": "The embedding model, provider/model, such as mock/mock-embed. Optional when only one is indexed."
+      }
+    },
+    "limit": {
+      "type": "int32",
+      "metadata": {
+        "description": "How many artifacts at most, 1 to 100. Default 10."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `meaning_search`."
+  }
+}

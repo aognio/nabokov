@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "description": "`meaning status --json`: each indexed model, with what its index covers; empty when search by meaning is off"
+  },
+  "elements": {
+    "properties": {
+      "model": {
+        "type": "string"
+      },
+      "current": {
+        "type": "int32"
+      },
+      "stale": {
+        "type": "int32"
+      },
+      "missing": {
+        "type": "int32"
+      }
+    }
+  }
+}
