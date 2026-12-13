@@ -1,0 +1,11 @@
+dice stay from 0 to 5: yes
+every face comes up: yes
+random(0) is 0: yes
+floats stay from 0.0 up to 1.0: yes
+a shuffle keeps every chapter: yes
+shuffles change the order: yes
+a sample of 3 has 3: yes
+a sample repeats nothing: yes
+a sample takes from the list: yes
+a sample larger than the list is all of it: yes
+a sample of 0 is empty: yes

@@ -1,0 +1,231 @@
+From 27c37b88ac78753cbf05d8fe3b56d55c6de3cca5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 23:52:45 +0000
+Subject: [PATCH] Add int.random, float.random, list.shuffle and list.sample
+
+They were missing from the standard library, and the Rust int::random
+took no argument. One splitmix64 generator per thread, seeded from the
+standard library's random hash keys and the clock, needs no new crate.
+int.random uses gleam_stdlib's own formula; shuffle is Fisher-Yates and
+sample is reservoir sampling. Not for secrets.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-stdlib/src/gleam/float.gleam |  5 ++
+ crates/glust-stdlib/src/gleam/int.gleam   |  5 ++
+ crates/glust-stdlib/src/gleam/list.gleam  | 10 +++
+ crates/glust-stdlib/src/gleam_float.rs    | 34 ++++++++++
+ crates/glust-stdlib/src/gleam_int.rs      | 12 ++--
+ crates/glust-stdlib/src/gleam_list.rs     | 77 +++++++++++++++++++++++
+ crates/glust-stdlib/tests/interfaces.rs   |  1 -
+ 7 files changed, 136 insertions(+), 8 deletions(-)
+
+diff --git a/crates/glust-stdlib/src/gleam/float.gleam b/crates/glust-stdlib/src/gleam/float.gleam
+index beec921..d02e4af 100644
+--- a/crates/glust-stdlib/src/gleam/float.gleam
++++ b/crates/glust-stdlib/src/gleam/float.gleam
+@@ -116,3 +116,8 @@ pub fn loosely_compare(
+ ) -> Order {
+   todo
+ }
++
++/// A random float, at least 0.0 and less than 1.0.
++pub fn random() -> Float {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/int.gleam b/crates/glust-stdlib/src/gleam/int.gleam
+index 0122cf7..e89082d 100644
+--- a/crates/glust-stdlib/src/gleam/int.gleam
++++ b/crates/glust-stdlib/src/gleam/int.gleam
+@@ -158,3 +158,8 @@ pub fn bitwise_shift_left(x: Int, y: Int) -> Int {
+ pub fn bitwise_shift_right(x: Int, y: Int) -> Int {
+   todo
+ }
++
++/// A random integer from 0 up to, not including, `max`.
++pub fn random(max: Int) -> Int {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam/list.gleam b/crates/glust-stdlib/src/gleam/list.gleam
+index 0936edb..ff64eb0 100644
+--- a/crates/glust-stdlib/src/gleam/list.gleam
++++ b/crates/glust-stdlib/src/gleam/list.gleam
+@@ -288,3 +288,13 @@ pub fn combinations(items: List(a), by n: Int) -> List(List(a)) {
+ pub fn group(list: List(v), by key: fn(v) -> k) -> Dict(k, List(v)) {
+   todo
+ }
++
++/// The elements in a random order.
++pub fn shuffle(list: List(a)) -> List(a) {
++  todo
++}
++
++/// Up to `n` elements of the list, chosen at random.
++pub fn sample(from list: List(a), up_to n: Int) -> List(a) {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_float.rs b/crates/glust-stdlib/src/gleam_float.rs
+index 29caaff..cceda9d 100644
+--- a/crates/glust-stdlib/src/gleam_float.rs
++++ b/crates/glust-stdlib/src/gleam_float.rs
+@@ -357,3 +357,37 @@ mod finite_tests {
+         assert_eq!(to_precision(1234.5, -2), 1200.0);
+     }
+ }
++
++thread_local! {
++    /// The state of `random`: splitmix64, seeded once per thread from the
++    /// standard library's random hash keys and the clock. Erlang's `rand`
++    /// seeds itself the same way, once per process, from the system.
++    static RANDOM_STATE: std::cell::Cell<u64> = std::cell::Cell::new({
++        use std::hash::{BuildHasher, Hasher};
++        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
++        let now = std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .map(|d| d.as_nanos() as u64)
++            .unwrap_or(0);
++        hasher.write_u64(now);
++        hasher.finish()
++    });
++}
++
++/// The next 64 random bits (splitmix64). Not for secrets.
++pub(crate) fn random_bits() -> u64 {
++    RANDOM_STATE.with(|state| {
++        let next = state.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
++        state.set(next);
++        let mut z = next;
++        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
++        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
++        z ^ (z >> 31)
++    })
++}
++
++/// A random float, at least 0.0 and less than 1.0, as `rand:uniform/0`.
++pub fn random() -> f64 {
++    // The top 53 bits make every value a multiple of 2^-53 below 1.0.
++    (random_bits() >> 11) as f64 / (1u64 << 53) as f64
++}
+diff --git a/crates/glust-stdlib/src/gleam_int.rs b/crates/glust-stdlib/src/gleam_int.rs
+index 7a976f6..742148d 100644
+--- a/crates/glust-stdlib/src/gleam_int.rs
++++ b/crates/glust-stdlib/src/gleam_int.rs
+@@ -70,13 +70,11 @@ pub fn parse(string: String) -> Result<i64, ()> {
+     string.parse().map_err(|_| ())
+ }
+ 
+-pub fn random() -> i64 {
+-    use std::collections::hash_map::RandomState;
+-    use std::hash::{BuildHasher, Hasher};
+-    let s = RandomState::new();
+-    let mut hasher = s.build_hasher();
+-    hasher.write_u64(0);
+-    hasher.finish() as i64
++/// A random integer from 0 up to, not including, `max` (for a negative
++/// `max`, from `max` up to 0), computed as gleam_stdlib does:
++/// `float.random() *. to_float(max)`, floored and rounded.
++pub fn random(max: i64) -> i64 {
++    crate::gleam_float::round(crate::gleam_float::floor(crate::gleam_float::random() * max as f64))
+ }
+ 
+ pub fn to_base(x: i64, base: i64) -> String {
+diff --git a/crates/glust-stdlib/src/gleam_list.rs b/crates/glust-stdlib/src/gleam_list.rs
+index e7b7a86..8944c0d 100644
+--- a/crates/glust-stdlib/src/gleam_list.rs
++++ b/crates/glust-stdlib/src/gleam_list.rs
+@@ -682,3 +682,80 @@ mod pick_and_arrange_tests {
+         assert_eq!(group(vec![1, 2, 3, 4, 5], |x| x % 2), vec![(1, vec![5, 3, 1]), (0, vec![4, 2])]);
+     }
+ }
++
++/// The elements in a random order (Fisher-Yates, with `float.random`'s
++/// source).
++pub fn shuffle<T>(list: Vec<T>) -> Vec<T> {
++    let mut list = list;
++    for i in (1..list.len()).rev() {
++        let j = (crate::gleam_float::random_bits() % (i as u64 + 1)) as usize;
++        list.swap(i, j);
++    }
++    list
++}
++
++/// Up to `n` elements chosen at random, each element at most once
++/// (reservoir sampling). `n` of 0 or less gives `[]`; a list shorter than
++/// `n` gives all of it.
++pub fn sample<T>(list: Vec<T>, n: i64) -> Vec<T> {
++    let n = usize::try_from(n).unwrap_or(0);
++    if n == 0 {
++        return Vec::new();
++    }
++    let mut kept: Vec<T> = Vec::with_capacity(n.min(list.len()));
++    for (i, item) in list.into_iter().enumerate() {
++        if kept.len() < n {
++            kept.push(item);
++        } else {
++            let j = (crate::gleam_float::random_bits() % (i as u64 + 1)) as usize;
++            if j < n {
++                kept[j] = item;
++            }
++        }
++    }
++    kept
++}
++
++#[cfg(test)]
++mod random_tests {
++    use super::*;
++
++    /// int.random, float.random, list.shuffle and list.sample were missing
++    /// (`int.random` existed with no argument and an arbitrary range).
++    #[test]
++    fn random_values_stay_in_range_and_keep_the_members() {
++        for _ in 0..2000 {
++            let f = crate::gleam_float::random();
++            assert!((0.0..1.0).contains(&f), "{f}");
++            let n = crate::gleam_int::random(7);
++            assert!((0..7).contains(&n), "{n}");
++            let m = crate::gleam_int::random(-3);
++            assert!((-3..=0).contains(&m), "{m}");
++        }
++        assert_eq!(crate::gleam_int::random(0), 0);
++        let mut seen = [false; 7];
++        for _ in 0..2000 {
++            seen[crate::gleam_int::random(7) as usize] = true;
++        }
++        assert!(seen.iter().all(|s| *s), "every value from 0 to 6 comes up");
++
++        let items: Vec<i64> = (1..=20).collect();
++        let mut shuffled = shuffle(items.clone());
++        assert_eq!(shuffled.len(), 20);
++        shuffled.sort();
++        assert_eq!(shuffled, items);
++        assert!((0..50).any(|_| shuffle(items.clone()) != items), "the order changes");
++
++        assert_eq!(sample(items.clone(), 0), Vec::<i64>::new());
++        assert_eq!(sample(items.clone(), -2), Vec::<i64>::new());
++        let mut all = sample(items.clone(), 30);
++        all.sort();
++        assert_eq!(all, items);
++        let mut some = sample(items.clone(), 5);
++        assert_eq!(some.len(), 5);
++        some.sort();
++        some.dedup();
++        assert_eq!(some.len(), 5);
++        assert!(some.iter().all(|x| items.contains(x)));
++    }
++}
+diff --git a/crates/glust-stdlib/tests/interfaces.rs b/crates/glust-stdlib/tests/interfaces.rs
+index 76d6f98..7f06a35 100644
+--- a/crates/glust-stdlib/tests/interfaces.rs
++++ b/crates/glust-stdlib/tests/interfaces.rs
+@@ -13,7 +13,6 @@ use std::path::Path;
+ /// Their Rust signatures differ from Gleam's stdlib, so exposing them would
+ /// mislead. Fix the signature before removing an entry.
+ const RUST_ONLY: &[&str] = &[
+-    "int::random",    // Gleam: random(max: Int) -> Int
+     "int::to_base",   // helper; Gleam has to_base_string(Int, base: Int) -> Result(String, Nil)
+     "int::byte_size", // not in Gleam's gleam/int
+     "int::bit_size",  // not in Gleam's gleam/int
+-- 
+2.43.0
+
