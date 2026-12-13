@@ -139,8 +139,12 @@ document, personal note or conversation.
 **Source span.** The exact place in a source that an artifact came from: a
 character range in a message, or a locator and quote.
 
-**Statement.** A claim about a world, with its evidence and epistemic
-status (spec §16). Planned (M4).
+**Statement.** A claim about an entity in one world, such as
+`EVT-000003 took_place_in "a private room"` (spec §16). It has a predicate
+and an object entity or a plain value, may say that something does *not*
+hold, and carries a period, an epistemic status, evidence that supports or
+contradicts it, and a confidence. Statements are optional: prose never has
+to be turned into them.
 
 **Tag.** A `dimension:value` pair, such as `character:Vera`. Dimensions are
 open; `privacy:private` marks an artifact private.

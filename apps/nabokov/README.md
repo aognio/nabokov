@@ -244,7 +244,35 @@ refuses anything else (nested values, anchors, block text, unknown keys)
 with the line number. A file is checked whole before anything is saved.
 `entity get` lists an entity's relationships. Relationships are in the
 export (`relationships.jsonl`) and in `doctor`. Not built yet: relationship
-tools over MCP, and relationships in `doctor --replay` (N5.9a).
+tools over MCP (N8.2a), and relationships in `doctor --replay` (N5.9a).
+
+## Statements
+
+A statement is one fact about an entity, in one world (spec §16,
+FR-STM-001 and FR-STM-002): a subject, a predicate, and either another
+entity or a plain value. `--not` records that something does not hold, so
+the same claim can be true in the fiction and false in a character's
+beliefs. Evidence is marked as supporting or contradicting. Statements are
+numbered `STM-000001`, are never deleted, and are optional: nothing else in
+Nabokov needs them (FR-STM-004).
+
+```sh
+nabokov statement add CHR-000002 "is loyal to" CHR-000001 --status fictionally_established
+nabokov statement add CHR-000002 "is loyal to" CHR-000001 --not --world belief:CHR-000001
+nabokov statement add EVT-000003 "took place in" --value "a private room" \
+    --from 2017-11 --supports SRC-000001 --contradicts NOT-000004 --confidence 60
+nabokov statement change STM-000003 --remove-evidence NOT-000004 --supports NOT-000004
+nabokov statement add EVT-000003 took_place_in --value "the kitchen" --supersedes STM-000003
+nabokov statement list [--entity ENT] [--world W] [--at DATE] [--all] [--json]
+nabokov statement search "private room"      statement get STM-000003 [--json]
+```
+
+Worlds, dates, statuses and confidence work as for relationships. Search
+looks in predicates, values and context notes; ASCII letters match in any
+case. `entity get` lists the statements an entity is in. Statements are in
+the export (`statements.jsonl`) and in `doctor`. Not built yet: statement
+tools over MCP (N8.2a), statements in `doctor --replay` (N5.9a), and
+listing contradictions (FR-STM-005, M5).
 
 ## Comparing and restoring revisions
 

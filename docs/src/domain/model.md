@@ -1,8 +1,9 @@
 # Domain model
 
-Status: describes what is built on 2026-12-11 (`libs/nabokov_core`). The
-world model, statements, the author model and the act model (spec §14 to
-§18) are planned for milestones M4 and M5 and are not here yet.
+Status: describes what is built on 2026-12-13 (`libs/nabokov_core`).
+Entities, relationships, worlds and statements (spec §14 to §16) are built;
+canon views, the author model and the act model (spec §17 and §18) are
+planned for milestones M4 and M5 and are not here yet.
 
 ## Project
 
@@ -114,6 +115,19 @@ change bumps its revision; a correction that is really a new claim
 supersedes the old relationship, which is kept and points to the new one.
 Relationships are never deleted.
 
+## Statement
+
+One piece of structured knowledge about an entity, numbered in its own
+series (`STM-000001`): a subject entity, a predicate, and either an object
+entity or a plain value (at most 500 characters). It holds in one world,
+as a relationship does, and may be *negated*: it says that something does
+not hold there. So "Marek is loyal to Ilse" can be true in the fiction and
+false in Ilse's beliefs, as two statements. It has a period, an epistemic
+status, a confidence, a context note, and evidence in order, each piece
+marked as supporting or contradicting it. Changes make revisions; a
+different claim supersedes it. Statements are never deleted, and they are
+optional: artifacts never need to be turned into statements.
+
 ## Actor
 
 Who did something: `author` (the person at the command line), `agent:<name>`
@@ -130,7 +144,8 @@ change and never altered: `ArtifactCaptured`, `ArtifactRevised`,
 `CompositionItemAdded`, `CompositionItemMoved`, `CompositionItemRemoved`,
 `CompositionItemPinned`, `CompositionItemAnnotated`, `EntityCreated`,
 `EntityNamesChanged`, `EntityMentioned`, `EntityUnmentioned`,
-`RelationshipRecorded`, `RelationshipChanged` and `RelationshipSuperseded`. Artifacts and links
+`RelationshipRecorded`, `RelationshipChanged`, `RelationshipSuperseded`,
+`StatementAsserted`, `StatementChanged` and `StatementSuperseded`. Artifacts and links
 can be rebuilt from their events (`doctor --replay`). Creating a project is
 not an event yet.
 
