@@ -22,7 +22,7 @@ import jtd  # noqa: E402
 KNOWN_VERSION = 1
 JSONL = {"revisions.jsonl": "revision", "links.jsonl": "link", "sources.jsonl": "source",
          "messages.jsonl": "message", "spans.jsonl": "span", "compositions.jsonl": "composition",
-         "entities.jsonl": "entity", "events.jsonl": "event"}
+         "entities.jsonl": "entity", "relationships.jsonl": "relationship", "events.jsonl": "event"}
 
 
 def load(path):

@@ -189,7 +189,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "21"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "23"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -518,7 +518,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 9 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 10 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -768,6 +768,14 @@ check "an unknown YAML key is refused" "$(printf 'subject: 1\nmood: grey\n' | co
 check "a file with one bad relationship saves none" "$(printf 'subject: 1\npredicate: knows\nobject: 4\n---\nsubject: 1\npredicate: knows\nobject: 99\n' | code "$n" relation import - "${ent[@]}")/$("$n" relation list --all "${ent[@]}" | wc -l | tr -d ' ')" "1/5"
 check "the entity page lists its relationships" "$("$n" entity get CHR-000004 "${ent[@]}" | grep -c '^  REL-')" 3
 check "relationship events" "$("$n" events "${ent[@]}" | awk '$4 ~ /^Relationship/ {print $4}' | sort | uniq -c | awk '{print $2"="$1}' | tr '\n' ' ')" "RelationshipChanged=1 RelationshipRecorded=5 RelationshipSuperseded=1 "
+"$n" export "$tmp/exp-rel" "${ent[@]}" >/dev/null
+check "export has every relationship" "$(wc -l < "$tmp/exp-rel/relationships.jsonl" | tr -d ' ')" 5
+check "export keeps evidence and replacement" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(r[0]["subject"], r[0]["predicate"], r[0]["object"], [e["alias"] for e in r[0]["evidence"]], r[1]["superseded_by"])' "$tmp/exp-rel/relationships.jsonl")" \
+  "CHR-000004 knows CHR-000001 ['SRC-000001', 'IDE-000002', 'IDE-000001'] REL-000005"
+check "doctor checks relationships" "$("$n" doctor --db "$tmp/ent.db" | grep -c '^ok    \(relationship numbers\|relationships match\)')" 2
+cp "$tmp/ent.db" "$tmp/rel-broken.db"
+python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE relationships SET revision = 7 WHERE number = 1'); c.commit()" "$tmp/rel-broken.db"
+check "doctor finds a relationship changed outside its events" "$("$n" doctor --db "$tmp/rel-broken.db" | grep '^FAIL' | cut -c1-60)" "FAIL  relationships match events: 1 relationships without th"
 
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
@@ -781,7 +789,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

@@ -1397,6 +1397,21 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "relationship numbers within counter",
+      "SELECT count(*) FROM relationships r JOIN counters c ON c.project_id = r.project_id WHERE r.number > c.last_relationship_number",
+      "relationships above their project's counter",
+    ),
+    zero(
+      db,
+      "relationships match events",
+      "SELECT (SELECT count(*) FROM relationships r WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = r.id AND e.event_type = 'RelationshipRecorded'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'RelationshipRecorded' AND NOT EXISTS (SELECT 1 FROM relationships r WHERE r.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM relationships r WHERE r.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = r.id AND e.event_type IN ('RelationshipChanged', 'RelationshipSuperseded')))"
+        <> " + (SELECT count(*) FROM relationships r WHERE coalesce(r.superseded_by, '') <> coalesce((SELECT json_extract(e.payload, '$.superseded_by') FROM domain_events e WHERE e.aggregate_id = r.id AND e.event_type = 'RelationshipSuperseded'), ''))",
+      "relationships without their RelationshipRecorded event (or the other way round), or whose revision or replacement differs from their events",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2080,6 +2095,24 @@ pub fn export_lines(
         <> " FROM entity_mentions em JOIN artifacts a ON a.id = em.artifact_id WHERE em.entity_id = n.id AND "
         <> kept("em.artifact_id") <> " ORDER BY a.number))))"
         <> " FROM entities n WHERE n.project_id = ?1 ORDER BY n.number",
+      )
+    "relationships.jsonl" ->
+      Ok(
+        "SELECT json_object('alias', printf('REL-%06d', r.number), 'id', r.id, 'number', r.number,"
+        <> " 'subject', " <> entity_alias_sql("r.subject_id") <> ", 'subject_id', r.subject_id,"
+        <> " 'predicate', r.predicate, 'object', " <> entity_alias_sql("r.object_id") <> ", 'object_id', r.object_id,"
+        <> " 'direction', r.direction, 'world', r.world, 'context', r.context, 'valid_from', r.valid_from,"
+        <> " 'valid_to', r.valid_to, 'status', r.status, 'confidence', r.confidence,"
+        <> " 'superseded_by', (SELECT printf('REL-%06d', x.number) FROM relationships x WHERE x.id = r.superseded_by),"
+        <> " 'superseded_by_id', r.superseded_by, 'revision', r.revision, 'created_by', r.created_by,"
+        <> " 'created_at', r.created_at, 'updated_at', r.updated_at,"
+        <> " 'evidence', json((SELECT json_group_array(json(v)) FROM (SELECT CASE WHEN ev.artifact_id IS NOT NULL"
+        <> " THEN json_object('kind', 'artifact', 'alias', " <> alias_of("ev.artifact_id") <> ", 'id', ev.artifact_id)"
+        <> " ELSE json_object('kind', 'source', 'alias', (SELECT printf('SRC-%06d', s.number) FROM sources s"
+        <> " WHERE s.id = ev.source_id), 'id', ev.source_id) END AS v FROM relationship_evidence ev"
+        <> " WHERE ev.relationship_id = r.id AND (ev.artifact_id IS NULL OR " <> kept("ev.artifact_id") <> ")"
+        <> " ORDER BY ev.position))))"
+        <> " FROM relationships r WHERE r.project_id = ?1 ORDER BY r.number",
       )
     "events.jsonl" ->
       Ok(
@@ -2793,4 +2826,13 @@ fn result_then(r: Result(a, String), next: fn(a) -> Result(b, String)) -> Result
     Ok(v) -> next(v)
     Error(e) -> Error(e)
   }
+}
+
+/// SQL for an entity's alias (CHR-000001) from its id column.
+fn entity_alias_sql(column: String) -> String {
+  "(SELECT CASE n.kind WHEN 'person' THEN 'PER' WHEN 'character' THEN 'CHR' WHEN 'organization' THEN 'ORG'"
+  <> " WHEN 'location' THEN 'LOC' WHEN 'event' THEN 'EVT' WHEN 'technology' THEN 'TEC' WHEN 'concept' THEN 'CPT'"
+  <> " WHEN 'object' THEN 'OBJ' ELSE 'INS' END || printf('-%06d', n.number) FROM entities n WHERE n.id = "
+  <> column
+  <> ")"
 }

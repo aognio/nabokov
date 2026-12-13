@@ -2111,6 +2111,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " compositions, "
     <> int.to_string(count("entities.jsonl"))
     <> " entities, "
+    <> int.to_string(count("relationships.jsonl"))
+    <> " relationships, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
