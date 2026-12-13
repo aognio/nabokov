@@ -47,7 +47,8 @@ pub fn availability_is_honest_test() {
       }
     }
   })
-  let assert act.NotBuilt(_) = { let assert Ok(a) = act.find("summarize") a.availability }
+  let assert act.Partial(_, _) = { let assert Ok(a) = act.find("summarize") a.availability }
+  let assert act.NotBuilt(_) = { let assert Ok(a) = act.find("condense") a.availability }
 }
 
 // FR-ACT-007, FR-CAN-002: an agent never promotes to canon; reads change

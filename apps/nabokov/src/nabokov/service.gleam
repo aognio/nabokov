@@ -14,6 +14,9 @@ import glust_sqlite.{type Connection}
 import glust_time
 import glust_uuid
 import nabokov/json_bridge
+import nabokov_core/details
+import nabokov/providers
+import nabokov_core/provider
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/act
@@ -3425,6 +3428,8 @@ fn authorize_run(
   action: act.Action,
   targets: List(String),
   proposal_ref: String,
+  provider_id: String,
+  tokens: Int,
   ctx: Context,
 ) -> Result(#(String, String), Failure) {
   use carried <- then(case string.trim(proposal_ref) {
@@ -3476,8 +3481,8 @@ fn authorize_run(
             action: action,
             kinds: list.unique(list.map(found, fn(a) { kinds.kind_code(a.kind) })),
             private: list.any(found, fn(a) { list.contains(private, a.id) }),
-            provider: "",
-            tokens: 0,
+            provider: provider_id,
+            tokens: tokens,
             depth: 1,
             now: ctx.now,
           ),
@@ -3508,15 +3513,46 @@ pub fn start_run(
   db: Connection,
   project: Project,
   action_name: String,
+  model: String,
   inputs: List(json.Json),
   proposal_ref: String,
   limits: RunLimits,
   hold: Bool,
   ctx: Context,
 ) -> Result(Run, Failure) {
-  start_run_with(db, project, action_name, inputs, limits, hold, ctx, fn(action, targets) {
-    authorize_run(db, project, action, targets, proposal_ref, ctx)
+  use provider_id <- then(case string.trim(model) {
+    "" -> Ok("")
+    m -> providers.find(m) |> usage_error |> then(fn(found) {
+      let #(p, _) = found
+      Ok(p.id)
+    })
   })
+  let tokens = option.unwrap(limits.max_tokens, 0)
+  start_run_with(db, project, action_name, model, inputs, limits, hold, ctx, fn(action, targets) {
+    use _ <- then(may_send_private(db, project, provider_id, targets))
+    authorize_run(db, project, action, targets, proposal_ref, provider_id, tokens, ctx)
+  })
+}
+
+/// Private material goes to a provider that is not on this computer only
+/// when the author has allowed AI tools to read it (FR-AUT-005).
+fn may_send_private(db: Connection, project: Project, provider_id: String, targets: List(String)) -> Result(Nil, Failure) {
+  case provider_id == "" || providers.is_local(provider_id) {
+    True -> Ok(Nil)
+    False -> {
+      use private <- then(private_ids(db, project))
+      use allowed <- then(agents_may_read_private(db, project))
+      case allowed || !list.any(targets, fn(t) { list.contains(private, t) }) {
+        True -> Ok(Nil)
+        False ->
+          Error(Refused(
+            "a target is private material, and the author has not allowed sending it to "
+            <> provider_id
+            <> " (FR-AUT-005)",
+          ))
+      }
+    }
+  }
 }
 
 /// Check a run's inputs against the action's input schema and find every
@@ -3548,6 +3584,7 @@ fn start_run_with(
   db: Connection,
   project: Project,
   action_name: String,
+  model: String,
   inputs: List(json.Json),
   limits: RunLimits,
   hold: Bool,
@@ -3566,11 +3603,12 @@ fn start_run_with(
   let run_id = glust_uuid.v7()
   let ctx = Context(..ctx, correlation_id: run_id)
   let plan = fn(number) {
-    execution.start(
+    execution.start_with_model(
       ctx,
       project.id,
       number,
       action.id,
+      model,
       checked,
       targets,
       authorized_by,
@@ -3665,7 +3703,7 @@ pub fn create_plan(
           let gated = case spec.gate, ctx.actor {
             True, _ | False, kinds.Author -> spec.gate
             False, _ ->
-              case authorize_run(db, project, action, targets, "", ctx) {
+              case authorize_run(db, project, action, targets, "", "", 0, ctx) {
                 Ok(_) -> False
                 Error(_) -> True
               }
@@ -3764,10 +3802,10 @@ fn advance(db: Connection, project: Project, p: Plan, ctx: Context) -> Result(Pl
     plan.RunStep(s) -> {
       let approved = s.gate && s.approved_by != ""
       let outcome =
-        start_run_with(db, project, s.action, s.inputs, RunLimits(None, None, None), False, ctx, fn(action, targets) {
+        start_run_with(db, project, s.action, "", s.inputs, RunLimits(None, None, None), False, ctx, fn(action, targets) {
           case approved {
             True -> Ok(#(plan.alias(p), ""))
-            False -> authorize_run(db, project, action, targets, "", ctx)
+            False -> authorize_run(db, project, action, targets, "", "", 0, ctx)
           }
         })
       let #(run_id, status, why) = case outcome {
@@ -3815,25 +3853,141 @@ fn drive(db: Connection, project: Project, r: Run, ctx: Context) -> Result(Run, 
         Ok(execution.Done) -> end_run(db, current, execution.Succeeded, "", ctx)
         Ok(execution.Stop(why)) -> end_run(db, current, execution.Stopped, why, ctx)
         Ok(execution.Go(number, input)) -> {
-          let outcome = perform(db, project, current.action, input, ctx)
-          let #(ok, summary) = case outcome {
-            Ok(done) -> #(True, done)
-            Error(failure) -> #(False, failure_message(failure))
-          }
-          case execution.record(ctx, current, ok, summary, 0, glust_uuid.v7()) {
-            Error(message) -> Error(Refused(message))
-            Ok(#(next, evt)) -> {
-              use _ <- then(store.save_run(db, next, evt) |> storage)
-              case ok {
-                True -> drive(db, project, next, ctx)
-                False -> end_run(db, next, execution.Failed, "step " <> int.to_string(number) <> " failed: " <> summary, ctx)
-              }
-            }
+          // A step that calls a model goes ahead only if the budget left
+          // covers the most it could spend.
+          let estimate = step_estimate(db, project, current, input)
+          case execution.next(current, elapsed, estimate) {
+            Ok(execution.Stop(why)) -> end_run(db, current, execution.Stopped, why, ctx)
+            _ -> carry_out(db, project, current, number, input, ctx)
           }
         }
       }
     _ -> Ok(current)
   }
+}
+
+fn carry_out(db: Connection, project: Project, current: Run, number: Int, input: json.Json, ctx: Context) -> Result(Run, Failure) {
+  let outcome = case list.contains(execution.model_actions(), current.action) {
+    True -> perform_with_model(db, project, current, input, ctx)
+    False -> perform(db, project, current.action, input, ctx) |> then(fn(done) { Ok(#(done, 0)) })
+  }
+  let #(ok, summary, tokens) = case outcome {
+    Ok(#(done, spent)) -> #(True, done, spent)
+    Error(failure) -> #(False, failure_message(failure), 0)
+  }
+  case execution.record(ctx, current, ok, summary, tokens, glust_uuid.v7()) {
+    Error(message) -> Error(Refused(message))
+    Ok(#(next, evt)) -> {
+      use _ <- then(store.save_run(db, next, evt) |> storage)
+      case ok {
+        True -> drive(db, project, next, ctx)
+        False -> end_run(db, next, execution.Failed, "step " <> int.to_string(number) <> " failed: " <> summary, ctx)
+      }
+    }
+  }
+}
+
+// Steps that call a model (N11) ----------------------------------------------
+
+/// The most output tokens one summary may use.
+const summary_tokens = 400
+
+/// The most a step could spend in tokens: its request's input and all of
+/// its output. A local step spends none.
+fn step_estimate(db: Connection, project: Project, r: Run, input: json.Json) -> Int {
+  case model_request(db, project, r, input) {
+    Ok(#(_, _, request)) -> provider.estimate_input(request) + request.max_tokens
+    Error(_) -> 0
+  }
+}
+
+/// The provider and request for a step that calls a model, and the
+/// artifact it reads.
+fn model_request(
+  db: Connection,
+  project: Project,
+  r: Run,
+  input: json.Json,
+) -> Result(#(provider.Provider, Artifact, provider.Request), Failure) {
+  let fields = case input {
+    json.JObject(f) -> f
+    _ -> []
+  }
+  use #(p, model_id) <- then(providers.find(r.model) |> usage_error)
+  use a <- then(find(db, project, text_field(fields, "artifact")))
+  let instructions = case text_field(fields, "instructions") {
+    "" -> ""
+    i -> "\n\nThe author asks: " <> i
+  }
+  let request =
+    provider.Request(
+      model: model_id,
+      messages: [
+        provider.Message(
+          provider.System,
+          "You summarize material for a novelist. Write two or three plain sentences. Keep names, places and dates. Add nothing that is not in the text.",
+        ),
+        provider.Message(provider.User, "Title: " <> a.title <> "\n\n" <> a.content <> instructions),
+      ],
+      output: provider.PlainText,
+      tools: [],
+      max_tokens: summary_tokens,
+    )
+  Ok(#(p, a, request))
+}
+
+/// `summarize`: ask the model, keep its answer as a new research note that
+/// is unverified and tagged `origin:model`, and link it to the original.
+/// The step's tokens are what the provider reported.
+fn perform_with_model(db: Connection, project: Project, r: Run, input: json.Json, ctx: Context) -> Result(#(String, Int), Failure) {
+  use #(p, a, request) <- then(model_request(db, project, r, input))
+  let cancelled = fn() {
+    case store.get_run(db, project.id, ids.ByMachineId(r.id)) {
+      Ok(now) -> now.status == execution.Cancelled
+      Error(_) -> False
+    }
+  }
+  use reply <- then(case provider.call(p, fn(req) { providers.complete(p.id, req) }, request, cancelled) {
+    Ok(reply) -> Ok(reply)
+    Error(provider.Invalid(m)) -> Error(Usage(m))
+    Error(f) -> Error(Refused(provider.failure_text(f)))
+  })
+  let spent = reply.usage.input_tokens + reply.usage.output_tokens
+  use summary_text <- then(case reply.content {
+    provider.Text(t) ->
+      case string.trim(t) {
+        "" -> Error(Refused(r.model <> " gave an empty summary"))
+        t -> Ok(t)
+      }
+    _ -> Error(Refused(r.model <> " did not answer with text"))
+  })
+  use origin <- then(artifact.parse_tag("origin:model") |> usage_error)
+  let new =
+    artifact.NewArtifact(
+      kind: kinds.ResearchNote,
+      title: text.truncate("Summary of " <> a.title, 200),
+      content: summary_text,
+      epistemic: kinds.Unverified,
+      canon: kinds.NotApplicable,
+      tags: [origin],
+      dates: [],
+      details: details.none(),
+    )
+  use #(made, _) <- then(capture(db, project, new, ctx))
+  use _ <- then(link(db, made, link.DerivedFrom, a, "summary by " <> r.model, kinds.Unverified, ctx))
+  Ok(#(
+    "summarized "
+      <> artifact.alias(a)
+      <> " as "
+      <> artifact.alias(made)
+      <> " with "
+      <> r.model
+      <> case reply.stop {
+        provider.TokenLimit -> " (cut at the token limit)"
+        provider.Finished -> ""
+      },
+    spent,
+  ))
 }
 
 fn end_run(db: Connection, r: Run, to: execution.Status, why: String, ctx: Context) -> Result(Run, Failure) {

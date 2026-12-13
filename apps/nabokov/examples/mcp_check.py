@@ -444,7 +444,7 @@ async def main(program, db):
             # FR-ACT-001/002: an agent reads the catalog and proposes; it
             # cannot run or accept anything.
             error, text, data = await call("action_list", {"status": "not_built"})
-            check("mcp action_list filters by status", not error and "summarize" in [a["id"] for a in data["actions"]]
+            check("mcp action_list filters by status", not error and "condense" in [a["id"] for a in data["actions"]]
                   and all(a["availability"]["status"] == "not_built" for a in data["actions"]))
             error, text, data = await call("action_list", {})
             check("mcp action_list has the 23 actions", not error and len(data["actions"]) == 23)

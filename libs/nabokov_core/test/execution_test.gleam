@@ -46,6 +46,9 @@ pub fn start_checks_action_inputs_and_limits_test() {
   assert e.event_type == "RunStarted"
   let assert Error(m) =
     execution.start(author(), "p1", 1, "summarize", [JObject([]) ], [], "author", "", execution.default_limits(1), False, "r", "e")
+  assert string.contains(m, "calls a model")
+  let assert Error(m) =
+    execution.start(author(), "p1", 1, "summarize_all", [JObject([]) ], [], "author", "", execution.default_limits(1), False, "r", "e")
   assert string.contains(m, "does not run as a run yet")
   let assert Error(_) =
     execution.start(author(), "p1", 1, "link", [ ], [], "author", "", execution.default_limits(1), False, "r", "e")
@@ -146,4 +149,26 @@ pub fn references_test() {
 fn execution_ref(n: Int) {
   let assert Ok(r) = execution.parse_reference(string.inspect(n))
   r
+}
+
+/// N11: a run of a model action names its model and has a token budget;
+/// a local action names none. The model is in the record only when set.
+pub fn a_model_run_names_its_model_and_budget_test() {
+  let start = fn(action, model, tokens) {
+    execution.start_with_model(author(), "p1", 1, action, model, [JObject([])], [], "author", "", Limits(1, 60, tokens), False, "r", "e")
+  }
+  let assert Ok(#(r, e)) = start("summarize", "mock/mock-small", 500)
+  assert r.model == "mock/mock-small"
+  let assert JObject(fields) = e.payload
+  assert list.key_find(fields, "model") == Ok(JString("mock/mock-small"))
+  let assert Error(m) = start("summarize", "mock/mock-small", 0)
+  assert string.contains(m, "token budget")
+  let assert Error(m) = start("summarize", "mock", 500)
+  assert string.contains(m, "provider/model")
+  let assert Error(m) = start("annotate", "mock/mock-small", 500)
+  assert string.contains(m, "calls no model")
+  let assert Ok(#(local, e2)) = start("annotate", "", 0)
+  assert local.model == ""
+  let assert JObject(fields2) = e2.payload
+  assert list.key_find(fields2, "model") == Error(Nil)
 }

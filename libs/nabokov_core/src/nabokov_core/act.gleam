@@ -255,7 +255,13 @@ pub fn catalog() -> List(Action) {
         "extraction of candidates by a model is N11.3",
       ),
     ),
-    generative("summarize", "Summarize", "Write a short summary of an artifact or a composition as a new artifact.", "a new artifact holding the summary", "the author reads the summary against the original"),
+    Action(
+      ..generative("summarize", "Summarize", "Write a short summary of an artifact or a composition as a new artifact.", "a new artifact holding the summary", "the author reads the summary against the original"),
+      availability: Partial(
+        ["nabokov run start summarize --model mock/mock-small"],
+        "only the offline mock model exists until a real provider (N11.2); compositions are not summarized yet",
+      ),
+    ),
     generative("condense", "Condense", "Write a shorter version of an artifact, keeping its substance.", "a new artifact, linked with condenses", "the author compares the two; nothing in the original is changed"),
     generative("expand", "Expand", "Write a longer version of an artifact, adding detail or scene.", "a new artifact, linked with expands", "the author compares the two; nothing in the original is changed"),
     Action(

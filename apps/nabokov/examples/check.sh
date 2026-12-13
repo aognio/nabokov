@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 20"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 21"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 20"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 21"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -925,7 +925,7 @@ check "each change is an event with its reason" "$("$n" events --json "${aut[@]}
 # The act model's catalog (N10.1, FR-ACT-001): no database needed.
 check "the catalog lists the 23 actions of spec 18.2" "$("$n" action list | tail -1)" "23 of 23 actions"
 check "the catalog says which actions need a model" "$("$n" action list --status not_built | sed '$d' | awk '{print $1}' | tr '\n' ' ')" \
-  "summarize condense expand research verify generate_variant "
+  "condense expand research verify generate_variant "
 check "only the author promotes to canon" "$("$n" action show promote_to_canon | grep '^authorization')" \
   "authorization: author_only (an agent may not run it alone)"
 check "an action names how it runs today" "$("$n" action show link | tail -1)" "runs today through: nabokov link; MCP artifact_link"
@@ -1036,8 +1036,8 @@ check "the input schema speaks plainly" "$("$n" run start link --input '{"from":
   "nabokov: input 1: type is missing; see nabokov action show link"
 check "an unknown artifact stops the run before it starts" "$(code "$n" run start link --input '{"from":"1","type":"references","to":"9"}' "${run[@]}")" 1
 check "an unknown kind stops the run before it starts" "$(code "$n" run start reclassify --input '{"artifact":"1","kind":"nope"}' "${run[@]}")" 2
-check "a model action is not runnable yet" "$("$n" run start summarize --input '{"artifact":"1"}' "${run[@]}" 2>&1 | head -1 | cut -d';' -f1)" \
-  "nabokov: summarize does not run as a run yet"
+check "an action not built yet does not run" "$("$n" run start condense --input '{"artifact":"1"}' "${run[@]}" 2>&1 | head -1 | cut -d';' -f1)" \
+  "nabokov: condense does not run as a run yet"
 check "the step limit stops a run" "$("$n" run start annotate --input '{"artifact":"1","tags":["x:a"]}' --input '{"artifact":"2","tags":["x:b"]}' --max-steps 1 "${run[@]}" 2>&1 | head -1)" \
   "nabokov: RUN-000002 annotate: stopped, 1 of 2 steps, 0 tokens; the step limit of 1 was reached after 1 of 2 steps"
 check "a failed step fails the run" "$("$n" run start link --input '{"from":"1","type":"references","to":"2"}' --input '{"from":"1","type":"references","to":"2"}' "${run[@]}" 2>&1 | head -1 | cut -d';' -f1)" \
@@ -1220,10 +1220,47 @@ check "export has the feedback" "$(wc -l < "$tmp/exp-fbk/feedback.jsonl" | tr -d
 "$n" export "$tmp/exp-fbk-public" --exclude-private "${fbk[@]}" >/dev/null
 check "--exclude-private leaves out feedback on private material" "$(wc -l < "$tmp/exp-fbk-public/feedback.jsonl" | tr -d ' ')" 5
 
+# Runs that call a model (N11.1, FR-AI-001, FR-AI-002): summarize with the
+# offline mock, within a token budget, with the tokens recorded.
+mdl=(--db "$tmp/mdl.db" --project Tide)
+"$n" init --db "$tmp/mdl.db" >/dev/null; "$n" project create Tide --db "$tmp/mdl.db" >/dev/null
+"$n" add --kind scene_draft --title "Dock" --content "At the dock in 1953, Marek waits for the ferry that never comes." "${mdl[@]}" >/dev/null
+check "the models this build knows" "$("$n" models | awk '{print $1}' | tr '\n' ' ')" "mock/mock-small mock/mock-large "
+check "models as JSON" "$("$n" models --json | python3 -I -c 'import json,sys; print([(m["model"], m["local"]) for m in json.load(sys.stdin)])')" \
+  "[('mock/mock-small', True), ('mock/mock-large', True)]"
+check "summarize needs a model" "$("$n" run start summarize --input '{"artifact":"1"}' "${mdl[@]}" 2>&1 | head -1)" \
+  "nabokov: summarize calls a model; name one, such as mock/mock-small"
+check "and a token budget" "$(code "$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small "${mdl[@]}")" 2
+check "an unknown provider is a usage error" "$("$n" run start summarize --input '{"artifact":"1"}' --model nowhere/big --max-tokens 900 "${mdl[@]}" 2>&1 | head -1)" \
+  "nabokov: no AI provider nowhere; this build knows mock"
+check "a local action takes no model" "$(code "$n" run start annotate --input '{"artifact":"1","tags":["a:b"]}' --model mock/mock-small "${mdl[@]}")" 2
+check "a budget too small stops the run before the call" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 100 "${mdl[@]}" 2>&1 | head -1 | cut -d';' -f1)" \
+  "nabokov: RUN-000001 summarize: stopped, 0 of 1 step, 0 tokens"
+check "nothing was made" "$("$n" list "${mdl[@]}" | wc -l | tr -d ' ')" 1
+check "a summary is made with the mock" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000 "${mdl[@]}" | sed -n 3p)" \
+  "  1 ok     summarized SCN-000001 as NOT-000002 with mock/mock-small"
+check "it is an unverified note from a model" "$("$n" get 2 "${mdl[@]}" | sed -n '2,3p' | tr '\n' ';')" \
+  "kind: research_note, epistemic: unverified, canon: not_applicable, revision 1;tags: origin:model;"
+check "linked to what it summarizes" "$("$n" get 2 "${mdl[@]}" | grep -- '->')" "  -> derived_from SCN-000001  (summary by mock/mock-small)"
+check "the run records the model and the tokens" "$("$n" run get 2 --json "${mdl[@]}" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["model"], r["tokens_used"] > 0, r["tokens_used"] == r["steps"][0]["tokens"])')" \
+  "mock/mock-small True True"
+check "the same request gives the same summary" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000 "${mdl[@]}" >/dev/null; "$n" get 2 "${mdl[@]}" | sed -n 6p)" \
+  "$("$n" get 3 "${mdl[@]}" | sed -n 6p)"
+"$n" autonomy set delegated --reason "trying a model" "${mdl[@]}" >/dev/null
+"$n" policy grant summarize --provider mock --max-tokens 1000 --reason "the mock only" "${mdl[@]}" >/dev/null
+check "a policy bounds an agent's tokens" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000 --as agent:helper "${mdl[@]}" 2>&1)" \
+  "nabokov: POL-000001 allows 1000 tokens a run, not 2000; propose it instead"
+check "within it the agent summarizes" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 900 --as agent:helper "${mdl[@]}" | sed -n 2p | cut -d';' -f1)" \
+  "started by agent:helper (POL-000001)"
+check "replay rebuilds runs with their model" "$("$n" doctor --replay --db "$tmp/mdl.db" | grep -c '^ok    replay')" 1
+"$n" export "$tmp/exp-mdl" "${mdl[@]}" >/dev/null
+check "export keeps the model of each run" "$(python3 -I -c 'import json,sys; print(sorted({json.loads(l).get("model", "") for l in open(sys.argv[1])}))' "$tmp/exp-mdl/runs.jsonl")" \
+  "['mock/mock-small']"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1232,7 +1269,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

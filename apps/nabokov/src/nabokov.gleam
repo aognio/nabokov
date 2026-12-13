@@ -16,6 +16,7 @@ import glust_uuid
 import nabokov/args.{type Args}
 import nabokov/json_bridge
 import nabokov/mcp
+import nabokov/providers
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store
 import nabokov/web
@@ -117,6 +118,7 @@ fn run(a: Args) -> Result(String, Failure) {
     ["policy", "grant", name] -> with_project(a, fn(db, project) { grant_policy(db, project, name, a) })
     ["policy", "list"] -> with_project(a, fn(db, project) { list_policies(db, project, a) })
     ["run", "start", name] -> with_project(a, fn(db, project) { start_run(db, project, name, a) })
+    ["models"] -> Ok(show_models(a))
     ["run", "list"] -> with_project(a, fn(db, project) { list_runs(db, project, a) })
     ["run", "get", reference] ->
       with_project(a, fn(db, project) { service.find_run(db, project, reference) |> result.map(fn(r) { show_run(r, a) }) })
@@ -497,9 +499,12 @@ Commands:
       let AI tools run one action alone at the delegated level (the author only)
   policy list   policy get POL   policy revoke POL --reason WHY
   run start ACTION --input JSON [--input JSON]... [--proposal PRP]
-      [--max-steps N] [--max-seconds N] [--max-tokens N] [--hold]
+      [--model PROVIDER/MODEL] [--max-steps N] [--max-seconds N]
+      [--max-tokens N] [--hold]
       carry out an action once per input, within limits, as a recorded run;
-      exits 1 when a step fails or a limit stops it
+      an action that calls a model (summarize) needs --model and
+      --max-tokens; exits 1 when a step fails or a limit stops it
+  models   the AI models this build knows, as provider/model
   run list [--status S]   run get RUN   run resume RUN
   run cancel RUN --reason WHY   the author or whoever started it
   plan create --title T --step JSON [--step JSON]...
@@ -3415,6 +3420,55 @@ fn optional_whole(a: Args, name: String) -> Result(Option(Int), String) {
   }
 }
 
+/// The AI models this build knows (N11). Today only the offline mock.
+fn show_models(a: Args) -> String {
+  let rows =
+    list.flat_map(providers.all(), fn(p) {
+      list.map(p.models, fn(m) {
+        let #(name, price) = m
+        #(p.id, name, price, providers.is_local(p.id))
+      })
+    })
+  case args.has(a, "json") {
+    True ->
+      json.to_string(
+        json.JArray(
+          list.map(rows, fn(r) {
+            let #(id, name, price, local) = r
+            json.JObject([
+              #("model", json.JString(id <> "/" <> name)),
+              #("provider", json.JString(id)),
+              #("local", json.JBool(local)),
+              #("input_per_million", json.JInt(price.input_per_million)),
+              #("output_per_million", json.JInt(price.output_per_million)),
+            ])
+          }),
+        ),
+      )
+    False ->
+      string.join(
+        list.map(rows, fn(r) {
+          let #(id, name, price, local) = r
+          string.pad_end(id <> "/" <> name, 20, " ")
+          <> case local {
+            True -> "on this computer, no key"
+            False -> "sends text to " <> id
+          }
+          <> "; per million tokens: "
+          <> micro_dollars(price.input_per_million)
+          <> " in, "
+          <> micro_dollars(price.output_per_million)
+          <> " out"
+        }),
+        "\n",
+      )
+  }
+}
+
+fn micro_dollars(n: Int) -> String {
+  "$" <> int.to_string(n / 1_000_000) <> "." <> string.pad_start(int.to_string({ n % 1_000_000 } / 10_000), 2, "0")
+}
+
 fn start_run(db: Connection, project: store.Project, name: String, a: Args) -> Result(String, Failure) {
   use inputs <- usage_then(
     list.index_map(args.all(a, "input"), fn(text, i) {
@@ -3429,6 +3483,7 @@ fn start_run(db: Connection, project: store.Project, name: String, a: Args) -> R
     db,
     project,
     name,
+    args.flag_or(a, "model", ""),
     inputs,
     args.flag_or(a, "proposal", ""),
     service.RunLimits(steps, seconds, tokens),
@@ -3496,7 +3551,11 @@ fn show_run(r: Run, a: Args) -> String {
               <> plural(r.limits.max_seconds, "second")
               <> ", "
               <> int.to_string(r.limits.max_tokens)
-              <> " tokens",
+              <> " tokens"
+              <> case r.model {
+                "" -> ""
+                m -> "; model " <> m
+              },
           ],
           list.map(r.steps, fn(s) {
             "  "

@@ -27,6 +27,7 @@ pub fn migrations() -> List(Migration) {
     Migration(18, "execution records", migration_0018),
     Migration(19, "plans with approval gates", migration_0019),
     Migration(20, "feedback on suggestions", migration_0020),
+    Migration(21, "runs that call a model", migration_0021),
   ]
 }
 
@@ -549,6 +550,10 @@ CREATE TABLE plans (
   UNIQUE (project_id, number)
 );
 CREATE INDEX plans_status ON plans(project_id, status);
+"
+
+const migration_0021 = "
+ALTER TABLE runs ADD COLUMN model TEXT NOT NULL DEFAULT '';
 "
 
 const migration_0020 = "

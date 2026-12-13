@@ -397,6 +397,15 @@ nabokov run list
 nabokov run cancel RUN-000003 --reason "not now"
 ```
 
+`summarize` calls a model, so its run names one and has a token budget.
+Only the offline mock model exists so far; `models` lists what this build
+knows. See [runs that call a model](../../docs/src/nabokov/actions.md#runs-that-call-a-model).
+
+```sh
+nabokov models
+nabokov run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000
+```
+
 A plan runs several actions in order, and stops before a gated step until
 the author approves it. See
 [the act model](../../docs/src/nabokov/actions.md#plans).

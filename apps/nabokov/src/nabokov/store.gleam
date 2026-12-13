@@ -2310,7 +2310,7 @@ pub fn export_lines(
       Ok(
         "SELECT json_object('run_id', r.id, 'number', r.number, 'alias', printf('RUN-%06d', r.number),"
         <> " 'action', r.action, 'inputs', json(r.inputs), 'targets', json(r.targets), 'created_by', r.created_by,"
-        <> " 'authorized_by', r.authorized_by, 'proposal_id', r.proposal_id, 'max_steps', r.max_steps,"
+        <> " 'authorized_by', r.authorized_by, 'proposal_id', r.proposal_id, 'model', r.model, 'max_steps', r.max_steps,"
         <> " 'max_seconds', r.max_seconds, 'max_tokens', r.max_tokens, 'status', r.status, 'steps', json(r.steps),"
         <> " 'tokens_used', r.tokens_used, 'reason', r.reason, 'running_since', r.running_since,"
         <> " 'finished_at', r.finished_at, 'revision', r.revision, 'created_at', r.created_at, 'updated_at', r.updated_at)"
@@ -4030,7 +4030,7 @@ pub fn list_policies(db: Connection, project_id: String) -> Result(List(Policy),
 
 // Execution records (N10.4) --------------------------------------------------
 
-const run_columns = "id, project_id, number, action, inputs, targets, created_by, authorized_by, proposal_id, max_steps, max_seconds, max_tokens, status, steps, tokens_used, reason, running_since, finished_at, revision, created_at, updated_at"
+const run_columns = "id, project_id, number, action, inputs, targets, created_by, authorized_by, proposal_id, max_steps, max_seconds, max_tokens, status, steps, tokens_used, reason, running_since, finished_at, revision, created_at, updated_at, model"
 
 fn steps_value(r: Run) -> Value {
   Text(json.to_string(json.JArray(list.map(r.steps, execution.step_json))))
@@ -4058,7 +4058,7 @@ pub fn create_run(
               use _ <- sql_then(
                 glust_sqlite.execute(
                   tx,
-                  "INSERT INTO runs (" <> run_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  "INSERT INTO runs (" <> run_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                   [
                     Text(r.id),
                     Text(r.project_id),
@@ -4081,6 +4081,7 @@ pub fn create_run(
                     Int(r.revision),
                     Text(r.created_at),
                     Text(r.updated_at),
+                    Text(r.model),
                   ],
                 ),
               )
@@ -4170,6 +4171,7 @@ fn run_of_row(row: List(Value)) -> Result(Run, String) {
       Int(revision),
       Text(created_at),
       Text(updated_at),
+      Text(model),
     ] ->
       case json_bridge.parse(inputs), json_bridge.parse(steps), execution.parse_status(status), parse_strings(targets) {
         Ok(json.JArray(ins)), Ok(json.JArray(st)), Ok(s), Ok(tg) ->
@@ -4185,6 +4187,7 @@ fn run_of_row(row: List(Value)) -> Result(Run, String) {
                 created_by: created_by,
                 authorized_by: authorized_by,
                 proposal_id: text_or_empty_value(proposal_id),
+                model: model,
                 limits: execution.Limits(max_steps, max_seconds, max_tokens),
                 status: s,
                 steps: done,

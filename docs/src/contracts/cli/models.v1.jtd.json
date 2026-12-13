@@ -1,0 +1,39 @@
+{
+  "metadata": {
+    "description": "`models --json`: the AI models this build knows, as provider/model, with their prices (FR-AI-001)"
+  },
+  "elements": {
+    "properties": {
+      "model": {
+        "type": "string",
+        "metadata": {
+          "description": "the name a run takes with `--model`, as provider/model"
+        }
+      },
+      "provider": {
+        "type": "string",
+        "metadata": {
+          "description": "the provider's id, such as mock"
+        }
+      },
+      "local": {
+        "type": "boolean",
+        "metadata": {
+          "description": "true when the model runs on this computer and sends nothing out"
+        }
+      },
+      "input_per_million": {
+        "type": "uint32",
+        "metadata": {
+          "description": "what a million input tokens cost, in millionths of a dollar"
+        }
+      },
+      "output_per_million": {
+        "type": "uint32",
+        "metadata": {
+          "description": "what a million output tokens cost, in millionths of a dollar"
+        }
+      }
+    }
+  }
+}

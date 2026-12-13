@@ -158,5 +158,13 @@
     "updated_at": {
       "type": "string"
     }
+  },
+  "optionalProperties": {
+    "model": {
+      "type": "string",
+      "metadata": {
+        "description": "the model it calls, as provider/model, such as mock/mock-small; left out for a local action"
+      }
+    }
   }
 }

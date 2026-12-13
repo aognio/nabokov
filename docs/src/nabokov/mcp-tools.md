@@ -1803,6 +1803,7 @@ Reply text:
 
 ```text
 extract (pragmatic, any_actor, partial)
+summarize (pragmatic, agent_needs_approval, partial)
 split (pragmatic, any_actor, partial)
 merge (pragmatic, any_actor, partial)
 ```
@@ -1874,6 +1875,59 @@ Structured reply:
           "the web form under each message"
         ],
         "missing": "extraction of candidates by a model is N11.3"
+      }
+    },
+    {
+      "id": "summarize",
+      "name": "Summarize",
+      "description": "Write a short summary of an artifact or a composition as a new artifact.",
+      "dimension": "pragmatic",
+      "kinds": [],
+      "input_schema": {
+        "properties": {
+          "artifact": {
+            "type": "string",
+            "metadata": {
+              "description": "the artifact, by number, alias or id"
+            }
+          }
+        },
+        "optionalProperties": {
+          "instructions": {
+            "type": "string",
+            "metadata": {
+              "description": "What the author or agent wants from it."
+            }
+          }
+        }
+      },
+      "preconditions": [
+        "the artifact exists in the project"
+      ],
+      "effects": [
+        "a new artifact holding the summary",
+        "a derivation link from the new artifact to the original"
+      ],
+      "side_effects": [
+        "new material is unverified and exploratory until the author says otherwise",
+        "model tokens are spent"
+      ],
+      "capabilities": [
+        "read_repository",
+        "write_repository",
+        "call_model"
+      ],
+      "authorization": "agent_needs_approval",
+      "agent_may_run": false,
+      "cost": "model_tokens",
+      "reversibility": "reversible",
+      "validation": "the author reads the summary against the original",
+      "availability": {
+        "status": "partial",
+        "through": [
+          "nabokov run start summarize --model mock/mock-small"
+        ],
+        "missing": "only the offline mock model exists until a real provider (N11.2); compositions are not summarized yet"
       }
     },
     {

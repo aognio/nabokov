@@ -55,7 +55,7 @@ widen "author only"; see [agent autonomy](../design/autonomy.md).
 | `classify` | Give an artifact its kind when it is first captured. | epistemic | author or agent | available: nabokov add --kind; nabokov classify; MCP artifact_create |
 | `annotate` | Add tags and details to an artifact without changing its text. | epistemic | author or agent | available: nabokov tag; nabokov set; MCP artifact_update |
 | `extract` | Take part of a source, such as a passage of an imported conversation, as a new artifact that points back to it. | pragmatic | author or agent | partial: nabokov add --from; nabokov span add; the web form under each message. Not yet: extraction of candidates by a model is N11.3 |
-| `summarize` | Write a short summary of an artifact or a composition as a new artifact. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
+| `summarize` | Write a short summary of an artifact or a composition as a new artifact. | pragmatic | agent needs approval | partial: nabokov run start summarize --model mock/mock-small. Not yet: only the offline mock model exists until a real provider (N11.2); compositions are not summarized yet |
 | `condense` | Write a shorter version of an artifact, keeping its substance. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
 | `expand` | Write a longer version of an artifact, adding detail or scene. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
 | `split` | Divide one artifact into several, each keeping a link to the original. | pragmatic | author or agent | partial: nabokov add; nabokov link … splits …. Not yet: one command that divides the text is not built (backlog) |
@@ -107,7 +107,8 @@ candidates and what was decided recently.
 A run (FR-ACT-005) carries out one catalog action, one step per input, and
 keeps a record of each step: what it did or why it failed, and the tokens it
 spent. Five local actions run this way today: `annotate` (tags), `link`,
-`contradict`, `reclassify` and `promote_to_canon`.
+`contradict`, `reclassify` and `promote_to_canon`. One action calls a model:
+`summarize` (see [runs that call a model](#runs-that-call-a-model)).
 
 ```sh
 nabokov run start annotate --input '{"artifact":"1","tags":["theme:sea"]}' \
@@ -136,6 +137,35 @@ nabokov run get RUN-000001
   actor may run, what a policy covers, or an accepted proposal named with
   `--proposal`, and then only on the proposal's own targets. At the advisory
   level an agent runs nothing.
+
+### Runs that call a model
+
+`summarize` (FR-AI-001, FR-AI-002) asks a model for two or three sentences
+about one artifact and keeps them as a new research note, tagged
+`origin:model`, unverified, with a `derived_from` link to the original. Such
+a run names its model as `provider/model` and needs a token budget:
+
+```sh
+nabokov models
+nabokov run start summarize --input '{"artifact":"SCN-000001"}' \
+  --model mock/mock-small --max-tokens 2000
+```
+
+- `nabokov models` lists the models this build knows, with their prices.
+  Today that is only the offline mock (`mock/mock-small` and
+  `mock/mock-large`): it answers from the text it is given, on this
+  computer, sends nothing out and needs no key. A real provider is N11.2.
+- Before each call the run works out the most the call could spend (the
+  input estimated at four bytes a token, plus the output asked for). If that
+  is more than the budget left, the run stops before the call, with the
+  reason. The tokens the model reports are recorded on the step and the run.
+- A local action takes no `--model`; a model action without one, or without
+  a budget, is a usage error.
+- A policy for an agent can bound the provider and the tokens a run may
+  spend (`policy grant summarize --provider mock --max-tokens 1000`).
+- A model that is not on this computer is not sent private material unless
+  the author allowed agents to read it (FR-AUT-005). The mock is local.
+- How the provider interface works is on [AI providers](../design/providers.md).
 
 ## Plans
 
@@ -208,7 +238,7 @@ nabokov feedback get FBK-000003
 
 ## Not built yet
 
-- Runs of actions that call a model, such as `summarize`; they still go
-  through their own commands.
+- Model runs with a real provider (N11.2), and the other actions that call
+  a model: `condense`, `expand`, `research`, `verify`, `generate_variant`.
 - Runs and plans over MCP. Today an AI tool proposes and the author, or a
   run or plan started from the command line, carries it out.

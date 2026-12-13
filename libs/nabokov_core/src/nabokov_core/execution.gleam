@@ -34,10 +34,16 @@ pub const default_seconds = 60
 /// The longest reason or step summary.
 pub const max_text = 2000
 
-/// The actions a run can carry out today. Each is local and undoable; the
-/// actions that need a model wait for an AI provider (N11).
+/// The local actions a run can carry out. Each is undoable and spends no
+/// tokens; plans carry out these.
 pub fn runnable() -> List(String) {
   ["annotate", "link", "contradict", "reclassify", "promote_to_canon"]
+}
+
+/// The actions a run carries out with an AI model (N11). A run of one names
+/// its model, such as `mock/mock-small`, and has a token budget.
+pub fn model_actions() -> List(String) {
+  ["summarize"]
 }
 
 pub type Status {
@@ -125,6 +131,8 @@ pub type Run {
     authorized_by: String,
     /// The proposal it carries out, or "".
     proposal_id: String,
+    /// The model it calls, as `provider/model`, or "" for a local action.
+    model: String,
     limits: Limits,
     status: Status,
     steps: List(Step),
@@ -168,9 +176,10 @@ fn try(r: Result(a, String), next: fn(a) -> Result(b, String)) -> Result(b, Stri
   }
 }
 
-/// Plan a run. With `hold`, it waits to be resumed (or cancelled);
-/// otherwise it is running at once. Checking each input against the
-/// action's input schema, and who may run it, is the caller's job.
+/// Plan a run of a local action. With `hold`, it waits to be resumed (or
+/// cancelled); otherwise it is running at once. Checking each input
+/// against the action's input schema, and who may run it, is the caller's
+/// job.
 pub fn start(
   ctx: Context,
   project_id: String,
@@ -185,15 +194,46 @@ pub fn start(
   run_id: String,
   event_id: String,
 ) -> Result(#(Run, DomainEvent), String) {
-  use _ <- try(case list.contains(runnable(), action) {
-    True -> Ok(Nil)
-    False ->
+  start_with_model(ctx, project_id, number, action, "", inputs, targets, authorized_by, proposal_id, limits, hold, run_id, event_id)
+}
+
+/// Plan a run that may call a model: `model` is `provider/model` for an
+/// action in `model_actions`, and "" for a local one.
+pub fn start_with_model(
+  ctx: Context,
+  project_id: String,
+  number: Int,
+  action: String,
+  model: String,
+  inputs: List(Json),
+  targets: List(String),
+  authorized_by: String,
+  proposal_id: String,
+  limits: Limits,
+  hold: Bool,
+  run_id: String,
+  event_id: String,
+) -> Result(#(Run, DomainEvent), String) {
+  let model = string.trim(model)
+  let local = list.contains(runnable(), action)
+  let with_model = list.contains(model_actions(), action)
+  use _ <- try(case local, with_model, model, limits.max_tokens {
+    False, False, _, _ ->
       Error(
         action
         <> " does not run as a run yet; runs carry out "
-        <> string.join(runnable(), ", ")
+        <> string.join(list.append(runnable(), model_actions()), ", ")
         <> ". Propose it instead.",
       )
+    True, _, "", _ -> Ok(Nil)
+    True, _, _, _ -> Error(action <> " calls no model; leave the model out")
+    _, True, "", _ -> Error(action <> " calls a model; name one, such as mock/mock-small")
+    _, True, _, 0 -> Error("a run that calls a model needs a token budget of 1 or more")
+    _, True, _, _ ->
+      case text.split_once(model, "/") {
+        Ok(#(p, m)) if p != "" && m != "" -> Ok(Nil)
+        _ -> Error("a model is named provider/model, such as mock/mock-small, not " <> model)
+      }
   })
   use _ <- try(case list.length(inputs) {
     0 -> Error("a run needs at least one input, one per step")
@@ -221,6 +261,7 @@ pub fn start(
       created_by: kinds.actor_code(ctx.actor),
       authorized_by: authorized_by,
       proposal_id: proposal_id,
+      model: model,
       limits: l,
       status: case hold {
         True -> Waiting
@@ -457,7 +498,7 @@ fn or_null(t: String) -> Json {
 
 /// The whole run, as `RunStarted` records it and the export writes it.
 pub fn snapshot(r: Run) -> Json {
-  JObject([
+  [
     #("run_id", JString(r.id)),
     #("number", JInt(r.number)),
     #("alias", JString(alias(r))),
@@ -467,6 +508,12 @@ pub fn snapshot(r: Run) -> Json {
     #("created_by", JString(r.created_by)),
     #("authorized_by", JString(r.authorized_by)),
     #("proposal_id", or_null(r.proposal_id)),
+  ]
+  |> list.append(case r.model {
+    "" -> []
+    m -> [#("model", JString(m))]
+  })
+  |> list.append([
     #("max_steps", JInt(r.limits.max_steps)),
     #("max_seconds", JInt(r.limits.max_seconds)),
     #("max_tokens", JInt(r.limits.max_tokens)),
@@ -480,6 +527,7 @@ pub fn snapshot(r: Run) -> Json {
     #("created_at", JString(r.created_at)),
     #("updated_at", JString(r.updated_at)),
   ])
+  |> JObject
 }
 
 /// Accepts `7`, `000007`, `RUN-000007` (any case) or a machine id.

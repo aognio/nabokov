@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 20. The migrations, in order:
+Schema version 21. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -36,6 +36,7 @@ Schema version 20. The migrations, in order:
 | 18 | execution records |
 | 19 | plans with approval gates |
 | 20 | feedback on suggestions |
+| 21 | runs that call a model |
 
 ## Tables
 
@@ -587,7 +588,7 @@ CREATE TABLE runs (
   finished_at TEXT,
   revision INTEGER NOT NULL,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL, model TEXT NOT NULL DEFAULT '',
   UNIQUE (project_id, number)
 );
 CREATE INDEX runs_status ON runs(project_id, status);

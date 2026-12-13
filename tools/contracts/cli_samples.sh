@@ -134,6 +134,8 @@ j plan_list plan list
 j contradictions contradictions
 j feedback_get feedback get FBK-000002
 j feedback_list feedback list
+j run_get@model run start summarize --input '{"artifact":"2"}' --model mock/mock-small --max-tokens 2000
+j models models
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context
