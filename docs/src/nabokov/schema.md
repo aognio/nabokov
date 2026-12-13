@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 24. The migrations, in order:
+Schema version 25. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -40,6 +40,7 @@ Schema version 24. The migrations, in order:
 | 22 | extraction candidates |
 | 23 | creative opportunities |
 | 24 | subscriptions |
+| 25 | inferred author preferences |
 
 ## Tables
 
@@ -71,7 +72,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0, last_candidate_number INTEGER NOT NULL DEFAULT 0, last_opportunity_number INTEGER NOT NULL DEFAULT 0, last_subscription_number INTEGER NOT NULL DEFAULT 0, last_evaluated_seq INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0, last_candidate_number INTEGER NOT NULL DEFAULT 0, last_opportunity_number INTEGER NOT NULL DEFAULT 0, last_subscription_number INTEGER NOT NULL DEFAULT 0, last_evaluated_seq INTEGER NOT NULL DEFAULT 0, last_inference_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -739,6 +740,32 @@ CREATE TABLE subscriptions (
   UNIQUE (project_id, number)
 );
 CREATE INDEX subscriptions_status ON subscriptions(project_id, status);
+```
+
+### `author_inferences`
+
+Inferences about the author (FR-AUT-002, FR-AUT-003): an AI tool's guess (`kind`, `text`, `scope`) kept apart from `author_items`, with `evidence` (a JSON list of `kind`, `id` and `alias`; never empty) and `differs_from` (the confirmed items it differs from). `status` is held until the author confirms, rejects or revokes it, or the AI tool that made it revokes it; `reason` says why. `confirmed_as` names the confirmed item made from it. A held inference that differs from a confirmed item is left out of context packages.
+
+```sql
+CREATE TABLE author_inferences (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('preference', 'current_intention', 'long_term_intention', 'constraint')),
+  text TEXT NOT NULL CHECK (length(text) > 0),
+  scope TEXT NOT NULL,
+  evidence TEXT NOT NULL CHECK (json_valid(evidence) AND json_type(evidence) = 'array' AND json_array_length(evidence) > 0),
+  differs_from TEXT NOT NULL CHECK (json_valid(differs_from) AND json_type(differs_from) = 'array'),
+  status TEXT NOT NULL CHECK (status IN ('held', 'confirmed', 'rejected', 'revoked')),
+  reason TEXT NOT NULL,
+  confirmed_as TEXT CHECK (confirmed_as IS NULL OR json_valid(confirmed_as)),
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX author_inferences_status ON author_inferences(project_id, status);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

@@ -324,6 +324,31 @@ nabokov author list --all --json
 key, adds, changes and removes them (N9.3). Not yet: an MCP tool to read the
 model.
 
+### Inferences about the author
+
+An AI tool may guess something about the author: "prefers night scenes".
+That guess is an inference (FR-AUT-002), alias `INF-000001`, kept apart
+from what the author said. It must name its evidence (artifacts, feedback,
+proposals or runs) and may name the confirmed items it differs from. The
+author edits, rejects (with a reason, and the same text is not guessed
+again), confirms (which records a confirmed item in the author's name) or
+revokes it; the AI tool that made it may also revoke it. An agent's
+inference follows the project's autonomy level, and evidence that is
+private material is refused unless the author allowed AI tools to read it.
+
+Context packages show confirmed items first, marked `[confirmed]`, then
+held inferences, marked `[inferred, not confirmed]` with their evidence. An
+inference that differs from a confirmed item is left out, and the package
+says so (FR-AUT-003). AI clients record inferences with the `author_infer`
+MCP tool.
+
+```sh
+nabokov inference add --text "Prefers night scenes" --evidence SCN-000003 --as agent:helper
+nabokov inference reject INF-000001 --reason "only in part two"
+nabokov inference confirm INF-000002
+nabokov inference list --status held
+```
+
 ## Private material and AI tools
 
 Autobiographical memories, and anything tagged `privacy:private`, are

@@ -72,6 +72,8 @@ EXAMPLES = [
                         "observations": ["the keeper reads the ledger aloud in the storm"],
                         "benefit": "the question gets an answer the author can follow",
                         "risks": ["the author may want the question left open"]}),
+    ("author_infer", {"project": "Lighthouse", "text": "Lets storms carry the turns of the plot",
+                      "evidence": ["SCN-000002"], "scope": "part one"}),
     ("context_build", {"project": "Lighthouse", "objective": "Draft the scene after the storm",
                        "artifacts": ["SCN-000002"], "max_context_tokens": 1500}),
 ]

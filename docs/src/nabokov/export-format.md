@@ -34,6 +34,7 @@ DIR/
   candidates.jsonl     what a model found in conversations, and the author's decisions
   opportunities.jsonl  pairs of artifacts fixed rules found, and the author's decisions
   subscriptions.jsonl  artifacts that watch for new material with their themes or entities
+  author_inferences.jsonl  AI tools' guesses about the author, with evidence and the author's decisions
   events.jsonl         the append-only log of every change
 ```
 
@@ -254,6 +255,18 @@ Fields: `subscription_id`, `number`, `alias` (such as `SUB-000001`),
 event is compared), `status` (`active` or `cancelled`), `reason`,
 `revision`, `created_by`, `created_at`, `updated_at`. With
 `--exclude-private`, the subscription of a private artifact is left out.
+
+## author_inferences.jsonl
+
+Ordered by number. One line for each inference: an AI tool's guess about
+the author (FR-AUT-002). Fields: `inference_id`, `number`, `alias` (such as
+`INF-000001`), `kind`, `text`, `scope`, `evidence` (each with `kind`:
+`artifact`, `feedback`, `proposal` or `run`, an `id` and an `alias`),
+`differs_from` (confirmed items, each with `item_id` and `alias`),
+`status` (`held`, `confirmed`, `rejected` or `revoked`), `reason`,
+`confirmed_as` (the confirmed item it became, or `null`), `revision`,
+`created_by`, `created_at`, `updated_at`. With `--exclude-private`, an
+inference with any private evidence is left out.
 
 ## events.jsonl
 

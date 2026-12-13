@@ -2107,6 +2107,68 @@ Structured reply:
 }
 ```
 
+## `author_infer`
+
+Record a hypothesis about the author (FR-AUT-002): a preference, intention or constraint you inferred from their work, with the evidence it rests on. It is kept apart from what the author said, shown to them as not confirmed, and never overrides a confirmed item (FR-AUT-003): if it differs from one, name it in differs_from and it is left out of context packages while that item holds. Only the author confirms, edits or rejects it; you may revoke your own. A text the author already rejected is refused. Evidence that is private material is refused unless the author has allowed AI tools to read it.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `text` | string | yes | What you infer about the author, up to 1000 characters. |
+| `evidence` | array | yes | What it rests on: artifacts by alias, number or id, or feedback (FBK-000001), proposals (PRP-000001) or runs (RUN-000001). At least 1, at most 20. |
+| `kind` | string | no | preference, current_intention, long_term_intention or constraint. Default preference. |
+| `scope` | string | no | Where it applies, such as dialogue or chapter 3. Default: the whole work. |
+| `differs_from` | array | no | Confirmed author items (AUT-000001) it differs from. At most 10. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "text": "Lets storms carry the turns of the plot",
+  "evidence": [
+    "SCN-000002"
+  ],
+  "scope": "part one"
+}
+```
+
+Reply text:
+
+```text
+inferred INF-000001  held       preference (part one): Lets storms carry the turns of the plot (not confirmed; the author decides)
+```
+
+Structured reply:
+
+```json
+{
+  "inference": {
+    "inference_id": "<id>",
+    "number": 1,
+    "alias": "INF-000001",
+    "kind": "preference",
+    "text": "Lets storms carry the turns of the plot",
+    "scope": "part one",
+    "evidence": [
+      {
+        "kind": "artifact",
+        "id": "<id>",
+        "alias": "SCN-000002"
+      }
+    ],
+    "differs_from": [],
+    "status": "held",
+    "reason": "",
+    "confirmed_as": null,
+    "revision": 1,
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>"
+  }
+}
+```
+
 ## `context_build`
 
 Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for (private ones only if the author has allowed AI tools to read private material), and every omission is listed with its reason. Returns the package as Markdown text and as JSON.
@@ -2184,6 +2246,12 @@ none
 
 none
 
+## Author model
+
+Confirmed items are the author's own words and win wherever an inferred item differs.
+
+- INF-000001 preference (part one): Lets storms carry the turns of the plot [inferred, not confirmed; evidence SCN-000002]
+
 ## Decisions
 
 none
@@ -2218,7 +2286,7 @@ Structured reply:
     "included": 3
   },
   "max_tokens": 1500,
-  "estimated_tokens": 278,
+  "estimated_tokens": 335,
   "token_estimate": "characters of the Markdown package / 4, rounded up",
   "canon": [],
   "characters": [],
@@ -2255,6 +2323,18 @@ Structured reply:
   ],
   "evidence": [],
   "constraints": [],
+  "author_model": [
+    {
+      "alias": "INF-000001",
+      "standing": "inferred",
+      "kind": "preference",
+      "scope": "part one",
+      "text": "Lets storms carry the turns of the plot",
+      "evidence": [
+        "SCN-000002"
+      ]
+    }
+  ],
   "decisions": [],
   "contradictions": [],
   "questions": [

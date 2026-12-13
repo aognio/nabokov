@@ -192,6 +192,12 @@ hold, and carries a period, an epistemic status, evidence that supports or
 contradicts it, and a confidence. Statements are optional: prose never has
 to be turned into them.
 
+**Inference (about the author).** An AI tool's guess about the author's
+preferences, intentions or constraints, with the evidence it rests on
+(FR-AUT-002). It is kept apart from the author model, which holds only what
+the author confirmed, and never overrides a confirmed item (FR-AUT-003).
+The author edits, rejects, confirms or revokes it.
+
 **Subscription.** An artifact's standing request to be compared with new
 material that carries some of its themes or entities (FR-DEL-004). One
 shared runtime does the comparing when material arrives, and a match
