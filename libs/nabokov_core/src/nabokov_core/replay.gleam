@@ -7,7 +7,8 @@
 //// CanonDecisionRecorded, ArtifactDetailsChanged (artifacts), and
 //// ArtifactLinked, ArtifactUnlinked (links). `material` does the same for
 //// sources, conversations, spans and compositions, and `codex` for the
-//// author model's items (recorded, changed, removed) and for
+//// author model's items (recorded, changed, removed), action proposals
+//// (created, decided) and
 //// entities (EntityCreated, EntityNamesChanged), relationships and
 //// statements (created, changed, superseded). Other events do not change
 //// these records and are skipped.
@@ -395,6 +396,7 @@ pub type Codex {
     relationships: List(#(String, List(#(String, Json)))),
     statements: List(#(String, List(#(String, Json)))),
     author_items: List(#(String, List(#(String, Json)))),
+    proposals: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -407,6 +409,7 @@ pub type StoredCodex {
     relationships: List(#(String, Json)),
     statements: List(#(String, Json)),
     author_items: List(#(String, Json)),
+    proposals: List(#(String, Json)),
   )
 }
 
@@ -561,12 +564,14 @@ pub fn codex(events: List(Logged)) -> Codex {
   let relationships = records(events, "relationship", "RelationshipRecorded", ["RelationshipChanged", "RelationshipSuperseded"])
   let statements = records(events, "statement", "StatementAsserted", ["StatementChanged", "StatementSuperseded"])
   let author_items = records(events, "author item", "AuthorItemRecorded", ["AuthorItemChanged", "AuthorItemRemoved"])
-  let groups = [entities, relationships, statements, author_items]
+  let proposals = records(events, "proposal", "ProposalCreated", ["ProposalDecided"])
+  let groups = [entities, relationships, statements, author_items, proposals]
   Codex(
     entities: present(entities),
     relationships: present(relationships),
     statements: present(statements),
     author_items: present(author_items),
+    proposals: present(proposals),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -633,6 +638,13 @@ fn apply_record(
         | "CompositionItemAnnotated"
         | "CompositionItemPinned" -> apply_item(f, e)
         "AuthorItemRemoved" -> set_from(f, e.payload, [#("removed", "removed"), #("revision", "revision")])
+        "ProposalDecided" ->
+          set_from(f, e.payload, [
+            #("status", "status"),
+            #("reason", "reason"),
+            #("decided_by", "decided_by"),
+            #("revision", "revision"),
+          ])
         "RelationshipSuperseded" | "StatementSuperseded" ->
           set_from(f, e.payload, [#("superseded_by", "superseded_by"), #("revision", "revision")])
         _ ->
@@ -655,6 +667,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("relationship", state.relationships, stored.relationships),
     compare_records("statement", state.statements, stored.statements),
     compare_records("author item", state.author_items, stored.author_items),
+    compare_records("proposal", state.proposals, stored.proposals),
   ])
 }
 

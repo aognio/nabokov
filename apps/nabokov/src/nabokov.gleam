@@ -26,6 +26,7 @@ import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/act
 import nabokov_core/author
 import nabokov_core/privacy
+import nabokov_core/proposal.{type Proposal}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -89,6 +90,22 @@ fn run(a: Args) -> Result(String, Failure) {
     ["version"] -> Ok("nabokov " <> version)
     ["action", "list"] -> list_actions(a)
     ["action", "show", name] -> show_action(name, a)
+    ["action", "propose", name] -> with_project(a, fn(db, project) { propose_action(db, project, name, a) })
+    ["proposal", "list"] -> with_project(a, fn(db, project) { list_proposals(db, project, a) })
+    ["proposal", "get", reference] ->
+      with_project(a, fn(db, project) {
+        case service.find_proposal(db, project, reference) {
+          Ok(p) -> Ok(show_proposal(db, project, p, a))
+          Error(f) -> Error(f)
+        }
+      })
+    ["proposal", "accept", reference] ->
+      with_project(a, fn(db, project) { decide_proposal(db, project, reference, proposal.Accepted, a) })
+    ["proposal", "decline", reference] ->
+      with_project(a, fn(db, project) { decide_proposal(db, project, reference, proposal.Declined, a) })
+    ["proposal", "withdraw", reference] ->
+      with_project(a, fn(db, project) { decide_proposal(db, project, reference, proposal.Withdrawn, a) })
+    ["inbox"] -> with_project(a, fn(db, project) { show_inbox(db, project, a) })
     ["init"] ->
       with_db(a, fn(db) {
         Ok("database ready: " <> db_path(a) <> " (schema version " <> int.to_string(store.schema_version(db)) <> ")")
@@ -391,6 +408,15 @@ Commands:
   action list [--status available|partial|not_built] [--dimension D]
       the act model: what Nabokov can do, who may do it and whether it
       runs today   action show NAME   one action in full
+  action propose ACTION [--target REF]... --motivation TEXT
+      [--observation TEXT]... [--benefit TEXT] [--cost TEXT] [--risk TEXT]...
+      propose an action without running it; it waits in the inbox
+  proposal list [--status pending|accepted|declined|withdrawn]
+  proposal get PRP    proposal accept PRP [--reason TEXT]
+  proposal decline PRP --reason TEXT    proposal withdraw PRP [--reason TEXT]
+      only the author accepts or declines; accepting runs nothing yet
+  inbox            what waits for the author: suggestions, research
+      opportunities, inconsistencies, approvals, and recent decisions
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2189,6 +2215,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " statements, "
     <> int.to_string(count("author.jsonl"))
     <> " author items, "
+    <> int.to_string(count("proposals.jsonl"))
+    <> " proposals, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -2982,6 +3010,119 @@ fn action_text(x: act.Action) -> String {
     ]),
     "\n",
   )
+}
+
+// Proposals and the inbox (FR-ACT-002, FR-DEL-001) ---------------------------
+
+fn propose_action(db: Connection, project: store.Project, name: String, a: Args) -> Result(String, Failure) {
+  let draft =
+    proposal.Draft(
+      action: name,
+      targets: args.all(a, "target"),
+      motivation: args.flag_or(a, "motivation", ""),
+      observations: args.all(a, "observation"),
+      benefit: args.flag_or(a, "benefit", ""),
+      cost: args.flag_or(a, "cost", ""),
+      risks: args.all(a, "risk"),
+    )
+  case service.propose_action(db, project, draft, context(a)) {
+    Ok(p) ->
+      case args.has(a, "json") {
+        True -> Ok(json.to_string(service.proposal_json(db, project, p)))
+        False -> Ok("proposed " <> proposal.alias(p) <> " (" <> p.action <> "); it waits in the inbox for the author")
+      }
+    Error(f) -> Error(f)
+  }
+}
+
+fn show_proposal(db: Connection, project: store.Project, p: Proposal, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(service.proposal_json(db, project, p))
+    False -> service.proposal_text(db, project, p)
+  }
+}
+
+fn list_proposals(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.list_proposals(db, project, args.flag_or(a, "status", "")) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case args.has(a, "json"), found {
+        True, _ -> Ok(json.to_string(json.JArray(list.map(found, fn(p) { service.proposal_json(db, project, p) }))))
+        False, [] -> Ok("no proposals")
+        False, _ -> Ok(string.join(list.map(found, fn(p) { service.proposal_line(db, project, p) }), "\n"))
+      }
+  }
+}
+
+fn decide_proposal(
+  db: Connection,
+  project: store.Project,
+  reference: String,
+  to: proposal.Status,
+  a: Args,
+) -> Result(String, Failure) {
+  case service.decide_proposal(db, project, reference, to, args.flag_or(a, "reason", ""), context(a)) {
+    Error(f) -> Error(f)
+    Ok(p) ->
+      case args.has(a, "json"), to {
+        True, _ -> Ok(json.to_string(service.proposal_json(db, project, p)))
+        False, proposal.Accepted ->
+          Ok("accepted " <> proposal.alias(p) <> "; nothing has run: actions do not run from proposals yet")
+        False, _ -> Ok(proposal.status_code(to) <> " " <> proposal.alias(p))
+      }
+  }
+}
+
+fn show_inbox(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.inbox(db, project) {
+    Error(f) -> Error(f)
+    Ok(box) ->
+      case args.has(a, "json") {
+        True ->
+          Ok(json.to_string(json.JObject([
+            #(
+              "sections",
+              json.JObject(list.map(box.sections, fn(s) {
+                #(proposal.section_code(s.0), json.JArray(list.map(s.1, fn(p) { service.proposal_json(db, project, p) })))
+              })),
+            ),
+            #(
+              "canon_candidates",
+              json.JArray(list.map(box.candidates, fn(x) {
+                json.JObject([
+                  #("artifact_id", json.JString(x.id)),
+                  #("alias", json.JString(artifact.alias(x))),
+                  #("title", json.JString(x.title)),
+                ])
+              })),
+            ),
+            #("decided", json.JArray(list.map(box.decided, fn(p) { service.proposal_json(db, project, p) }))),
+          ])))
+        False -> {
+          let part = fn(title, lines: List(String)) {
+            case lines {
+              [] -> []
+              _ -> [title, ..list.map(lines, fn(l) { "  " <> l })]
+            }
+          }
+          let parts =
+            list.flatten([
+              list.flat_map(box.sections, fn(s) {
+                part(proposal.section_title(s.0), list.map(s.1, fn(p) { service.proposal_line(db, project, p) }))
+              }),
+              part(
+                "Candidates for canon",
+                list.map(box.candidates, fn(x) { artifact.alias(x) <> "  " <> x.title }),
+              ),
+              part("Decided recently", list.map(box.decided, fn(p) { service.proposal_line(db, project, p) })),
+            ])
+          case parts {
+            [] -> Ok("the inbox is empty")
+            _ -> Ok(string.join(parts, "\n"))
+          }
+        }
+      }
+  }
 }
 
 // Private material and AI tools (FR-AUT-005) --------------------------------

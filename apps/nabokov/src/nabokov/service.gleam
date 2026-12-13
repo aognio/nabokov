@@ -17,6 +17,7 @@ import nabokov/json_bridge
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/author
+import nabokov_core/proposal.{type Proposal}
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
@@ -1492,9 +1493,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.relationships))
                 <> " relationships, "
                 <> int.to_string(list.length(stored.statements))
-                <> " statements and "
+                <> " statements, "
                 <> int.to_string(list.length(stored.author_items))
-                <> " author items)",
+                <> " author items and "
+                <> int.to_string(list.length(stored.proposals))
+                <> " proposals)",
               )
             differences ->
               store.Fault(
@@ -1529,11 +1532,13 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         store.list_statements(db, p.id, store.StatementFilter(None, None, None, None, True)),
       )
       use items <- result_try(store.list_author_items(db, p.id, None, True))
+      use proposals <- result_try(store.list_proposals(db, p.id, None))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
         list.map(statements, fn(s) { #(s.id, statement.snapshot(s)) }),
         list.map(items, fn(i) { #(i.id, author.snapshot(i)) }),
+        list.map(proposals, fn(x) { #(x.id, proposal.snapshot(x)) }),
       ))
     }),
   )
@@ -1542,6 +1547,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     relationships: list.flat_map(parts, fn(p) { p.1 }),
     statements: list.flat_map(parts, fn(p) { p.2 }),
     author_items: list.flat_map(parts, fn(p) { p.3 }),
+    proposals: list.flat_map(parts, fn(p) { p.4 }),
   ))
 }
 
@@ -3102,4 +3108,191 @@ pub fn private_context_allowed(db: Connection, project: Project, include_private
       }
     }
   }
+}
+
+// Action proposals and the deliberation inbox (N10.2) ------------------------
+
+/// Propose an action without running it (FR-ACT-002). Targets are artifact
+/// references; an agent may not name private material unless the author
+/// allows it (FR-AUT-005).
+pub fn propose_action(
+  db: Connection,
+  project: Project,
+  draft: proposal.Draft,
+  ctx: Context,
+) -> Result(Proposal, Failure) {
+  use found <- then(list.try_map(draft.targets, fn(r) { find(db, project, r) }))
+  use _ <- then(case ctx.actor, found {
+    kinds.Author, _ | _, [] -> Ok(Nil)
+    _, _ -> {
+      use allowed <- then(agents_may_read_private(db, project))
+      use private <- then(private_ids(db, project))
+      case allowed || !list.any(found, fn(a) { list.contains(private, a.id) }) {
+        True -> Ok(Nil)
+        False ->
+          Error(Refused(
+            "a target is private material, and the author has not allowed AI tools to read it (FR-AUT-005)",
+          ))
+      }
+    }
+  })
+  let ready = proposal.Draft(..draft, targets: list.map(found, fn(a) { a.id }))
+  let id = glust_uuid.v7()
+  let event_id = glust_uuid.v7()
+  use _ <- then(proposal.propose(ctx, project.id, 1, ready, id, event_id) |> usage_error)
+  store.create_proposal(db, project.id, fn(number) { proposal.propose(ctx, project.id, number, ready, id, event_id) })
+  |> storage
+}
+
+/// Find a proposal by `PRP-000001`, `1` or its id.
+pub fn find_proposal(db: Connection, project: Project, reference: String) -> Result(Proposal, Failure) {
+  case proposal.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get_proposal(db, project.id, r) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+/// Accept, decline or withdraw a proposal. Accepting runs nothing.
+pub fn decide_proposal(
+  db: Connection,
+  project: Project,
+  reference: String,
+  to: proposal.Status,
+  reason: String,
+  ctx: Context,
+) -> Result(Proposal, Failure) {
+  use p <- then(find_proposal(db, project, reference))
+  case proposal.decide(ctx, p, to, reason, glust_uuid.v7()) {
+    Error(message) ->
+      case string.starts_with(message, "a proposal needs") || string.contains(message, "longer than") {
+        True -> Error(Usage(message))
+        False -> Error(Refused(message))
+      }
+    Ok(#(next, evt)) -> store.save_proposal(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+  }
+}
+
+/// A project's proposals; `status` is a code or "" for all.
+pub fn list_proposals(db: Connection, project: Project, status: String) -> Result(List(Proposal), Failure) {
+  use wanted <- then(case string.trim(status) {
+    "" -> Ok(None)
+    code -> proposal.parse_status(code) |> usage_error |> then(fn(st) { Ok(Some(proposal.status_code(st))) })
+  })
+  store.list_proposals(db, project.id, wanted) |> storage
+}
+
+/// The aliases of a proposal's targets, in order.
+pub fn proposal_targets(db: Connection, project: Project, p: Proposal) -> List(String) {
+  list.map(p.targets, fn(id) {
+    case store.get(db, project.id, ids.ByMachineId(id)) {
+      Ok(a) -> artifact.alias(a)
+      Error(_) -> id
+    }
+  })
+}
+
+/// One line for a proposal: `PRP-000001  pending  link  IDE-000001 IDE-000002  why`.
+pub fn proposal_line(db: Connection, project: Project, p: Proposal) -> String {
+  string.join(
+    [
+      proposal.alias(p),
+      string.pad_end(proposal.status_code(p.status), 9, " "),
+      string.pad_end(p.action, 20, " "),
+      case proposal_targets(db, project, p) {
+        [] -> "-"
+        targets -> string.join(targets, " ")
+      },
+      " " <> p.motivation,
+    ],
+    "  ",
+  )
+}
+
+/// The deliberation inbox (FR-DEL-001): pending proposals by section, the
+/// artifacts marked candidate for canon, and the latest decisions.
+pub type Inbox {
+  Inbox(sections: List(#(proposal.Section, List(Proposal))), candidates: List(Artifact), decided: List(Proposal))
+}
+
+/// How many decided proposals the inbox shows, newest first.
+pub const inbox_decided = 10
+
+pub fn inbox(db: Connection, project: Project) -> Result(Inbox, Failure) {
+  use all <- then(store.list_proposals(db, project.id, None) |> storage)
+  use candidates <- then(
+    list_artifacts(db, project, filter.Filter(..filter.everything(), canon: Some(kinds.Candidate))),
+  )
+  let pending = list.filter(all, fn(p) { p.status == proposal.Pending })
+  let decided =
+    all
+    |> list.filter(fn(p) { p.status != proposal.Pending })
+    |> list.sort(fn(a, b) { string.compare(b.updated_at, a.updated_at) })
+    |> list.take(inbox_decided)
+  Ok(Inbox(
+    sections: list.filter_map(proposal.all_sections(), fn(section) {
+      case section {
+        proposal.Decided -> Error(Nil)
+        _ -> Ok(#(section, list.filter(pending, fn(p) { proposal.section(p) == section })))
+      }
+    }),
+    candidates: candidates,
+    decided: decided,
+  ))
+}
+
+/// A proposal as JSON: its snapshot and its targets' aliases.
+pub fn proposal_json(db: Connection, project: Project, p: Proposal) -> json.Json {
+  let assert json.JObject(fields) = proposal.snapshot(p)
+  json.JObject(list.append(fields, [#("target_aliases", json.string_list(proposal_targets(db, project, p)))]))
+}
+
+/// A proposal in full, for people.
+pub fn proposal_text(db: Connection, project: Project, p: Proposal) -> String {
+  let lines = fn(title, items: List(String)) {
+    case items {
+      [] -> []
+      _ -> [title <> ":", ..list.map(items, fn(i) { "  - " <> i })]
+    }
+  }
+  let one = fn(title, value) {
+    case value {
+      "" -> []
+      _ -> [title <> ": " <> value]
+    }
+  }
+  string.join(
+    list.flatten([
+      [
+        proposal.alias(p) <> ": " <> p.action <> " (" <> proposal.status_code(p.status) <> ")",
+        "proposed by " <> p.created_by <> " at " <> p.created_at,
+        "targets: " <> case proposal_targets(db, project, p) {
+          [] -> "none"
+          targets -> string.join(targets, ", ")
+        },
+        "motivation: " <> p.motivation,
+      ],
+      lines("observations", p.observations),
+      one("benefit", p.benefit),
+      ["cost: " <> p.cost],
+      lines("risks", p.risks),
+      ["authorization: " <> p.authorization],
+      case p.status {
+        proposal.Pending -> ["waiting for the author's decision"]
+        st ->
+          list.flatten([
+            [proposal.status_code(st) <> " by " <> p.decided_by <> " at " <> p.updated_at],
+            one("reason", p.reason),
+            case st {
+              proposal.Accepted -> ["nothing has run: actions do not run from proposals yet (N10.4)"]
+              _ -> []
+            },
+          ])
+      },
+    ]),
+    "\n",
+  )
 }

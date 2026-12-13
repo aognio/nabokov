@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 15"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 16"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "27"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "29"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 15"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 16"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 12 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 13 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -932,10 +932,48 @@ check "an action names how it runs today" "$("$n" action show link | tail -1)" "
 check "an unknown action is a usage error" "$(code "$n" action show teleport)" 2
 check "a bad status is a usage error" "$(code "$n" action list --status done)" 2
 
+# Proposals and the inbox (N10.2, FR-ACT-002, FR-DEL-001).
+prp=(--db "$tmp/prp.db" --project Tide)
+"$n" init --db "$tmp/prp.db" >/dev/null; "$n" project create Tide --db "$tmp/prp.db" >/dev/null
+"$n" add --kind idea --title "Ferry" --content "The ferry leaves at dawn." "${prp[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Dock" --content "At the dock in 1953." --canon candidate "${prp[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "My father's boat" --content "Private." "${prp[@]}" >/dev/null
+check "an agent proposes an action" "$("$n" action propose link --target 1 --target 2 --motivation "Both are about the ferry" --observation "same place" --risk "may be unrelated" --as agent:helper "${prp[@]}")" \
+  "proposed PRP-000001 (link); it waits in the inbox for the author"
+"$n" action propose research --target 2 --motivation "Check the ferry schedule of 1953" --as agent:helper "${prp[@]}" >/dev/null
+"$n" action propose promote_to_canon --target 2 --motivation "It is ready" --as agent:helper "${prp[@]}" >/dev/null
+check "proposing runs nothing" "$("$n" related 1 "${prp[@]}" | grep -c SCN-000002) $("$n" get 2 "${prp[@]}" | grep -o 'canon: candidate')" "0 canon: candidate"
+check "a proposal needs a known action" "$(code "$n" action propose teleport --motivation x "${prp[@]}")" 2
+check "a proposal needs a motivation" "$(code "$n" action propose link --target 1 "${prp[@]}")" 2
+check "a proposal's target must exist" "$(code "$n" action propose link --target 9 --motivation x "${prp[@]}")" 1
+check "an agent may not name private material" "$(code "$n" action propose summarize --target 3 --motivation x --as agent:helper "${prp[@]}")" 1
+check "the inbox sorts the proposals" "$("$n" inbox "${prp[@]}" | grep -v '^  ' | tr '\n' ';')" \
+  "Suggestions;Research opportunities;Waiting for your approval;Candidates for canon;"
+check "an agent cannot accept" "$(code "$n" proposal accept 3 --as agent:helper "${prp[@]}")" 1
+check "a decline needs a reason" "$(code "$n" proposal decline 1 "${prp[@]}")" 2
+check "the author declines with a reason" "$("$n" proposal decline 1 --reason "not related" "${prp[@]}")" "declined PRP-000001"
+check "another agent cannot withdraw it" "$(code "$n" proposal withdraw 2 --as agent:other "${prp[@]}")" 1
+check "the proposer withdraws its own" "$("$n" proposal withdraw 2 --as agent:helper "${prp[@]}")" "withdrawn PRP-000002"
+check "accepting runs nothing" "$("$n" proposal accept 3 "${prp[@]}")" "accepted PRP-000003; nothing has run: actions do not run from proposals yet"
+check "a decided proposal stays decided" "$(code "$n" proposal accept 1 "${prp[@]}")" 1
+check "the inbox keeps the decisions" "$("$n" inbox "${prp[@]}" | grep -A3 '^Decided recently' | awk 'NR>1 {print $1, $2}' | tr '\n' ';')" \
+  "PRP-000003 accepted;PRP-000002 withdrawn;PRP-000001 declined;"
+check "proposal list by status" "$("$n" proposal list --status pending "${prp[@]}")" "no proposals"
+check "each step is an event by its actor" "$("$n" events --json "${prp[@]}" | python3 -I -c 'import json,sys; print([(e["type"], e["actor"]) for e in json.load(sys.stdin) if e["type"].startswith("Proposal")][2:])')" \
+  "[('ProposalCreated', 'agent:helper'), ('ProposalDecided', 'author'), ('ProposalDecided', 'agent:helper'), ('ProposalDecided', 'author')]"
+check "doctor checks proposals" "$("$n" doctor --db "$tmp/prp.db" | grep -c '^ok    proposal')" 2
+check "replay rebuilds proposals" "$("$n" doctor --replay --db "$tmp/prp.db" | grep -o '3 proposals')" "3 proposals"
+cp "$tmp/prp.db" "$tmp/prp-tampered.db"
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE proposals SET status = ? WHERE number = 1", ("accepted",)); c.commit()' "$tmp/prp-tampered.db"
+check "replay finds a tampered decision" "$(code "$n" doctor --replay --db "$tmp/prp-tampered.db")" 1
+"$n" export "$tmp/exp-prp" "${prp[@]}" >/dev/null
+check "export has every proposal" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["status"], r[0]["reason"], r[2]["authorization"])' "$tmp/exp-prp/proposals.jsonl")" \
+  "3 declined not related author_only"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -944,7 +982,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

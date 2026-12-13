@@ -58,6 +58,10 @@ q author add --kind preference --text "Short chapters"
 q author add --kind constraint --text "No one survives the ferry" --scope "part two"
 q author add --kind current_intention --text "Finish the harbour chapters"
 q author remove AUT-000003 --reason "done early"
+q action propose link --target 1 --target 2 --motivation "Both mention the keeper" --observation "same lamp" --risk "may be a coincidence" --as agent:helper
+q action propose research --target 2 --motivation "Check when the lamp was lit" --as agent:helper
+q action propose promote_to_canon --target 1 --motivation "It is settled" --as agent:helper
+q proposal decline 1 --reason "a coincidence"
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -86,6 +90,10 @@ j statement_get statement get STM-000001
 j statement_list statement list --all
 j author_get author get AUT-000002
 j author_list author list --all
+j proposal_get proposal get PRP-000002
+j proposal_get@decided proposal get PRP-000001
+j proposal_list proposal list
+j inbox inbox
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

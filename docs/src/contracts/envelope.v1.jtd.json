@@ -36,6 +36,8 @@
         "EntityNamesChanged",
         "EntityUnmentioned",
         "PrivacyPermissionChanged",
+        "ProposalCreated",
+        "ProposalDecided",
         "RelationshipChanged",
         "RelationshipRecorded",
         "RelationshipSuperseded",

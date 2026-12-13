@@ -1,0 +1,101 @@
+{
+  "metadata": {
+    "description": "One line of `proposals.jsonl`: an action proposed without being run, and the author's decision (FR-ACT-002)"
+  },
+  "properties": {
+    "proposal_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "PRP-000001"
+      }
+    },
+    "action": {
+      "type": "string",
+      "metadata": {
+        "description": "the catalog id of the action, such as link (see action list)"
+      }
+    },
+    "targets": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "machine ids of the target artifacts"
+      }
+    },
+    "motivation": {
+      "type": "string"
+    },
+    "observations": {
+      "elements": {
+        "type": "string"
+      }
+    },
+    "benefit": {
+      "type": "string",
+      "metadata": {
+        "description": "may be empty"
+      }
+    },
+    "cost": {
+      "type": "string",
+      "metadata": {
+        "description": "the proposer's estimate, or the action's cost class"
+      }
+    },
+    "risks": {
+      "elements": {
+        "type": "string"
+      }
+    },
+    "authorization": {
+      "enum": [
+        "any_actor",
+        "agent_needs_approval",
+        "author_only"
+      ],
+      "metadata": {
+        "description": "the action's authorization when proposed"
+      }
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "accepted",
+        "declined",
+        "withdrawn"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "why it was decided; empty while pending"
+      }
+    },
+    "decided_by": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "who decided; null while pending"
+      }
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  }
+}

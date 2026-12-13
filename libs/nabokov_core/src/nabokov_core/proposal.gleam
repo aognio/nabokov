@@ -195,6 +195,7 @@ pub fn decide(ctx: Context, p: Proposal, to: Status, reason: String, event_id: S
       #("revision", JInt(next.revision)),
       #("status", JString(status_code(to))),
       #("reason", JString(why)),
+      #("decided_by", JString(who)),
     ])
   Ok(#(next, event.new(ctx, event_id, "ProposalDecided", p.project_id, p.id, payload)))
 }

@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "description": "The author accepted or declined a proposal, or its proposer or the author withdrew it. Accepting runs nothing."
+  },
+  "properties": {
+    "proposal_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "status": {
+      "enum": [
+        "accepted",
+        "declined",
+        "withdrawn"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "may be empty, except for a decline"
+      }
+    },
+    "decided_by": {
+      "type": "string"
+    }
+  }
+}

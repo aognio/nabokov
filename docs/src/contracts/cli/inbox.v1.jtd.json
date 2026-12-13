@@ -1,0 +1,159 @@
+{
+  "metadata": {
+    "description": "`inbox --json`: what waits for the author (FR-DEL-001). Pending proposals by section, artifacts marked candidate for canon, and the latest decisions (up to 10, newest first)."
+  },
+  "definitions": {
+    "proposal": {
+      "properties": {
+        "proposal_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "int32"
+        },
+        "alias": {
+          "type": "string",
+          "metadata": {
+            "description": "PRP-000001"
+          }
+        },
+        "action": {
+          "type": "string",
+          "metadata": {
+            "description": "the catalog id of the action, such as link (see action list)"
+          }
+        },
+        "targets": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "description": "machine ids of the target artifacts"
+          }
+        },
+        "motivation": {
+          "type": "string"
+        },
+        "observations": {
+          "elements": {
+            "type": "string"
+          }
+        },
+        "benefit": {
+          "type": "string",
+          "metadata": {
+            "description": "may be empty"
+          }
+        },
+        "cost": {
+          "type": "string",
+          "metadata": {
+            "description": "the proposer's estimate, or the action's cost class"
+          }
+        },
+        "risks": {
+          "elements": {
+            "type": "string"
+          }
+        },
+        "authorization": {
+          "enum": [
+            "any_actor",
+            "agent_needs_approval",
+            "author_only"
+          ],
+          "metadata": {
+            "description": "the action's authorization when proposed"
+          }
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "accepted",
+            "declined",
+            "withdrawn"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why it was decided; empty while pending"
+          }
+        },
+        "decided_by": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "who decided; null while pending"
+          }
+        },
+        "revision": {
+          "type": "int32"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "target_aliases": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "description": "the targets' aliases, in order"
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "sections": {
+      "properties": {
+        "suggestions": {
+          "elements": {
+            "ref": "proposal"
+          }
+        },
+        "research_opportunities": {
+          "elements": {
+            "ref": "proposal"
+          }
+        },
+        "inconsistencies": {
+          "elements": {
+            "ref": "proposal"
+          }
+        },
+        "pending_approvals": {
+          "elements": {
+            "ref": "proposal"
+          }
+        }
+      }
+    },
+    "canon_candidates": {
+      "elements": {
+        "properties": {
+          "artifact_id": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "decided": {
+      "elements": {
+        "ref": "proposal"
+      }
+    }
+  }
+}

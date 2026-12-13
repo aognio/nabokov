@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 15. The migrations, in order:
+Schema version 16. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -31,6 +31,7 @@ Schema version 15. The migrations, in order:
 | 13 | relationships |
 | 14 | statements |
 | 15 | author model |
+| 16 | action proposals |
 
 ## Tables
 
@@ -62,7 +63,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -497,6 +498,35 @@ CREATE TABLE author_items (
   updated_at TEXT NOT NULL,
   UNIQUE (project_id, number)
 );
+```
+
+### `proposals`
+
+Action proposals (FR-ACT-002): an action from the act model's catalog proposed without being run, with its `targets` (artifact ids, JSON), `motivation`, `observations` and `risks` (JSON lists), `benefit` and `cost`. `status` is pending until the author accepts or declines it or its proposer withdraws it; `decided_by` and `reason` record that. Accepting runs nothing.
+
+```sql
+CREATE TABLE proposals (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  motivation TEXT NOT NULL CHECK (length(motivation) > 0),
+  observations TEXT NOT NULL CHECK (json_valid(observations) AND json_type(observations) = 'array'),
+  benefit TEXT NOT NULL,
+  cost TEXT NOT NULL,
+  risks TEXT NOT NULL CHECK (json_valid(risks) AND json_type(risks) = 'array'),
+  authorization TEXT NOT NULL CHECK (authorization IN ('any_actor', 'agent_needs_approval', 'author_only')),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'declined', 'withdrawn')),
+  reason TEXT NOT NULL,
+  decided_by TEXT,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX proposals_status ON proposals(project_id, status);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

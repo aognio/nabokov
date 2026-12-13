@@ -20,6 +20,7 @@ import nabokov_core/event.{type DomainEvent}
 import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
 import nabokov_core/json
 import nabokov_core/kinds
+import nabokov_core/proposal.{type Proposal}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1443,6 +1444,21 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "proposal numbers within counter",
+      "SELECT count(*) FROM proposals p JOIN counters c ON c.project_id = p.project_id WHERE p.number > c.last_proposal_number",
+      "proposals above their project's counter",
+    ),
+    zero(
+      db,
+      "proposals match events",
+      "SELECT (SELECT count(*) FROM proposals p WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = p.id AND e.event_type = 'ProposalCreated'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'ProposalCreated' AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM proposals p WHERE p.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = p.id AND e.event_type = 'ProposalDecided'))"
+        <> " + (SELECT count(*) FROM proposals p WHERE (p.status = 'pending') <> (p.decided_by IS NULL))",
+      "proposals without their ProposalCreated event (or the other way round), whose revision differs from their events, or decided without a decider",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2202,6 +2218,16 @@ pub fn export_lines(
         <> " 'kind', u.kind, 'text', u.text, 'scope', u.scope, 'removed', u.removed, 'revision', u.revision,"
         <> " 'created_by', u.created_by, 'created_at', u.created_at, 'updated_at', u.updated_at)"
         <> " FROM author_items u WHERE u.project_id = ?1 AND ?2 = ?2 AND ?3 = ?3 ORDER BY u.number",
+      )
+    "proposals.jsonl" ->
+      Ok(
+        "SELECT json_object('proposal_id', p.id, 'number', p.number, 'alias', printf('PRP-%06d', p.number),"
+        <> " 'action', p.action, 'targets', json(p.targets), 'motivation', p.motivation,"
+        <> " 'observations', json(p.observations), 'benefit', p.benefit, 'cost', p.cost, 'risks', json(p.risks),"
+        <> " 'authorization', p.authorization, 'status', p.status, 'reason', p.reason, 'decided_by', p.decided_by,"
+        <> " 'revision', p.revision, 'created_by', p.created_by, 'created_at', p.created_at, 'updated_at', p.updated_at)"
+        <> " FROM proposals p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
+        <> " WHERE instr(p.targets, x.value) > 0) ORDER BY p.number",
       )
     "events.jsonl" ->
       Ok(
@@ -3474,6 +3500,209 @@ pub fn list_author_items(
     )
   {
     Ok(rows) -> list.try_map(rows, author_item_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Action proposals (N10.2) ---------------------------------------------------
+
+fn string_array(items: List(String)) -> Value {
+  Text(json.to_string(json.string_list(items)))
+}
+
+fn parse_strings(text: String) -> Result(List(String), Nil) {
+  case glust_json.parse(text) {
+    Error(_) -> Error(Nil)
+    Ok(value) ->
+      case glust_json.as_list(value) {
+        Error(_) -> Error(Nil)
+        Ok(items) -> list.try_map(items, fn(i) { glust_json.as_string(i) |> nil_error })
+      }
+  }
+}
+
+fn nil_error(r: Result(a, e)) -> Result(a, Nil) {
+  case r {
+    Ok(v) -> Ok(v)
+    Error(_) -> Error(Nil)
+  }
+}
+
+/// Record a proposal with the project's next number, and its event.
+pub fn create_proposal(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Proposal, DomainEvent), String),
+) -> Result(Proposal, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_proposal_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(p, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_proposal_number = ? WHERE project_id = ?", [
+                  Int(p.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO proposals (" <> proposal_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(p.id),
+                    Text(p.project_id),
+                    Int(p.number),
+                    Text(p.action),
+                    string_array(p.targets),
+                    Text(p.motivation),
+                    string_array(p.observations),
+                    Text(p.benefit),
+                    Text(p.cost),
+                    string_array(p.risks),
+                    Text(p.authorization),
+                    Text(proposal.status_code(p.status)),
+                    Text(p.reason),
+                    Null,
+                    Int(p.revision),
+                    Text(p.created_by),
+                    Text(p.created_at),
+                    Text(p.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(append(tx, evt))
+              Ok(p)
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(p) -> Ok(p)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a decided proposal and its event.
+pub fn save_proposal(db: Connection, p: Proposal, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE proposals SET status = ?, reason = ?, decided_by = ?, revision = ?, updated_at = ? WHERE id = ?",
+          [
+            Text(proposal.status_code(p.status)),
+            Text(p.reason),
+            case p.decided_by {
+              "" -> Null
+              who -> Text(who)
+            },
+            Int(p.revision),
+            Text(p.updated_at),
+            Text(p.id),
+          ],
+        ),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+const proposal_columns = "id, project_id, number, action, targets, motivation, observations, benefit, cost, risks, authorization, status, reason, decided_by, revision, created_by, created_at, updated_at"
+
+fn proposal_of_row(row: List(Value)) -> Result(Proposal, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(action),
+      Text(targets),
+      Text(motivation),
+      Text(observations),
+      Text(benefit),
+      Text(cost),
+      Text(risks),
+      Text(authorization),
+      Text(status),
+      Text(reason),
+      decided_by,
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case parse_strings(targets), parse_strings(observations), parse_strings(risks), proposal.parse_status(status) {
+        Ok(t), Ok(o), Ok(r), Ok(st) ->
+          Ok(proposal.Proposal(
+            id: id,
+            project_id: project_id,
+            number: number,
+            action: action,
+            targets: t,
+            motivation: motivation,
+            observations: o,
+            benefit: benefit,
+            cost: cost,
+            risks: r,
+            authorization: authorization,
+            status: st,
+            reason: reason,
+            decided_by: case decided_by {
+              Text(who) -> who
+              _ -> ""
+            },
+            revision: revision,
+            created_by: created_by,
+            created_at: created_at,
+            updated_at: updated_at,
+          ))
+        _, _, _, _ -> Error("a stored proposal is malformed")
+      }
+    _ -> Error("unexpected row in proposals")
+  }
+}
+
+pub fn get_proposal(db: Connection, project_id: String, reference: Reference) -> Result(Proposal, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), proposal.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> proposal_columns <> " FROM proposals WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      key,
+    ])
+  {
+    Ok([row]) -> proposal_of_row(row)
+    Ok(_) -> Error("no proposal " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's proposals in number order, of one status (a stored code)
+/// or all.
+pub fn list_proposals(db: Connection, project_id: String, status: Option(String)) -> Result(List(Proposal), String) {
+  let #(status_sql, params) = case status {
+    Some(st) -> #(" AND status = ?", [Text(project_id), Text(st)])
+    None -> #("", [Text(project_id)])
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> proposal_columns <> " FROM proposals WHERE project_id = ?" <> status_sql <> " ORDER BY number",
+      params,
+    )
+  {
+    Ok(rows) -> list.try_map(rows, proposal_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }

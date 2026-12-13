@@ -22,6 +22,7 @@ pub fn migrations() -> List(Migration) {
     Migration(13, "relationships", migration_0013),
     Migration(14, "statements", migration_0014),
     Migration(15, "author model", migration_0015),
+    Migration(16, "action proposals", migration_0016),
   ]
 }
 
@@ -443,4 +444,30 @@ CREATE TABLE author_items (
   updated_at TEXT NOT NULL,
   UNIQUE (project_id, number)
 );
+"
+
+const migration_0016 = "
+ALTER TABLE counters ADD COLUMN last_proposal_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE proposals (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  motivation TEXT NOT NULL CHECK (length(motivation) > 0),
+  observations TEXT NOT NULL CHECK (json_valid(observations) AND json_type(observations) = 'array'),
+  benefit TEXT NOT NULL,
+  cost TEXT NOT NULL,
+  risks TEXT NOT NULL CHECK (json_valid(risks) AND json_type(risks) = 'array'),
+  authorization TEXT NOT NULL CHECK (authorization IN ('any_actor', 'agent_needs_approval', 'author_only')),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'declined', 'withdrawn')),
+  reason TEXT NOT NULL,
+  decided_by TEXT,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX proposals_status ON proposals(project_id, status);
 "
