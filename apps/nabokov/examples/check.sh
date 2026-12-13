@@ -922,6 +922,16 @@ check "the author keeps it private again" "$("$n" privacy keep-private --reason 
 check "each change is an event with its reason" "$("$n" events --json "${aut[@]}" | python3 -I -c 'import json,sys; print([(e["actor"], e["payload"]["agents_may_read_private"], e["payload"]["reason"]) for e in json.load(sys.stdin) if e["type"] == "PrivacyPermissionChanged"])')" \
   "[('author', True, 'for the memoir chapter'), ('author', False, 'chapter done')]"
 
+# The act model's catalog (N10.1, FR-ACT-001): no database needed.
+check "the catalog lists the 23 actions of spec 18.2" "$("$n" action list | tail -1)" "23 of 23 actions"
+check "the catalog says which actions need a model" "$("$n" action list --status not_built | sed '$d' | awk '{print $1}' | tr '\n' ' ')" \
+  "summarize condense expand research verify generate_variant suggest_connection "
+check "only the author promotes to canon" "$("$n" action show promote_to_canon | grep '^authorization')" \
+  "authorization: author_only (an agent may not run it alone)"
+check "an action names how it runs today" "$("$n" action show link | tail -1)" "runs today through: nabokov link; MCP artifact_link"
+check "an unknown action is a usage error" "$(code "$n" action show teleport)" 2
+check "a bad status is a usage error" "$(code "$n" action list --status done)" 2
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()

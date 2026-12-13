@@ -337,6 +337,21 @@ nabokov privacy keep-private --reason "chapter done"
 Each change is an event with its reason, so `nabokov events` shows when
 private material could leave and why.
 
+## The act model
+
+The act model lists what Nabokov can do: the 23 actions of the spec, such
+as `capture`, `link`, `summarize` and `promote_to_canon`. Each one says its
+inputs, preconditions, effects, who may run it (the author, an agent, or an
+agent only after the author approves), its cost, whether it can be undone,
+how a result is checked, and whether it runs today and through which
+command or MCP tool. Actions that need an AI model are defined but not
+built. See [the act model](../../docs/src/nabokov/actions.md).
+
+```sh
+nabokov action list --status available
+nabokov action show promote_to_canon
+```
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how

@@ -23,6 +23,7 @@ import glust_http
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
+import nabokov_core/act
 import nabokov_core/author
 import nabokov_core/privacy
 import nabokov_core/event.{type Context}
@@ -86,6 +87,8 @@ fn run(a: Args) -> Result(String, Failure) {
     ["artifact", ..rest] -> run(args.Args(..a, words: rest))
     [] | ["help"] -> Ok(help())
     ["version"] -> Ok("nabokov " <> version)
+    ["action", "list"] -> list_actions(a)
+    ["action", "show", name] -> show_action(name, a)
     ["init"] ->
       with_db(a, fn(db) {
         Ok("database ready: " <> db_path(a) <> " (schema version " <> int.to_string(store.schema_version(db)) <> ")")
@@ -385,6 +388,9 @@ Commands:
   privacy          whether AI tools may read private material (memories and
       items tagged privacy:private); they may not unless the author allows it
   privacy allow-agents --reason WHY   privacy keep-private --reason WHY
+  action list [--status available|partial|not_built] [--dimension D]
+      the act model: what Nabokov can do, who may do it and whether it
+      runs today   action show NAME   one action in full
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2865,6 +2871,117 @@ fn list_author_items(db: Connection, project: store.Project, a: Args) -> Result(
         False, _ -> Ok(string.join(list.map(items, service.author_item_line), "\n"))
       }
   }
+}
+
+// The act model (FR-ACT-001) -------------------------------------------------
+
+fn list_actions(a: Args) -> Result(String, Failure) {
+  let status = args.flag_or(a, "status", "")
+  let dimension = args.flag_or(a, "dimension", "")
+  let known = fn(value, codes) { value == "" || list.contains(codes, value) }
+  case known(status, ["available", "partial", "not_built"]), known(dimension, ["epistemic", "pragmatic", "both"]) {
+    False, _ -> Error(Usage("--status is available, partial or not_built, not " <> status))
+    _, False -> Error(Usage("--dimension is epistemic, pragmatic or both, not " <> dimension))
+    True, True -> Ok(action_list(a, status, dimension))
+  }
+}
+
+fn action_list(a: Args, status: String, dimension: String) -> String {
+  let actions =
+    list.filter(act.catalog(), fn(x) {
+      { status == "" || act.availability_code(x.availability) == status }
+      && { dimension == "" || act.dimension_code(x.dimension) == dimension }
+    })
+  case args.has(a, "json") {
+    True -> json.to_string(json.JArray(list.map(actions, act.summary_json)))
+    False ->
+        string.join(
+          list.map(actions, fn(x) {
+            string.join(
+              [
+                string.pad_end(x.id, 21, " "),
+                string.pad_end(act.dimension_code(x.dimension), 10, " "),
+                string.pad_end(act.authorization_code(x.authorization), 21, " "),
+                string.pad_end(act.cost_code(x.cost), 14, " "),
+                act.availability_code(x.availability),
+              ],
+              " ",
+            )
+          }),
+          "\n",
+        )
+        <> "\n"
+        <> int.to_string(list.length(actions))
+        <> " of "
+        <> int.to_string(list.length(act.catalog()))
+        <> " actions"
+  }
+}
+
+fn show_action(name: String, a: Args) -> Result(String, Failure) {
+  case act.find(name) {
+    Error(message) -> Error(Usage(message))
+    Ok(x) ->
+      case args.has(a, "json") {
+        True -> Ok(json.to_string(act.to_json(x)))
+        False -> Ok(action_text(x))
+      }
+  }
+}
+
+fn action_text(x: act.Action) -> String {
+  let lines = fn(title, items: List(String)) {
+    case items {
+      [] -> [title <> ": none"]
+      _ -> [title <> ":", ..list.map(items, fn(i) { "  - " <> i })]
+    }
+  }
+  let field = fn(f: act.Field) {
+    let kind = case f.kind {
+      act.Text -> "text"
+      act.TextList -> "list of text"
+      act.Count -> "number"
+      act.Flag -> "yes or no"
+    }
+    f.name <> " (" <> kind <> case f.required {
+      True -> ")"
+      False -> ", optional)"
+    } <> ": " <> f.description
+  }
+  let runs = case x.availability {
+    act.Available(through) -> ["runs today through: " <> string.join(through, "; ")]
+    act.Partial(through, missing) ->
+      ["runs in part through: " <> string.join(through, "; "), "not yet: " <> missing]
+    act.NotBuilt(planned) -> ["not built yet; planned in " <> planned]
+  }
+  string.join(
+    list.flatten([
+      [x.id <> ": " <> x.name, x.description, ""],
+      [
+        "dimension: " <> act.dimension_code(x.dimension),
+        "applies to: " <> case x.kinds {
+          [] -> "any artifact kind"
+          kinds -> string.join(kinds, ", ")
+        },
+      ],
+      lines("input", list.map(x.input, field)),
+      lines("preconditions", x.preconditions),
+      lines("effects", x.effects),
+      lines("side effects", x.side_effects),
+      [
+        "capabilities: " <> string.join(list.map(x.capabilities, act.capability_code), ", "),
+        "authorization: " <> act.authorization_code(x.authorization) <> case act.agent_may_run(x) {
+          True -> " (an agent may run it)"
+          False -> " (an agent may not run it alone)"
+        },
+        "cost: " <> act.cost_code(x.cost),
+        "reversibility: " <> act.reversibility_code(x.reversibility),
+        "validation: " <> x.validation,
+      ],
+      runs,
+    ]),
+    "\n",
+  )
 }
 
 // Private material and AI tools (FR-AUT-005) --------------------------------

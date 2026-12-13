@@ -51,7 +51,7 @@ pub fn availability_is_honest_test() {
 }
 
 // FR-ACT-007, FR-CAN-002: an agent never promotes to canon; reads change
-// nothing, and what spends money or leaves the computer needs approval.
+// nothing, and what spends the author's money needs approval.
 pub fn authorization_rules_test() {
   let assert Ok(promote) = act.find("promote_to_canon")
   let assert act.AuthorOnly = promote.authorization
@@ -64,7 +64,7 @@ pub fn authorization_rules_test() {
       }
       True -> Nil
     }
-    case list.contains(a.capabilities, act.ReadWeb) {
+    case a.cost != act.Local {
       True -> {
         let assert False = act.agent_may_run(a)
         Nil

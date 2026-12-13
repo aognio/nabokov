@@ -1,0 +1,52 @@
+{
+  "metadata": {
+    "description": "`action list [--status S] [--dimension D] --json`: the act model's catalog (FR-ACT-001), in the order of spec \u00a718.2"
+  },
+  "elements": {
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "dimension": {
+        "enum": [
+          "epistemic",
+          "pragmatic",
+          "both"
+        ],
+        "metadata": {
+          "description": "spec \u00a718.3"
+        }
+      },
+      "authorization": {
+        "enum": [
+          "any_actor",
+          "agent_needs_approval",
+          "author_only"
+        ],
+        "metadata": {
+          "description": "who may run it before any autonomy policy"
+        }
+      },
+      "cost": {
+        "enum": [
+          "local",
+          "model_tokens",
+          "web_and_model"
+        ]
+      },
+      "status": {
+        "enum": [
+          "available",
+          "partial",
+          "not_built"
+        ],
+        "metadata": {
+          "description": "whether Nabokov can run it today"
+        }
+      }
+    }
+  }
+}

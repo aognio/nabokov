@@ -61,4 +61,6 @@ author's work (ANNE-P023).
 
 These belong to the Act Model (spec §18) and milestone M5, epic N10 in the
 backlog: action definitions, proposals, plans, the four levels with their
-scopes, and execution records.
+scopes, and execution records. The action definitions are built (N10.1):
+`nabokov action list` shows each action with who may run it, what it costs
+and whether it runs today; see [the act model](../nabokov/actions.md).

@@ -196,6 +196,7 @@ fn generative(id: String, name: String, description: String, effect: String, che
     effects: [effect, "a derivation link from the new artifact to the original"],
     side_effects: [new_material, "model tokens are spent"],
     capabilities: [ReadRepository, WriteRepository, CallModel],
+    authorization: AgentNeedsApproval,
     cost: ModelTokens,
     validation: check,
     availability: NotBuilt("N11 (an AI provider)"),
@@ -291,7 +292,7 @@ pub fn catalog() -> List(Action) {
       availability: Available(["nabokov link", "MCP artifact_link"]),
     ),
     Action(
-      ..base("unlink", "Unlink", "Remove a link between two artifacts. The event log keeps it.", Pragmatic),
+      ..base("unlink", "Unlink", "Remove a link between two artifacts. The event log keeps it.", Epistemic),
       input: [text("from", "the artifact the link starts from"), text("type", "the link type"), text("to", "the artifact it points to")],
       preconditions: ["the link exists"],
       effects: ["the link is gone from related", "an ArtifactUnlinked event"],

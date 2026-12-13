@@ -86,6 +86,11 @@ j statement_get statement get STM-000001
 j statement_list statement list --all
 j author_get author get AUT-000002
 j author_list author list --all
+j action_list action list
+j action_list@partial action list --status partial
+j action_show action show build_context
+j action_show@canon action show promote_to_canon
+j action_show@summarize action show summarize
 j canon canon
 j timeline timeline
 j canon_history canon history
