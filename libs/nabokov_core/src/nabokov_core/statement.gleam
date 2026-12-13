@@ -13,6 +13,12 @@
 //// that "Marek is loyal" can be true in the fiction and false in Ilse's
 //// beliefs, as two distinct statements (FR-STM-002).
 ////
+//// A statement in a belief world or in the reader's knowledge can say how
+//// its holder came to it (spec §15.3): told (and by whom), witnessed,
+//// inferred, only suspected, or not held yet but within reach
+//// ("could discover"). The `knowledge` module compares such a world with
+//// the fiction.
+////
 //// Statements are optional (FR-STM-004): prose artifacts never need them.
 //// Like relationships, a statement is never deleted: a change is a new
 //// revision, and a different claim supersedes it.
@@ -63,6 +69,44 @@ pub fn parse_stance(code: String) -> Result(Stance, String) {
   }
 }
 
+/// How the holder of a belief, or the reader, came to a statement (spec
+/// §15.3). Only for statements in a belief world or the reader's knowledge.
+pub type Basis {
+  /// Someone told them; `told_by` on the statement may name who.
+  Told
+  /// They saw or lived it.
+  Witnessed
+  /// They worked it out.
+  Inferred
+  /// They only suspect it.
+  Suspects
+  /// They do not hold it yet, but could find it out.
+  CouldDiscover
+}
+
+pub fn basis_code(b: Basis) -> String {
+  case b {
+    Told -> "told"
+    Witnessed -> "witnessed"
+    Inferred -> "inferred"
+    Suspects -> "suspects"
+    CouldDiscover -> "could_discover"
+  }
+}
+
+pub fn all_bases() -> List(Basis) {
+  [Told, Witnessed, Inferred, Suspects, CouldDiscover]
+}
+
+pub fn parse_basis(code: String) -> Result(Basis, String) {
+  let wanted = string.replace(string.lowercase(string.trim(code)), "-", "_")
+  case list.find(all_bases(), fn(b) { basis_code(b) == wanted }) {
+    Ok(b) -> Ok(b)
+    Error(Nil) ->
+      Error("not a basis: " <> code <> " (use told, witnessed, inferred, suspects or could_discover)")
+  }
+}
+
 /// A piece of evidence (an artifact or a source) and what it does for the
 /// statement.
 pub type Cited {
@@ -80,6 +124,10 @@ pub type Statement {
     /// True for "does not hold".
     negated: Bool,
     world: World,
+    /// How the holder came to it; belief and reader worlds only.
+    basis: Option(Basis),
+    /// Who told them, for a told statement; an entity's machine id.
+    told_by: Option(String),
     context: String,
     valid_from: Option(FuzzyDate),
     valid_to: Option(FuzzyDate),
@@ -108,6 +156,8 @@ pub type Draft {
     world: World,
     /// For a belief world: whose belief it is.
     believer: Option(Entity),
+    basis: Option(Basis),
+    told_by: Option(Entity),
     context: String,
     valid_from: Option(FuzzyDate),
     valid_to: Option(FuzzyDate),
@@ -139,6 +189,7 @@ pub fn create(
   use object <- try(check_object(draft.object))
   use _ <- try(check_project(project_id, draft))
   use world <- try(check_world(draft))
+  use told_by <- try(check_basis(project_id, draft, world))
   use _ <- try(check_period(draft.valid_from, draft.valid_to))
   use _ <- try(check_confidence(draft.confidence))
   use _ <- try(artifact.may_set_epistemic(ctx, draft.status))
@@ -153,6 +204,8 @@ pub fn create(
       object: object,
       negated: draft.negated,
       world: world,
+      basis: draft.basis,
+      told_by: told_by,
       context: text.squash_whitespace(draft.context),
       valid_from: draft.valid_from,
       valid_to: draft.valid_to,
@@ -219,6 +272,32 @@ fn check_world(draft: Draft) -> Result(World, String) {
       }
     world.BeliefOf(_), None -> Error("a belief world needs whose belief it is")
     other, _ -> Ok(other)
+  }
+}
+
+/// A basis belongs to a belief world or the reader's knowledge; who told
+/// them belongs to a told statement, is in this project, can speak, and is
+/// not the holder.
+fn check_basis(project_id: String, draft: Draft, w: World) -> Result(Option(String), String) {
+  let holds = case w {
+    world.BeliefOf(_) | world.ReaderKnowledge -> True
+    _ -> False
+  }
+  case draft.basis, draft.told_by, holds {
+    Some(_), _, False ->
+      Error("how it was learned (--basis) is for a belief world or the reader's knowledge, not " <> world.code(w))
+    Some(Told), Some(teller), True ->
+      case teller.project_id == project_id, teller.kind {
+        False, _ -> Error("the entities must be in this project")
+        True, entity.Character | True, entity.Person ->
+          case w {
+            world.BeliefOf(holder) if holder == teller.id -> Error("someone does not tell themselves: " <> entity.alias(teller))
+            _ -> Ok(Some(teller.id))
+          }
+        True, _ -> Error("only a character or a person tells: " <> entity.alias(teller))
+      }
+    _, Some(_), _ -> Error("who told them (--told-by) goes with --basis told")
+    _, None, _ -> Ok(None)
   }
 }
 
@@ -427,6 +506,14 @@ pub fn snapshot(s: Statement) -> Json {
         #("negated", JBool(s.negated)),
         #("world", JString(world.code(s.world))),
       ],
+      case s.basis {
+        Some(b) -> [#("basis", JString(basis_code(b)))]
+        None -> []
+      },
+      case s.told_by {
+        Some(id) -> [#("told_by", JString(id))]
+        None -> []
+      },
       fields(s),
       [
         #("superseded_by", case s.superseded_by {

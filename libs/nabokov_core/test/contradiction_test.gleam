@@ -39,6 +39,8 @@ fn draft(subject, predicate, object) {
     negated: False,
     world: world.Fiction,
     believer: None,
+    basis: None,
+    told_by: None,
     context: "",
     valid_from: None,
     valid_to: None,
@@ -88,6 +90,8 @@ pub fn different_worlds_do_not_conflict_test() {
       negated: True,
       world: world.BeliefOf(""),
       believer: Some(ilse()),
+      basis: None,
+      told_by: None,
     )
   let b = add(2, belief)
   let assert [] = contradiction.find([a, b])

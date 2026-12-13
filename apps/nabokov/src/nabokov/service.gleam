@@ -2617,6 +2617,8 @@ fn statement_draft(db: Connection, project: Project, ask: StatementAsk) -> Resul
     negated: ask.negated,
     world: w,
     believer: believer,
+    basis: None,
+    told_by: None,
     context: ask.context,
     valid_from: from,
     valid_to: to,

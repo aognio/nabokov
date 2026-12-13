@@ -141,6 +141,8 @@ fn codex_history() {
         negated: False,
         world: world.Fiction,
         believer: None,
+        basis: None,
+        told_by: None,
         context: "",
         valid_from: None,
         valid_to: None,
