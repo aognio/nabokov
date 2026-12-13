@@ -124,6 +124,32 @@ source or message. `doctor` checks that every source and message is in it,
 and that every span's quote is the text at its offsets (with SQLite's own
 `substr`, not Nabokov's code).
 
+## Search by meaning (optional)
+
+Plain `search` finds words. Search by meaning finds artifacts that are
+close in meaning to a question, with an embedding model (FR-SRCH-007,
+[ADR 0014](../../docs/src/adr/0014-search-by-meaning.md)). It is off until
+you build its index; nothing else changes when it is on or off.
+
+```sh
+nabokov meaning index --model mock/mock-embed   # embed new and changed artifacts
+nabokov meaning search letters from the keeper [--limit N] [--json]
+nabokov meaning status                          # what each index covers
+nabokov meaning drop --model mock/mock-embed    # remove an index; nothing else
+```
+
+Each hit has a score from -1 to 1 (cosine similarity); only scores above 0
+are shown. An artifact changed since it was embedded is left out, and the
+search says how many, until you run `meaning index` again. The index is
+derived data, like the word index: no events, not exported, and `doctor`
+checks it. Private material goes only to a model on this computer, or to
+another one if you allowed AI tools to read it. AI clients search with
+`meaning_search`; only you build the index.
+
+This build has only the offline mock model, `mock/mock-embed`. It finds
+texts that share words, which is enough to try the commands, but it is not
+meaning. A real embedding model comes with a real AI provider (N11.2).
+
 ## Compositions
 
 A composition is an ordered arrangement of artifacts, such as a chapter or a

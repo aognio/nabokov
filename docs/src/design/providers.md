@@ -57,7 +57,9 @@ gets the same reply:
 - Tests can give it rules: the first rule whose text is in the last user
   message wins, and it may answer with content or with a failure.
 - It cuts text at the output limit and says it stopped at the limit.
-- Its embeddings are small vectors made from the text's characters.
+- Its embeddings count the words of a text (three letters or more) in 32
+  hashed slots, so texts that share words point the same way. Search by
+  meaning uses them offline; they are not meaning.
 
 The program lists it with `nabokov models` as `mock/mock-small` and
 `mock/mock-large`. It needs no key and sends nothing out.

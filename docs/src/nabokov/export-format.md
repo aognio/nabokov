@@ -45,6 +45,9 @@ except the time in `manifest.json` and `README.md`. Ids are UUIDs; aliases
 such as `SCN-000002`, `SRC-000001` and `CMP-000001` are the names the author
 sees. Times are UTC in RFC 3339.
 
+Indexes are not exported: the word index and the optional index for search
+by meaning are made from the data and can be built again after an import.
+
 ## manifest.json
 
 | Field | Meaning |

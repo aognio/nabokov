@@ -122,6 +122,11 @@ set against the fiction: what they know, where they are mistaken, what the
 fiction does not settle, what they could find out, and what they do not
 know. Worked out each time, never stored.
 
+**Search by meaning.** An optional search that ranks artifacts by how close
+their meaning is to a question, using vectors from an embedding model. Off
+until the author builds its index; the index is derived data and is never
+exported.
+
 **Epistemic status.** How certain a piece of knowledge is: `unverified`,
 `hypothetical`, `supported`, `contested`, `contradicted`,
 `author_confirmed` or `fictionally_established`.
