@@ -1,0 +1,63 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    },
+    "action": {
+      "type": "string",
+      "metadata": {
+        "description": "The action's name, such as suggest_connection."
+      }
+    },
+    "motivation": {
+      "type": "string",
+      "metadata": {
+        "description": "Why you propose it, up to 2000 characters."
+      }
+    }
+  },
+  "optionalProperties": {
+    "targets": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Artifacts it would act on, by alias (NOT-000012), number or id. At most 20."
+      }
+    },
+    "observations": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "What you saw that led to it. At most 20."
+      }
+    },
+    "benefit": {
+      "type": "string",
+      "metadata": {
+        "description": "What the author would gain."
+      }
+    },
+    "cost": {
+      "type": "string",
+      "metadata": {
+        "description": "What it would cost. Default: the action's own cost, such as local or model_tokens."
+      }
+    },
+    "risks": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "What could go wrong. At most 20."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `action_propose`."
+  }
+}

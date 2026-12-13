@@ -57,7 +57,8 @@ author's work (ANNE-P023).
 - No way to revoke an agent: the rules apply to whatever client starts
   `nabokov mcp`.
 - No budgets, time limits or depth limits.
-- No action proposals or plans that wait for approval, other than canon.
+- No plans that wait for approval. Single actions can be proposed and wait
+  in the author's inbox (N10.2), but accepting one does not run it yet.
 
 These belong to the Act Model (spec §18) and milestone M5, epic N10 in the
 backlog: action definitions, proposals, plans, the four levels with their

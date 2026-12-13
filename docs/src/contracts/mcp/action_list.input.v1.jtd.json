@@ -1,0 +1,27 @@
+{
+  "optionalProperties": {
+    "status": {
+      "enum": [
+        "available",
+        "partial",
+        "not_built"
+      ],
+      "metadata": {
+        "description": "Only actions with this status. Default all."
+      }
+    },
+    "dimension": {
+      "enum": [
+        "epistemic",
+        "pragmatic",
+        "both"
+      ],
+      "metadata": {
+        "description": "Only epistemic (it changes what is known), pragmatic (it changes the work) or both. Default all."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `action_list`."
+  }
+}

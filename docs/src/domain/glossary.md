@@ -17,7 +17,7 @@ boundaries, not separate databases: today all live in one SQLite file.
 | Canon | What the author has approved | A canon status on each artifact, changed only by recorded decisions | `artifact` (canon rules), canon events |
 | Codex | Lasting knowledge of people, characters, places, events, objects | Planned (M4, world model) | none yet |
 | Author | An inspectable model of the author: preferences, intentions, constraints | Items the author confirmed (`AUT-000001`): preferences, current and long-term intentions, constraints, each with an optional scope; changed and removed only by the author, with events | `author` (core), `author_items` table |
-| Deliberation | The system's own working knowledge: observations, proposals, plans, results | Planned (M5, act model) | none yet |
+| Deliberation | The system's own working knowledge: observations, proposals, plans, results | Action proposals (`PRP-000001`) that wait for the author, and the inbox that groups them; plans and results are planned (M5) | `act`, `proposal` (core), `proposals` table |
 
 The context builder (`context`), the event log (`event`, `replay`) and the
 export (`export`) work across contexts.
@@ -106,6 +106,10 @@ Gleam API, in the top-level `glue/` folder.
 **Glust.** The experimental compiler from Gleam to Rust that Nabokov is
 written for. See [Compatibility report](../glust/compatibility.md).
 
+**Inbox.** What waits for the author: proposals grouped as suggestions,
+research opportunities, inconsistencies and pending approvals, then canon
+candidates and recent decisions (FR-DEL-001). `nabokov inbox`.
+
 **Link.** A typed, directed connection between two artifacts, such as
 `derived_from` or `contradicts`, with its own epistemic status.
 
@@ -121,6 +125,11 @@ written for. See [Compatibility report](../glust/compatibility.md).
 
 **Port.** A small Rust function behind a Gleam `@external` declaration; the
 only place Rust code is written by hand.
+
+**Proposal.** An action an agent (or the author) suggests without running
+it: the action, its targets, why, what was observed, the benefit, cost and
+risks. It stays pending until the author accepts or declines it, or its
+proposer withdraws it. Accepting does not run it yet. Alias `PRP-000001`.
 
 **Project.** One novel or body of work. Numbers count within a project.
 

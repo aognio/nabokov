@@ -64,6 +64,13 @@ EXAMPLES = [
                           "supports": ["IDE-000001"]}),
     ("statement_get", {"project": "Lighthouse", "reference": "STM-000001"}),
     ("statement_search", {"project": "Lighthouse", "query": "ledger"}),
+    ("action_list", {"status": "partial", "dimension": "pragmatic"}),
+    ("action_propose", {"project": "Lighthouse", "action": "suggest_connection",
+                        "targets": ["QST-000003", "SCN-000002"],
+                        "motivation": "The question asks who reads the ledger; the storm scene answers it.",
+                        "observations": ["the keeper reads the ledger aloud in the storm"],
+                        "benefit": "the question gets an answer the author can follow",
+                        "risks": ["the author may want the question left open"]}),
     ("context_build", {"project": "Lighthouse", "objective": "Draft the scene after the storm",
                        "artifacts": ["SCN-000002"], "max_context_tokens": 1500}),
 ]

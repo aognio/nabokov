@@ -27,7 +27,8 @@ nabokov action show build_context --json  # the same as JSON
 ```
 
 The JSON forms have contracts: `docs/src/contracts/cli/action_list.v1.jtd.json`
-and `action_show.v1.jtd.json`.
+and `action_show.v1.jtd.json`. The table below is checked against the binary
+by `apps/nabokov/examples/actions_doc.py`.
 
 ## Rules the catalog keeps
 
@@ -53,31 +54,55 @@ The authorizations are defaults. Autonomy levels and revocable policies
 | `classify` | Give an artifact its kind when it is first captured. | epistemic | author or agent | available: nabokov add --kind; nabokov classify; MCP artifact_create |
 | `annotate` | Add tags and details to an artifact without changing its text. | epistemic | author or agent | available: nabokov tag; nabokov set; MCP artifact_update |
 | `extract` | Take part of a source, such as a passage of an imported conversation, as a new artifact that points back to it. | pragmatic | author or agent | partial: nabokov add --from; nabokov span add; the web form under each message. Not yet: extraction of candidates by a model is N11.3 |
-| `summarize` | Write a short summary of an artifact or a composition as a new artifact. | pragmatic | author or agent | not built: Planned in N11 (an AI provider) |
-| `condense` | Write a shorter version of an artifact, keeping its substance. | pragmatic | author or agent | not built: Planned in N11 (an AI provider) |
-| `expand` | Write a longer version of an artifact, adding detail or scene. | pragmatic | author or agent | not built: Planned in N11 (an AI provider) |
+| `summarize` | Write a short summary of an artifact or a composition as a new artifact. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
+| `condense` | Write a shorter version of an artifact, keeping its substance. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
+| `expand` | Write a longer version of an artifact, adding detail or scene. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
 | `split` | Divide one artifact into several, each keeping a link to the original. | pragmatic | author or agent | partial: nabokov add; nabokov link … splits …. Not yet: one command that divides the text is not built (backlog) |
 | `merge` | Combine several artifacts into one, keeping links to each. | pragmatic | author or agent | partial: nabokov add; nabokov link … combines …. Not yet: one command that combines the texts is not built (backlog) |
 | `link` | Record a typed relationship between two artifacts, such as inspired_by or contradicts. | epistemic | author or agent | available: nabokov link; MCP artifact_link |
-| `unlink` | Remove a link between two artifacts. The event log keeps it. | pragmatic | author only | available: nabokov unlink |
+| `unlink` | Remove a link between two artifacts. The event log keeps it. | epistemic | author only | available: nabokov unlink |
 | `compare` | Show what differs between two texts. | epistemic | author or agent | partial: nabokov diff. Not yet: comparing two different artifacts is not built (backlog) |
 | `research` | Look for sources on a question and record what was found as research notes. | epistemic | agent needs approval | not built: Planned in N11 (an AI provider) and a web reader |
 | `verify` | Check a claim, such as a date, against sources and record the result. | epistemic | agent needs approval | not built: Planned in N11 (an AI provider) and a web reader |
 | `contradict` | Record that one artifact contradicts another. | epistemic | author or agent | available: nabokov link … contradicts …; MCP artifact_link |
 | `reclassify` | Change the kind of an artifact that already has one. | epistemic | author or agent | available: nabokov classify; MCP artifact_update |
-| `generate_variant` | Write another version of an artifact, such as a dialogue told differently. | pragmatic | author or agent | not built: Planned in N11 (an AI provider) |
+| `generate_variant` | Write another version of an artifact, such as a dialogue told differently. | pragmatic | agent needs approval | not built: Planned in N11 (an AI provider) |
 | `detect_inconsistency` | Find material that disagrees: dates, statements, canon. | epistemic | author or agent | partial: nabokov doctor (integrity only). Not yet: finding contradictions in the story is N10.6 |
 | `propose_composition` | Put artifacts in an order, as a scene, chapter or other composition. | pragmatic | author or agent | available: nabokov composition create; nabokov composition add; MCP composition_create; MCP composition_add_item |
 | `build_context` | Gather what a writing task needs into a ranked package within a token budget. | epistemic | author or agent | available: nabokov context build; MCP context_build; the context inspector page |
-| `suggest_connection` | Propose a link between two artifacts that are not yet linked. | epistemic | agent needs approval | not built: Planned in N10.2 (proposals) and N11 (an AI provider) |
-| `request_approval` | Ask the author to decide something, such as making an artifact canon. | pragmatic | author or agent | partial: nabokov canon REF candidate; MCP artifact_set_canon (candidate). Not yet: requests for anything but canon wait for the inbox (N10.2) |
+| `suggest_connection` | Propose a link between two artifacts that are not yet linked. | epistemic | agent needs approval | partial: MCP action_propose (an AI client suggests it); the MCP prompt propose_connections. Not yet: Nabokov suggesting connections by itself waits for an AI provider (N11) |
+| `request_approval` | Ask the author to decide something, such as making an artifact canon. | pragmatic | author or agent | available: nabokov canon REF candidate; MCP artifact_set_canon (candidate); nabokov action propose; MCP action_propose |
 | `promote_to_canon` | Approve an artifact as canon. Only the author decides this. | pragmatic | author only | available: nabokov canon REF approved |
+
+## Proposals and the inbox
+
+An agent does not run an action it may not run alone. It proposes it
+(FR-ACT-002): the action, the artifacts it would act on, why, what it
+observed, the benefit, the cost and the risks. The proposal waits in the
+author's inbox until the author accepts or declines it, with a reason for a
+decline; whoever proposed it may withdraw it. Accepting runs nothing yet:
+running accepted actions comes with execution records (N10.4).
+
+```sh
+nabokov action propose suggest_connection --target SCN-000003 --target NOT-000012 \
+  --motivation "both name the late ferry" --as agent:helper
+nabokov inbox                              # what waits for the author
+nabokov proposal accept PRP-000001
+nabokov proposal decline PRP-000002 --reason "the dates do not match"
+nabokov proposal withdraw PRP-000003 --as agent:helper
+```
+
+Over MCP, `action_list` reads the catalog and `action_propose` makes a
+proposal; there is no MCP tool to accept or decline, because only the
+author decides. A proposal that names private material is refused unless the
+author has allowed AI tools to read it (FR-AUT-005).
+
+The inbox (FR-DEL-001) groups what is pending: suggestions, research
+opportunities, inconsistencies and pending approvals, then the canon
+candidates and what was decided recently.
 
 ## Not built yet
 
-- Proposals and the inbox (N10.2): an agent proposing an action without
-  running it.
 - Autonomy levels and policies (N10.3), execution records with budgets and
   cancel (N10.4), and plans with approval gates (N10.5).
-- An MCP tool to read the catalog. Today an agent sees what it may do
-  through the tools themselves.
+- Running an accepted proposal. Today the author runs it by hand.

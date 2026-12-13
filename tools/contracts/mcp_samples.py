@@ -110,6 +110,13 @@ CALLS = [
     ("statement_search@all", "statement_search", {"project": P, "include_superseded": True, "at": "1995"}),
     ("context_build", "context_build", {"project": P, "objective": "Write the ferry scene",
                                         "artifacts": ["SCN-000003"], "depth": 2}),
+    ("action_list", "action_list", {}),
+    ("action_list@not_built", "action_list", {"status": "not_built", "dimension": "epistemic"}),
+    ("action_propose", "action_propose", {
+        "project": P, "action": "suggest_connection", "targets": ["SCN-000003", "CHR-000005"],
+        "motivation": "The ferry scene and the harbour log name the same night.",
+        "observations": ["both mention the late ferry"], "benefit": "a link the author can follow",
+        "risks": ["the dates may not match"]}),
     ("context_build@tight", "context_build", {"project": P, "objective": "Write the ferry scene",
                                               "artifacts": ["SCN-000003"], "depth": 2,
                                               "max_context_tokens": 420}),

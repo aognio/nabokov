@@ -925,12 +925,14 @@ check "each change is an event with its reason" "$("$n" events --json "${aut[@]}
 # The act model's catalog (N10.1, FR-ACT-001): no database needed.
 check "the catalog lists the 23 actions of spec 18.2" "$("$n" action list | tail -1)" "23 of 23 actions"
 check "the catalog says which actions need a model" "$("$n" action list --status not_built | sed '$d' | awk '{print $1}' | tr '\n' ' ')" \
-  "summarize condense expand research verify generate_variant suggest_connection "
+  "summarize condense expand research verify generate_variant "
 check "only the author promotes to canon" "$("$n" action show promote_to_canon | grep '^authorization')" \
   "authorization: author_only (an agent may not run it alone)"
 check "an action names how it runs today" "$("$n" action show link | tail -1)" "runs today through: nabokov link; MCP artifact_link"
 check "an unknown action is a usage error" "$(code "$n" action show teleport)" 2
 check "a bad status is a usage error" "$(code "$n" action list --status done)" 2
+check "the book's catalog table matches the binary" "$(python3 -I "$here/examples/actions_doc.py" "$n" "$here/../../docs/src/nabokov/actions.md" --check)" \
+  "ok: the catalog table matches the binary"
 
 # Proposals and the inbox (N10.2, FR-ACT-002, FR-DEL-001).
 prp=(--db "$tmp/prp.db" --project Tide)

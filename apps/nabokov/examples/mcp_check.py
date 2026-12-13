@@ -55,7 +55,8 @@ async def main(program, db):
                 "conversation_import", "composition_create", "composition_add_item", "composition_get",
                 "entity_get", "entity_create", "entity_mention", "context_build",
                 "relationship_create", "relationship_get", "relationship_list",
-                "statement_create", "statement_get", "statement_search"]))
+                "statement_create", "statement_get", "statement_search",
+                "action_list", "action_propose"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -438,6 +439,28 @@ async def main(program, db):
                     check(f"mcp {name} rejects {words!r}", False)
                 except McpError as e:
                     check(f"mcp {name} rejects {words!r}", words in str(e))
+            # FR-ACT-001/002: an agent reads the catalog and proposes; it
+            # cannot run or accept anything.
+            error, text, data = await call("action_list", {"status": "not_built"})
+            check("mcp action_list filters by status", not error and "summarize" in [a["id"] for a in data["actions"]]
+                  and all(a["availability"]["status"] == "not_built" for a in data["actions"]))
+            error, text, data = await call("action_list", {})
+            check("mcp action_list has the 23 actions", not error and len(data["actions"]) == 23)
+            error, text, data = await call("action_propose", {
+                "project": "Lighthouse", "action": "suggest_connection", "targets": [scene_alias, "IDE-000001"],
+                "motivation": "Both pages watch the weather from the lamp room.",
+                "observations": ["the ledger names the same storm"], "risks": ["it may be a coincidence"]})
+            check("mcp action_propose waits for the author", not error and data["proposal"]["alias"] == "PRP-000001"
+                  and data["proposal"]["status"] == "pending" and data["proposal"]["created_by"].startswith("agent:")
+                  and data["proposal"]["target_aliases"] == [scene_alias, "IDE-000001"])
+            try:
+                await call("action_propose", {"project": "Lighthouse", "action": "rewrite_everything", "motivation": "x"})
+                check("mcp action_propose names the catalog for an unknown action", False)
+            except McpError as e:
+                check("mcp action_propose names the catalog for an unknown action", "the catalog has" in str(e))
+            inbox = subprocess.run([program, "inbox", "--json", "--db", db, "--project", "Lighthouse"],
+                                   capture_output=True, text=True).stdout
+            check("the agent's proposal is in the author's inbox", "PRP-000001" in inbox)
             # FR-AUT-005: private material is kept from AI tools until the
             # author allows it, on the command line, with a reason.
             def privacy(*words):
@@ -474,6 +497,9 @@ async def main(program, db):
                 "project": "Lighthouse", "objective": "x", "artifacts": [memory], "include_private": True})
             check("mcp include_private once allowed", not error and "The kitchen in winter" in text)
             check("the author keeps it private again", privacy("keep-private", "--reason", "chapter done") == 0)
+            error, text, data = await call("action_propose", {
+                "project": "Lighthouse", "action": "suggest_connection", "targets": [memory], "motivation": "x"})
+            check("mcp action_propose on a private item is refused", error and "FR-AUT-005" in text)
             error, text, data = await call("artifact_get", {"project": "Lighthouse", "reference": memory})
             check("mcp artifact_get on a private item after keep-private", error)
             res = await session.read_resource(project_res[0].uri)

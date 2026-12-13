@@ -396,18 +396,24 @@ pub fn catalog() -> List(Action) {
       cost: ModelTokens,
       reversibility: NothingToUndo,
       validation: "the suggestion names both artifacts and why",
-      availability: NotBuilt("N10.2 (proposals) and N11 (an AI provider)"),
+      availability: Partial(
+        ["MCP action_propose (an AI client suggests it)", "the MCP prompt propose_connections"],
+        "Nabokov suggesting connections by itself waits for an AI provider (N11)",
+      ),
     ),
     Action(
       ..base("request_approval", "Request approval", "Ask the author to decide something, such as making an artifact canon.", Pragmatic),
       input: [text("artifact", target), text("reason", "why it should be approved")],
-      effects: ["the artifact is marked candidate", "a CanonChanged event with the reason"],
+      effects: [
+        "for canon: the artifact is marked candidate, with a CanonChanged event and the reason",
+        "for anything else: a pending proposal in the author's inbox",
+      ],
       reversibility: Reversible,
-      validation: "the canon page lists it as candidate",
-      availability: Partial(
-        ["nabokov canon REF candidate", "MCP artifact_set_canon (candidate)"],
-        "requests for anything but canon wait for the inbox (N10.2)",
-      ),
+      validation: "the canon page lists it as candidate, or the inbox lists the proposal",
+      availability: Available([
+        "nabokov canon REF candidate", "MCP artifact_set_canon (candidate)", "nabokov action propose",
+        "MCP action_propose",
+      ]),
     ),
     Action(
       ..base("promote_to_canon", "Promote to canon", "Approve an artifact as canon. Only the author decides this.", Pragmatic),

@@ -1,0 +1,187 @@
+{
+  "metadata": {
+    "description": "`action_list`: the actions of the act model in catalog order, each in full (the same shape as `nabokov action show --json`)"
+  },
+  "definitions": {
+    "field": {
+      "metadata": {
+        "description": "One input, in JTD form: type or elements, with a description"
+      },
+      "optionalProperties": {
+        "type": {
+          "enum": [
+            "string",
+            "uint32",
+            "boolean"
+          ]
+        },
+        "elements": {
+          "properties": {
+            "type": {
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      "properties": {
+        "metadata": {
+          "properties": {
+            "description": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "action": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "dimension": {
+          "enum": [
+            "epistemic",
+            "pragmatic",
+            "both"
+          ],
+          "metadata": {
+            "description": "spec \u00a718.3"
+          }
+        },
+        "kinds": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "description": "artifact kinds it applies to; empty means any"
+          }
+        },
+        "input_schema": {
+          "metadata": {
+            "description": "a JTD schema (RFC 8927) for the action's input"
+          },
+          "properties": {
+            "properties": {
+              "values": {
+                "ref": "field"
+              }
+            }
+          },
+          "optionalProperties": {
+            "optionalProperties": {
+              "values": {
+                "ref": "field"
+              }
+            }
+          }
+        },
+        "preconditions": {
+          "elements": {
+            "type": "string"
+          }
+        },
+        "effects": {
+          "elements": {
+            "type": "string"
+          }
+        },
+        "side_effects": {
+          "elements": {
+            "type": "string"
+          }
+        },
+        "capabilities": {
+          "elements": {
+            "enum": [
+              "read_repository",
+              "write_repository",
+              "call_model",
+              "read_web"
+            ]
+          }
+        },
+        "authorization": {
+          "enum": [
+            "any_actor",
+            "agent_needs_approval",
+            "author_only"
+          ],
+          "metadata": {
+            "description": "who may run it before any autonomy policy"
+          }
+        },
+        "agent_may_run": {
+          "type": "boolean"
+        },
+        "cost": {
+          "enum": [
+            "local",
+            "model_tokens",
+            "web_and_model"
+          ]
+        },
+        "reversibility": {
+          "enum": [
+            "reversible",
+            "compensable",
+            "nothing_to_undo"
+          ]
+        },
+        "validation": {
+          "type": "string",
+          "metadata": {
+            "description": "how a result is checked"
+          }
+        },
+        "availability": {
+          "discriminator": "status",
+          "mapping": {
+            "available": {
+              "properties": {
+                "through": {
+                  "elements": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "partial": {
+              "properties": {
+                "through": {
+                  "elements": {
+                    "type": "string"
+                  }
+                },
+                "missing": {
+                  "type": "string"
+                }
+              }
+            },
+            "not_built": {
+              "properties": {
+                "planned": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "actions": {
+      "elements": {
+        "ref": "action"
+      }
+    }
+  }
+}

@@ -13,7 +13,7 @@ backlog with every story lives in the developer workspace (`.development/`
 | M2 MCP and context | Agents use Nabokov as memory over MCP; import, compositions, context packages, export | Features and required docs done; owner decisions left (below) |
 | M3 Web interface | A local web interface in the browser | Started: read-only pages (`nabokov serve`) |
 | M4 World and Author models | Codex, statements, worlds, canon views, author preferences | Started: entities, relationships, statements, the canon view, the timeline and the codex pages (N8.1 to N8.6) |
-| M5 Act model | Actions, proposals, autonomy levels, execution records | Not started |
+| M5 Act model | Actions, proposals, autonomy levels, execution records | In progress: the catalog and proposals are done |
 | M6 Agentic intelligence | AI providers, extraction, finding creative opportunities | Not started |
 | M7 Advanced narrative engineering | Possible worlds, what each character knows, semantic search | Not started |
 
@@ -36,7 +36,7 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N7 Web interface | M3 | done (6 of 6), local only; remote access waits on authentication |
 | N8 Codex: entities, relationships, statements | M4 | 6 of 6 (entities with names and promoted tags; relationships with worlds, periods and evidence; statements with evidence for and against; the canon and its decision history; the timeline; the codex pages; MCP tools for entities, relationships and statements) |
 | N9 Author model | M4 | 3 of 3 (confirmed preferences, intentions and constraints; private material kept from AI tools unless the author allows it; a page to edit the model) |
-| N10 Act model and autonomy | M5 | 1 of 6 (the catalog of actions) |
+| N10 Act model and autonomy | M5 | 2 of 6 (the catalog of actions; proposals and the inbox) |
 | N11 to N12 | M6 to M7 | not started |
 
 ## Left before R1

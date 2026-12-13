@@ -29,6 +29,7 @@ import nabokov/private_guard
 import nabokov/prompts
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
+import nabokov_core/act
 import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/context as context_package
 import nabokov_core/composition
@@ -40,6 +41,7 @@ import nabokov_core/json as nabokov_json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/privacy
+import nabokov_core/proposal
 import nabokov_core/relationship
 import nabokov_core/statement
 import nabokov_core/source
@@ -513,6 +515,34 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
         ["project", "objective"],
       ),
     ),
+    ToolSpec(
+      name: "action_list",
+      description: "List the actions of the act model (FR-ACT-001): what each does, whether it reads or changes the work, who may run it, what it costs and whether it is built yet. Actions are proposed with action_propose; nothing here runs one.",
+      input_schema: object_schema(
+        [
+          #("status", enum_schema("Only actions with this status. Default all.", ["available", "partial", "not_built"])),
+          #("dimension", enum_schema("Only epistemic (it changes what is known), pragmatic (it changes the work) or both. Default all.", ["epistemic", "pragmatic", "both"])),
+        ],
+        [],
+      ),
+    ),
+    ToolSpec(
+      name: "action_propose",
+      description: "Propose an action to the author without running it (FR-ACT-002), such as suggesting a connection between two notes. Give the action's name from action_list, why, what you observed, the benefit and the risks. The proposal waits in the author's inbox; only the author can accept or decline it, and accepting does not run anything yet. You may withdraw your own proposal later. Naming private material is refused unless the author has allowed AI tools to read it.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("action", string_schema("The action's name, such as suggest_connection.")),
+          #("targets", string_array_schema("Artifacts it would act on, by alias (NOT-000012), number or id. At most 20.")),
+          #("motivation", string_schema("Why you propose it, up to 2000 characters.")),
+          #("observations", string_array_schema("What you saw that led to it. At most 20.")),
+          #("benefit", string_schema("What the author would gain.")),
+          #("cost", string_schema("What it would cost. Default: the action's own cost, such as local or model_tokens.")),
+          #("risks", string_array_schema("What could go wrong. At most 20.")),
+        ],
+        ["project", "action", "motivation"],
+      ),
+    ),
   ]
 }
 
@@ -671,6 +701,7 @@ fn writes(name: String) -> Bool {
     string.ends_with(name, end)
   })
   || name == "capture_creative_contributions"
+  || name == "action_propose"
 }
 
 /// FR-AUT-005: leave private material out of an answer unless the author
@@ -703,6 +734,9 @@ fn guard_private(db: Connection, project_id: String, wrote: Bool, outcome: ToolO
 fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
   case name {
     "project_list" -> project_list(db)
+    "action_list" -> action_list(arguments)
+    "action_propose" ->
+      with_project(db, arguments, fn(project) { action_propose(db, session, project, arguments) })
     "project_get" -> with_project(db, arguments, fn(project) { project_get(db, project) })
     "project_create" -> project_create(db, arguments)
     "artifact_create" ->
@@ -1628,6 +1662,54 @@ fn statement_create(db: Connection, session: Session, project: Project, argument
     )
   use made <- done(service.record_statement(db, project, ask, service.context(actor(session))))
   statement_result(db, project, "asserted", made)
+}
+
+fn action_list(arguments: Json) -> ToolOutcome {
+  use status <- argument(text_or_empty(arguments, "status"))
+  use dimension <- argument(text_or_empty(arguments, "dimension"))
+  let actions =
+    list.filter(act.catalog(), fn(x) {
+      { status == "" || act.availability_code(x.availability) == status }
+      && { dimension == "" || act.dimension_code(x.dimension) == dimension }
+    })
+  let lines =
+    list.map(actions, fn(x) {
+      x.id <> " (" <> act.dimension_code(x.dimension) <> ", " <> act.authorization_code(x.authorization) <> ", "
+      <> act.availability_code(x.availability) <> ")"
+    })
+  let text = case lines {
+    [] -> "no actions"
+    _ -> string.join(lines, "\n")
+  }
+  structured(
+    text,
+    glust_json.Object([#("actions", json_bridge.to_glue(nabokov_json.JArray(list.map(actions, act.to_json))))]),
+  )
+}
+
+fn action_propose(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use action <- argument(required_string(arguments, "action"))
+  use targets <- argument(string_list(arguments, "targets", Ok))
+  use motivation <- argument(required_string(arguments, "motivation"))
+  use observations <- argument(string_list(arguments, "observations", Ok))
+  use benefit <- argument(text_or_empty(arguments, "benefit"))
+  use cost <- argument(text_or_empty(arguments, "cost"))
+  use risks <- argument(string_list(arguments, "risks", Ok))
+  let draft =
+    proposal.Draft(
+      action: action,
+      targets: targets,
+      motivation: motivation,
+      observations: observations,
+      benefit: benefit,
+      cost: cost,
+      risks: risks,
+    )
+  use made <- done(service.propose_action(db, project, draft, service.context(actor(session))))
+  structured(
+    "proposed " <> service.proposal_line(db, project, made),
+    glust_json.Object([#("proposal", json_bridge.to_glue(service.proposal_json(db, project, made)))]),
+  )
 }
 
 fn statement_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {

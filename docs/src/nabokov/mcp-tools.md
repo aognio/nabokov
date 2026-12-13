@@ -1749,6 +1749,286 @@ Structured reply:
 }
 ```
 
+## `action_list`
+
+List the actions of the act model (FR-ACT-001): what each does, whether it reads or changes the work, who may run it, what it costs and whether it is built yet. Actions are proposed with action_propose; nothing here runs one.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `status` | one of `available`, `partial`, `not_built` | no | Only actions with this status. Default all. |
+| `dimension` | one of `epistemic`, `pragmatic`, `both` | no | Only epistemic (it changes what is known), pragmatic (it changes the work) or both. Default all. |
+
+Example arguments:
+
+```json
+{
+  "status": "partial",
+  "dimension": "pragmatic"
+}
+```
+
+Reply text:
+
+```text
+extract (pragmatic, any_actor, partial)
+split (pragmatic, any_actor, partial)
+merge (pragmatic, any_actor, partial)
+```
+
+Structured reply:
+
+```json
+{
+  "actions": [
+    {
+      "id": "extract",
+      "name": "Extract",
+      "description": "Take part of a source, such as a passage of an imported conversation, as a new artifact that points back to it.",
+      "dimension": "pragmatic",
+      "kinds": [],
+      "input_schema": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "metadata": {
+              "description": "the source, such as SRC-000004"
+            }
+          },
+          "span": {
+            "type": "string",
+            "metadata": {
+              "description": "the part: a message and a quote or character range"
+            }
+          },
+          "kind": {
+            "type": "string",
+            "metadata": {
+              "description": "the artifact kind"
+            }
+          },
+          "title": {
+            "type": "string",
+            "metadata": {
+              "description": "a short title"
+            }
+          }
+        }
+      },
+      "preconditions": [
+        "the source exists",
+        "the quoted part appears exactly once"
+      ],
+      "effects": [
+        "a new artifact whose text is the part",
+        "a span saying where it came from"
+      ],
+      "side_effects": [
+        "new material is unverified and exploratory until the author says otherwise"
+      ],
+      "capabilities": [
+        "read_repository",
+        "write_repository"
+      ],
+      "authorization": "any_actor",
+      "agent_may_run": true,
+      "cost": "local",
+      "reversibility": "reversible",
+      "validation": "the artifact's text equals the quoted part of the source",
+      "availability": {
+        "status": "partial",
+        "through": [
+          "nabokov add --from",
+          "nabokov span add",
+          "the web form under each message"
+        ],
+        "missing": "extraction of candidates by a model is N11.3"
+      }
+    },
+    {
+      "id": "split",
+      "name": "Split",
+      "description": "Divide one artifact into several, each keeping a link to the original.",
+      "dimension": "pragmatic",
+      "kinds": [],
+      "input_schema": {
+        "properties": {
+          "artifact": {
+            "type": "string",
+            "metadata": {
+              "description": "the artifact, by number, alias or id"
+            }
+          },
+          "parts": {
+            "type": "string",
+            "metadata": {
+              "description": "where to divide the text"
+            }
+          }
+        }
+      },
+      "preconditions": [
+        "the artifact exists in the project"
+      ],
+      "effects": [
+        "new artifacts, one per part",
+        "a splits link from each part to the original"
+      ],
+      "side_effects": [
+        "new material is unverified and exploratory until the author says otherwise"
+      ],
+      "capabilities": [
+        "read_repository",
+        "write_repository"
+      ],
+      "authorization": "any_actor",
+      "agent_may_run": true,
+      "cost": "local",
+      "reversibility": "compensable",
+      "validation": "the parts together hold the original text",
+      "availability": {
+        "status": "partial",
+        "through": [
+          "nabokov add",
+          "nabokov link … splits …"
+        ],
+        "missing": "one command that divides the text is not built (backlog)"
+      }
+    },
+    {
+      "id": "merge",
+      "name": "Merge",
+      "description": "Combine several artifacts into one, keeping links to each.",
+      "dimension": "pragmatic",
+      "kinds": [],
+      "input_schema": {
+        "properties": {
+          "artifacts": {
+            "type": "string",
+            "metadata": {
+              "description": "the artifacts to combine, in order"
+            }
+          },
+          "title": {
+            "type": "string",
+            "metadata": {
+              "description": "a title for the result"
+            }
+          }
+        }
+      },
+      "preconditions": [
+        "every artifact exists in the project"
+      ],
+      "effects": [
+        "a new artifact",
+        "a combines link from it to each original"
+      ],
+      "side_effects": [
+        "new material is unverified and exploratory until the author says otherwise",
+        "the originals stay as they are"
+      ],
+      "capabilities": [
+        "read_repository",
+        "write_repository"
+      ],
+      "authorization": "any_actor",
+      "agent_may_run": true,
+      "cost": "local",
+      "reversibility": "compensable",
+      "validation": "the new artifact holds each original's text in order",
+      "availability": {
+        "status": "partial",
+        "through": [
+          "nabokov add",
+          "nabokov link … combines …"
+        ],
+        "missing": "one command that combines the texts is not built (backlog)"
+      }
+    }
+  ]
+}
+```
+
+## `action_propose`
+
+Propose an action to the author without running it (FR-ACT-002), such as suggesting a connection between two notes. Give the action's name from action_list, why, what you observed, the benefit and the risks. The proposal waits in the author's inbox; only the author can accept or decline it, and accepting does not run anything yet. You may withdraw your own proposal later. Naming private material is refused unless the author has allowed AI tools to read it.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `action` | string | yes | The action's name, such as suggest_connection. |
+| `targets` | array | no | Artifacts it would act on, by alias (NOT-000012), number or id. At most 20. |
+| `motivation` | string | yes | Why you propose it, up to 2000 characters. |
+| `observations` | array | no | What you saw that led to it. At most 20. |
+| `benefit` | string | no | What the author would gain. |
+| `cost` | string | no | What it would cost. Default: the action's own cost, such as local or model_tokens. |
+| `risks` | array | no | What could go wrong. At most 20. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse",
+  "action": "suggest_connection",
+  "targets": [
+    "QST-000003",
+    "SCN-000002"
+  ],
+  "motivation": "The question asks who reads the ledger; the storm scene answers it.",
+  "observations": [
+    "the keeper reads the ledger aloud in the storm"
+  ],
+  "benefit": "the question gets an answer the author can follow",
+  "risks": [
+    "the author may want the question left open"
+  ]
+}
+```
+
+Reply text:
+
+```text
+proposed PRP-000001  pending    suggest_connection    QST-000003 SCN-000002   The question asks who reads the ledger; the storm scene answers it.
+```
+
+Structured reply:
+
+```json
+{
+  "proposal": {
+    "proposal_id": "<id>",
+    "number": 1,
+    "alias": "PRP-000001",
+    "action": "suggest_connection",
+    "targets": [
+      "<id>",
+      "<id>"
+    ],
+    "motivation": "The question asks who reads the ledger; the storm scene answers it.",
+    "observations": [
+      "the keeper reads the ledger aloud in the storm"
+    ],
+    "benefit": "the question gets an answer the author can follow",
+    "cost": "model_tokens",
+    "risks": [
+      "the author may want the question left open"
+    ],
+    "authorization": "agent_needs_approval",
+    "status": "pending",
+    "reason": "",
+    "decided_by": null,
+    "revision": 1,
+    "created_by": "agent:docs",
+    "created_at": "<time>",
+    "updated_at": "<time>",
+    "target_aliases": [
+      "QST-000003",
+      "SCN-000002"
+    ]
+  }
+}
+```
+
 ## `context_build`
 
 Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for (private ones only if the author has allowed AI tools to read private material), and every omission is listed with its reason. Returns the package as Markdown text and as JSON.

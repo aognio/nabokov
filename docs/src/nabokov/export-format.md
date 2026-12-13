@@ -26,6 +26,7 @@ DIR/
   relationships.jsonl  relationships between entities, with their evidence
   statements.jsonl     statements about entities, with evidence for and against
   author.jsonl         the author's confirmed preferences, intentions and constraints
+  proposals.jsonl      action proposals and how the author decided them
   events.jsonl         the append-only log of every change
 ```
 
@@ -153,6 +154,16 @@ the author confirmed, removed ones included. Fields: `item_id`, `number`,
 empty for the whole work), `removed` (the reason, or `null` while it
 holds), `revision`, `created_by`, `created_at`, `updated_at`.
 
+## proposals.jsonl
+
+Ordered by number. One line for each action proposal, decided or not.
+Fields: `proposal_id`, `number`, `alias` (such as `PRP-000001`), `action`
+(a name from the act model's catalog), `targets` (artifact ids),
+`motivation`, `observations`, `benefit`, `cost`, `risks`, `authorization`
+(the action's default when it was proposed), `status` (`pending`,
+`accepted`, `declined` or `withdrawn`), `reason`, `decided_by` (`null`
+while pending), `revision`, `created_by`, `created_at`, `updated_at`.
+
 ## events.jsonl
 
 The domain events in the order they happened. Fields: `seq`, `id`, `type`
@@ -178,7 +189,7 @@ By default the export holds everything. `--exclude-private` leaves out
 every private artifact (an autobiographical memory, or anything tagged
 `privacy:private`): its Markdown file, its revisions, links that touch it,
 its spans, composition items that point at it (so positions may skip a
-number) and every event whose subject is it or whose payload names its id.
+number), proposals that name it and every event whose subject is it or whose payload names its id.
 The manifest says how many were left out.
 
 ## Secrets

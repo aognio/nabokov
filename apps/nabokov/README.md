@@ -352,6 +352,21 @@ nabokov action list --status available
 nabokov action show promote_to_canon
 ```
 
+An agent does not run what it may not run alone; it proposes it. The
+proposal says why, what was seen, the benefit, the cost and the risks, and
+waits in the author's inbox. Only the author accepts or declines; whoever
+proposed it may withdraw it. Accepting runs nothing yet.
+
+```sh
+nabokov action propose suggest_connection --target SCN-000003 --target NOT-000012 \
+  --motivation "both name the late ferry" --as agent:helper
+nabokov inbox
+nabokov proposal decline PRP-000001 --reason "the dates do not match"
+```
+
+Over MCP, an agent reads the catalog with `action_list` and proposes with
+`action_propose`.
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how
