@@ -109,7 +109,8 @@ How two entities of the same project relate: a subject, a predicate
 (folded to `lower_case_words`) and an object, numbered in their own series
 (`REL-000001`). It is one-way or mutual, and belongs to a world: the real
 world, the fiction, the reader's knowledge, a character's or person's
-belief, or a named possible world. A real-world relationship may not name
+belief, or a named possible world (an experiment that canon views leave
+out unless it is named or asked for). A real-world relationship may not name
 a fictional entity. It may hold only from or until a date (the same fuzzy
 dates as artifacts), and carries an epistemic status, a confidence from 0
 to 100, a context note and evidence: sources and artifacts, in order. A

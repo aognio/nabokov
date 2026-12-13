@@ -1451,13 +1451,14 @@ Structured reply:
 
 ## `relationship_list`
 
-List current relationships, optionally of one entity, in one world or holding at one time. Superseded ones are left out unless include_superseded is true.
+List current relationships, optionally of one entity, in one world or holding at one time. Superseded ones are left out unless include_superseded is true. Possible worlds (possible:NAME) are left out unless one is named or with_possible is true.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `project` | string | yes | The project's name. |
 | `entity` | string | no | Only relationships this entity is in, as subject or object. |
 | `world` | string | no | Only this world: real, fictional, reader, belief:ENTITY or possible:NAME. |
+| `with_possible` | boolean | no | With no world named, show the possible worlds too; they are left out by default (FR-STM-003). Default false. |
 | `at` | string | no | Only those that can hold at this time, a fuzzy date. |
 | `include_superseded` | boolean | no | Keep superseded relationships too. Default false. |
 
@@ -1678,7 +1679,7 @@ Structured reply:
 
 ## `statement_search`
 
-Find current statements: words in the predicate, value or context, and optionally one entity, one world or one time. With no query it lists them. Superseded ones are left out unless include_superseded is true.
+Find current statements: words in the predicate, value or context, and optionally one entity, one world or one time. With no query it lists them. Superseded ones are left out unless include_superseded is true. Possible worlds (possible:NAME) are left out unless one is named or with_possible is true.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
@@ -1686,6 +1687,7 @@ Find current statements: words in the predicate, value or context, and optionall
 | `query` | string | no | Words to find in the predicate, value or context. |
 | `entity` | string | no | Only statements about this entity, as subject or object. |
 | `world` | string | no | Only this world: real, fictional, reader, belief:ENTITY or possible:NAME. |
+| `with_possible` | boolean | no | With no world named, show the possible worlds too; they are left out by default (FR-STM-003). Default false. |
 | `at` | string | no | Only those that can hold at this time, a fuzzy date. |
 | `include_superseded` | boolean | no | Keep superseded statements too. Default false. |
 
@@ -1758,6 +1760,7 @@ List statements that cannot all hold (FR-STM-005): opposite claims in one world 
 | `project` | string | yes | The project's name. |
 | `entity` | string | no | Only statements about this entity, as subject or object. |
 | `world` | string | no | Only this world: real, fictional, reader, belief:ENTITY or possible:NAME. |
+| `with_possible` | boolean | no | With no world named, show the possible worlds too; they are left out by default (FR-STM-003). Default false. |
 
 Example arguments:
 
@@ -1778,6 +1781,44 @@ Structured reply:
 ```json
 {
   "contradictions": []
+}
+```
+
+## `world_list`
+
+List the worlds that hold current relationships or statements, with how many of each: real, fictional, reader, each character's beliefs, then the named possible worlds (experiments such as another ending), which canon views and context packages leave out (FR-STM-003). Reads only.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `entity` | string | no | Only worlds with material about this entity. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse"
+}
+```
+
+Reply text:
+
+```text
+fictional  1 statement, 1 relationship
+```
+
+Structured reply:
+
+```json
+{
+  "worlds": [
+    {
+      "world": "fictional",
+      "possible": false,
+      "relationships": 1,
+      "statements": 1
+    }
+  ]
 }
 ```
 

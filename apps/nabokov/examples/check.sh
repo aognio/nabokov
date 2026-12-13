@@ -1486,10 +1486,44 @@ check "export names the inner composition" "$(python3 -I -c 'import json,sys; c=
 check "a public export keeps nested items and leaves out private ones" "$(python3 -I -c 'import json,sys; print([len(json.loads(l)["items"]) for l in open(sys.argv[1])])' "$tmp/exp-nst-public/compositions.jsonl")" \
   "[2, 1, 1]"
 
+# Possible worlds (N12.1, FR-STM-003, spec 15.6): an experiment such as
+# another ending lives in possible:NAME. Canon views (the entity view,
+# relation and statement lists, the timeline, contradictions) and context
+# packages leave it out unless it is named or --with-possible asks for it.
+pw=(--db "$tmp/pw.db" --project Fork)
+"$n" init --db "$tmp/pw.db" >/dev/null
+"$n" project create Fork --db "$tmp/pw.db" >/dev/null
+"$n" add --kind idea --title "Marek leaves" --content "Marek takes the night train." "${pw[@]}" >/dev/null
+"$n" entity add --kind character --name Marek --reality fictional "${pw[@]}" >/dev/null
+"$n" entity add --kind character --name Ilse --reality fictional "${pw[@]}" >/dev/null
+"$n" relation add CHR-000001 trusts CHR-000002 --from 1951 --to 1953 "${pw[@]}" >/dev/null
+"$n" relation add CHR-000001 marries CHR-000002 --world possible:if-marek-stays --from 1954 "${pw[@]}" >/dev/null
+"$n" statement add CHR-000001 lives_in --value Vienna --from 1950 "${pw[@]}" >/dev/null
+"$n" statement add CHR-000001 lives_in --value Lisbon --world possible:if-marek-stays --from 1950 "${pw[@]}" >/dev/null
+"$n" statement add CHR-000001 dies_in --value 1960 --world possible:draft-b "${pw[@]}" >/dev/null
+check "world list shows canon worlds first, then possible ones" "$("$n" world list "${pw[@]}" | tr '\n' ';')" \
+  "fictional  1 statement, 1 relationship;possible:draft-b  1 statement  (possible: kept out of canon views);possible:if-marek-stays  1 statement, 1 relationship  (possible: kept out of canon views);"
+check "statement list leaves out possible worlds" "$("$n" statement list "${pw[@]}" | cut -c1-10 | tr '\n' ' ')" "STM-000001 "
+check "statement list --with-possible shows them" "$("$n" statement list --with-possible "${pw[@]}" | cut -c1-10 | tr '\n' ' ')" "STM-000001 STM-000002 STM-000003 "
+check "a possible world is shown when named" "$("$n" statement list --world possible:draft-b "${pw[@]}" | cut -c1-10)" "STM-000003"
+check "relation list leaves out possible worlds" "$("$n" relation list "${pw[@]}" | cut -c1-10 | tr '\n' ' ')" "REL-000001 "
+check "relation list --with-possible shows them" "$("$n" relation list --with-possible "${pw[@]}" | cut -c1-10 | tr '\n' ' ')" "REL-000001 REL-000002 "
+check "the entity view keeps possible worlds apart and names them" "$("$n" entity get CHR-000001 "${pw[@]}" | grep -c 'Lisbon\|marries'; "$n" entity get CHR-000001 "${pw[@]}" | grep '^in possible')" \
+  "0
+in possible worlds, left out above: possible:draft-b, possible:if-marek-stays (see world list and statement list --world NAME)"
+check "the timeline leaves out possible worlds" "$("$n" timeline "${pw[@]}" | grep -c possible)" 0
+check "the timeline --with-possible shows them" "$("$n" timeline --with-possible "${pw[@]}" | grep -c 'possible:if-marek-stays')" 2
+check "statements in different worlds do not conflict" "$("$n" contradictions --with-possible "${pw[@]}")" "no contradictions found"
+check "a context package never holds a possible world" "$("$n" context build --objective "write Marek's last day" --artifact 1 "${pw[@]}" | grep -c 'Lisbon\|possible:')" 0
+check "world list --json" "$("$n" world list --entity CHR-000002 --json "${pw[@]}")" \
+  '[{"world":"fictional","possible":false,"relationships":1,"statements":0},{"world":"possible:if-marek-stays","possible":true,"relationships":1,"statements":0}]'
+"$n" export "$tmp/exp-pw" "${pw[@]}" >/dev/null
+check "export keeps possible worlds" "$(grep -c 'possible:' "$tmp/exp-pw/statements.jsonl")" 2
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db nst.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db nst.db pw.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1498,7 +1532,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public exp-inf exp-inf-public exp-nst exp-nst-public; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public exp-inf exp-inf-public exp-nst exp-nst-public exp-pw; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

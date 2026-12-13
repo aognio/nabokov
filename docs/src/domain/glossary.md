@@ -108,6 +108,11 @@ deleted: a newer one supersedes it.
 the reader knows), `belief:<entity>` (what a character or person believes)
 or `possible:<name>` (a possible world).
 
+**Possible world.** A named experiment, such as another ending
+(`possible:if-marek-stays`). Its relationships and statements never appear
+in canon views or default context packages; they are shown only when the
+world is named or asked for.
+
 **Epistemic status.** How certain a piece of knowledge is: `unverified`,
 `hypothetical`, `supported`, `contested`, `contradicted`,
 `author_confirmed` or `fictionally_established`.
@@ -214,5 +219,6 @@ fictional dates and the periods of relationships and statements, for one
 world or one entity, or all of them. Fuzzy dates sort by their earliest day.
 
 **World model.** Explicit models of the real world, the fictional world,
-what each character knows, and possible worlds (spec §15). Planned (M4 and
-M7).
+what each character knows, and possible worlds (spec §15). The real and
+fictional worlds, beliefs, the reader's knowledge and possible worlds kept
+out of canon views exist; richer character knowledge is planned (M7).

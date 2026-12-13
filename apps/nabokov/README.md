@@ -308,8 +308,32 @@ nabokov timeline --entity CHR-000001 --json
 ```
 
 Not yet: filters by location, storyline and epistemic status (the spec
-lists them too), and statements in a possible world are shown like any
-other world.
+lists them too).
+
+## Possible worlds
+
+A possible world is an experiment: another ending, another decision, a
+different meeting (spec 15.6). Put relationships and statements in
+`possible:NAME` (lowercase words joined by hyphens, such as
+`possible:if-marek-stays`). They never reach the canon (FR-STM-003): the
+entity view, `relation list`, `statement list` and `search`, `timeline`,
+`contradictions`, the web codex and timeline pages and context packages
+all leave them out. Name one with `--world possible:NAME` to see it, or add
+`--with-possible` to see them beside the canon worlds. `entity get` and the
+entity page name the possible worlds they left out.
+
+```sh
+nabokov statement add CHR-000001 lives_in --value Lisbon --world possible:if-marek-stays
+nabokov world list [--entity ENT] [--json]    # every world in use, with counts
+nabokov timeline --world possible:if-marek-stays
+nabokov statement list --with-possible
+```
+
+Statements in different worlds never conflict, so a possible world can
+contradict the fiction freely. An export keeps possible worlds: it is a
+full copy, not a canon view. AI clients use `world_list` and the
+`with_possible` input of `relationship_list`, `statement_search` and
+`contradictions_list`.
 
 ## The author model
 

@@ -154,6 +154,8 @@ hold), `world`, `context`, `valid_from`, `valid_to`, `status`,
 `confidence`, `superseded_by` with `superseded_by_id`, `revision`,
 `created_by`, `created_at`, `updated_at`, and `evidence` in order
 (`stance`: `supports` or `contradicts`, `kind`, `alias`, `id`).
+Statements and relationships in possible worlds are kept: an export is a
+full copy, not a canon view.
 
 ## author.jsonl
 
