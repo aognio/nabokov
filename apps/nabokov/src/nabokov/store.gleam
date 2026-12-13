@@ -1445,6 +1445,15 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "statement bases fit their worlds",
+      "SELECT count(*) FROM statements WHERE (basis IS NOT NULL AND world <> 'reader' AND world NOT LIKE 'belief:%')"
+        <> " OR (told_by_id IS NOT NULL AND coalesce(basis, '') <> 'told')"
+        <> " OR coalesce(basis, '') <> coalesce((SELECT json_extract(e.payload, '$.basis') FROM domain_events e WHERE e.aggregate_id = statements.id AND e.event_type = 'StatementAsserted'), '')"
+        <> " OR coalesce(told_by_id, '') <> coalesce((SELECT json_extract(e.payload, '$.told_by') FROM domain_events e WHERE e.aggregate_id = statements.id AND e.event_type = 'StatementAsserted'), '')",
+      "statements with how-it-was-learned outside a belief or reader world, a teller without --basis told, or a basis that differs from their event (N12.2)",
+    ),
+    zero(
+      db,
       "author item numbers within counter",
       "SELECT count(*) FROM author_items a JOIN counters c ON c.project_id = a.project_id WHERE a.number > c.last_author_item_number",
       "author items above their project's counter",
@@ -2398,7 +2407,8 @@ pub fn export_lines(
         <> " 'subject', " <> entity_alias_sql("t.subject_id") <> ", 'subject_id', t.subject_id,"
         <> " 'predicate', t.predicate, 'object', " <> entity_alias_sql("t.object_id") <> ", 'object_id', t.object_id,"
         <> " 'value', t.value, 'negated', json(CASE t.negated WHEN 1 THEN 'true' ELSE 'false' END),"
-        <> " 'world', t.world, 'context', t.context, 'valid_from', t.valid_from,"
+        <> " 'world', t.world, 'basis', t.basis, 'told_by', " <> entity_alias_sql("t.told_by_id") <> ", 'told_by_id', t.told_by_id,"
+        <> " 'context', t.context, 'valid_from', t.valid_from,"
         <> " 'valid_to', t.valid_to, 'status', t.status, 'confidence', t.confidence,"
         <> " 'superseded_by', (SELECT printf('STM-%06d', x.number) FROM statements x WHERE x.id = t.superseded_by),"
         <> " 'superseded_by_id', t.superseded_by, 'revision', t.revision, 'created_by', t.created_by,"
@@ -3268,7 +3278,7 @@ pub fn create_statement(
               use _ <- sql_then(
                 glust_sqlite.execute(
                   tx,
-                  "INSERT INTO statements (id, project_id, number, subject_id, predicate, object_id, value, negated, world, context, valid_from, valid_from_low, valid_to, valid_to_high, status, confidence, superseded_by, revision, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  "INSERT INTO statements (id, project_id, number, subject_id, predicate, object_id, value, negated, world, context, valid_from, valid_from_low, valid_to, valid_to_high, status, confidence, superseded_by, revision, created_by, created_at, updated_at, basis, told_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                   [
                     Text(s.id),
                     Text(s.project_id),
@@ -3294,6 +3304,8 @@ pub fn create_statement(
                     Text(s.created_by),
                     Text(s.created_at),
                     Text(s.updated_at),
+                    maybe_text(option.map(s.basis, statement.basis_code)),
+                    maybe_text(s.told_by),
                   ],
                 ),
               )
@@ -3374,7 +3386,7 @@ fn insert_cited(tx: Connection, s: Statement) -> Result(Nil, glust_sqlite.SqlErr
   })
 }
 
-const statement_columns = "id, project_id, number, subject_id, predicate, object_id, value, negated, world, context, valid_from, valid_to, status, confidence, superseded_by, revision, created_by, created_at, updated_at"
+const statement_columns = "id, project_id, number, subject_id, predicate, object_id, value, negated, world, context, valid_from, valid_to, status, confidence, superseded_by, revision, created_by, created_at, updated_at, basis, told_by_id"
 
 pub fn get_statement(db: Connection, project_id: String, reference: Reference) -> Result(Statement, String) {
   let #(where, key, shown) = case reference {
@@ -3482,7 +3494,13 @@ fn statement_of_row(db: Connection, row: List(Value)) -> Result(Statement, Strin
       Text(created_by),
       Text(created_at),
       Text(updated_at),
+      basis,
+      told_by,
     ] -> {
+      use basis <- result_then(case basis {
+        Text(code) -> statement.parse_basis(code) |> result.map(Some)
+        _ -> Ok(None)
+      })
       use object <- result_then(case object_id, value {
         Text(o), Null -> Ok(statement.EntityObject(o))
         Null, Text(v) -> Ok(statement.Value(v))
@@ -3502,8 +3520,8 @@ fn statement_of_row(db: Connection, row: List(Value)) -> Result(Statement, Strin
         object: object,
         negated: negated == 1,
         world: w,
-        basis: None,
-        told_by: None,
+        basis: basis,
+        told_by: optional_text(told_by),
         context: context,
         valid_from: from,
         valid_to: to,

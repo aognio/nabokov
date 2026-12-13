@@ -46,6 +46,7 @@ import nabokov_core/proposal
 import nabokov_core/relationship
 import nabokov_core/statement
 import nabokov_core/contradiction
+import nabokov_core/knowledge
 import nabokov_core/source
 import nabokov_core/span.{type Span}
 
@@ -471,6 +472,11 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("contradicts", string_array_schema("Artifacts or sources that contradict it.")),
           #("confidence", integer_schema("Whole percent, 0 to 100.")),
           #("supersedes", string_schema("The statement this one replaces (STM-000001).")),
+          #("basis", enum_schema(
+            "In a belief world or the reader's world only: how they came to it. could_discover means they do not hold it yet but could find it out.",
+            list.map(statement.all_bases(), statement.basis_code),
+          )),
+          #("told_by", string_schema("With basis told: the character or person who told them.")),
         ],
         ["project", "subject", "predicate"],
       ),
@@ -524,6 +530,17 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("entity", string_schema("Only worlds with material about this entity.")),
         ],
         ["project"],
+      ),
+    ),
+    ToolSpec(
+      name: "knowledge_compare",
+      description: "Compare what one character or person believes, or what the reader knows so far, with what is true in the fiction (spec 15.3). Each of their statements is: knows (the fiction agrees), suspects_rightly, mistaken (the fiction says otherwise), unconfirmed (the fiction does not say) or within_reach (they could find it out); each fictional statement they hold nothing about is unaware. Possible worlds and superseded statements are left out. Reads only.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("holder", string_schema("A character or person (CHR-000001, a name or an id), or reader.")),
+        ],
+        ["project", "holder"],
       ),
     ),
     ToolSpec(
@@ -850,6 +867,7 @@ fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> 
     "statement_search" -> with_project(db, arguments, fn(project) { statement_search(db, project, arguments) })
     "contradictions_list" -> with_project(db, arguments, fn(project) { contradictions_list(db, project, arguments) })
     "world_list" -> with_project(db, arguments, fn(project) { world_list(db, project, arguments) })
+    "knowledge_compare" -> with_project(db, arguments, fn(project) { knowledge_compare(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -1721,6 +1739,8 @@ fn statement_create(db: Connection, session: Session, project: Project, argument
   use contradicts <- argument(string_list(arguments, "contradicts", Ok))
   use confidence <- argument(percent_text(arguments))
   use supersedes <- argument(text_or_empty(arguments, "supersedes"))
+  use basis <- argument(text_or_empty(arguments, "basis"))
+  use told_by <- argument(text_or_empty(arguments, "told_by"))
   let ask =
     service.StatementAsk(
       subject: subject,
@@ -1737,6 +1757,8 @@ fn statement_create(db: Connection, session: Session, project: Project, argument
       contradicts: contradicts,
       confidence: confidence,
       supersedes: supersedes,
+      basis: basis,
+      told_by: told_by,
     )
   use made <- done(service.record_statement(db, project, ask, service.context(actor(session))))
   statement_result(db, project, "asserted", made)
@@ -1859,6 +1881,18 @@ fn world_list(db: Connection, project: Project, arguments: Json) -> ToolOutcome 
     text,
     glust_json.Object([#("worlds", json_bridge.to_glue(nabokov_json.JArray(list.map(found, service.world_count_json))))]),
   )
+}
+
+fn knowledge_compare(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use holder <- argument(required_string(arguments, "holder"))
+  use #(h, findings) <- done(service.compare_knowledge(db, project, holder))
+  use view <- done(service.knowledge_json(db, project, h, findings))
+  let name = service.holder_name(h)
+  let text = case findings {
+    [] -> name <> ": nothing to compare yet"
+    _ -> string.join(list.map(findings, fn(f) { knowledge.describe(f, name) }), "\n")
+  }
+  structured(text, glust_json.Object([#("knowledge", json_bridge.to_glue(view))]))
 }
 
 fn contradictions_list(db: Connection, project: Project, arguments: Json) -> ToolOutcome {

@@ -33,6 +33,7 @@ pub fn migrations() -> List(Migration) {
     Migration(24, "subscriptions", migration_0024),
     Migration(25, "inferred author preferences", migration_0025),
     Migration(26, "nested compositions", migration_0026),
+    Migration(27, "how a belief was learned", migration_0027),
   ]
 }
 
@@ -718,4 +719,11 @@ DROP TABLE composition_items;
 ALTER TABLE composition_items_new RENAME TO composition_items;
 CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
 CREATE INDEX composition_items_child ON composition_items(child_id);
+"
+
+/// N12.2 (spec 15.3): how the holder of a belief, or the reader, came to a
+/// statement, and who told them. Only belief and reader worlds have one.
+const migration_0027 = "
+ALTER TABLE statements ADD COLUMN basis TEXT CHECK (basis IS NULL OR basis IN ('told', 'witnessed', 'inferred', 'suspects', 'could_discover'));
+ALTER TABLE statements ADD COLUMN told_by_id TEXT REFERENCES entities(id);
 "

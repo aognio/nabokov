@@ -47,6 +47,7 @@ import nabokov_core/statement.{type Statement}
 import nabokov_core/text
 import nabokov_core/timeline
 import nabokov_core/contradiction.{type Contradiction}
+import nabokov_core/knowledge
 import nabokov_core/flatyaml
 import nabokov_core/dates
 import nabokov_core/world
@@ -2546,11 +2547,16 @@ pub type StatementAsk {
     contradicts: List(String),
     confidence: String,
     supersedes: String,
+    /// How the holder came to it (told, witnessed, inferred, suspects,
+    /// could_discover); "" for none. Belief and reader worlds only.
+    basis: String,
+    /// Who told them, an entity reference; "" for nobody named.
+    told_by: String,
   )
 }
 
 pub fn empty_statement_ask() -> StatementAsk {
-  StatementAsk("", "", "", "", False, "", "", "", "", "", [], [], "", "")
+  StatementAsk("", "", "", "", False, "", "", "", "", "", [], [], "", "", "", "")
 }
 
 fn resolve_world(
@@ -2610,6 +2616,15 @@ fn statement_draft(db: Connection, project: Project, ask: StatementAsk) -> Resul
     }),
   )
   use confidence <- then(parse_confidence(ask.confidence))
+  use basis <- then(case string.trim(ask.basis) {
+    "" -> Ok(None)
+    code -> statement.parse_basis(code) |> usage_error |> then(fn(b) { Ok(Some(b)) })
+  })
+  use told_by <- then(case string.trim(ask.told_by), basis {
+    "", _ -> Ok(None)
+    r, Some(statement.Told) -> find_entity(db, project, r) |> then(fn(e) { Ok(Some(e)) })
+    _, _ -> Error(Usage("who told them (--told-by) goes with --basis told"))
+  })
   Ok(statement.Draft(
     subject: subject,
     predicate: ask.predicate,
@@ -2617,8 +2632,8 @@ fn statement_draft(db: Connection, project: Project, ask: StatementAsk) -> Resul
     negated: ask.negated,
     world: w,
     believer: believer,
-    basis: None,
-    told_by: None,
+    basis: basis,
+    told_by: told_by,
     context: ask.context,
     valid_from: from,
     valid_to: to,
@@ -2790,6 +2805,8 @@ type StatementNames {
     /// Stance code, kind code and alias for each piece of evidence.
     evidence: List(#(String, String, String)),
     superseded_by: String,
+    /// Who told the holder, for a told statement.
+    teller: Option(Entity),
   )
 }
 
@@ -2818,7 +2835,11 @@ fn statement_names(db: Connection, project: Project, s: Statement) -> Result(Sta
     None -> Ok("")
     Some(id) -> find_statement(db, project, id) |> then(fn(n) { Ok(statement.alias(n)) })
   })
-  Ok(StatementNames(subject, object, world_shown, evidence, superseded_by))
+  use teller <- then(case s.told_by {
+    Some(id) -> find_entity(db, project, id) |> then(fn(e) { Ok(Some(e)) })
+    None -> Ok(None)
+  })
+  Ok(StatementNames(subject, object, world_shown, evidence, superseded_by, teller))
 }
 
 /// The statement for `--json` and MCP: its stored fields plus readable
@@ -2857,7 +2878,11 @@ pub fn statement_view(db: Connection, project: Project, s: Statement) -> Result(
         None -> json.JNull
       }),
       #("world_shown", json.JString(names.world)),
-    ]),
+    ]
+    |> list.append(case names.teller {
+      Some(e) -> [#("told_by_entity", side(e))]
+      None -> []
+    })),
   ))
 }
 
@@ -2901,10 +2926,20 @@ pub fn statement_line(db: Connection, project: Project, s: Statement) -> Result(
     <> names.world
     <> ", "
     <> kinds.epistemic_code(s.status)
+    <> basis_words(s, names.teller)
     <> "]"
     <> period
     <> superseded,
   )
+}
+
+/// ", told by CHR-000003 Vera", ", suspects": how a belief was learned.
+fn basis_words(s: Statement, teller: Option(Entity)) -> String {
+  case s.basis, teller {
+    None, _ -> ""
+    Some(statement.Told), Some(e) -> ", told by " <> entity.alias(e) <> " " <> e.name
+    Some(b), _ -> ", " <> string.replace(statement.basis_code(b), "_", " ")
+  }
 }
 
 /// Evidence as lines for `statement get`: "supports SRC-000001".
@@ -2970,6 +3005,105 @@ pub fn contradictions(
     list_statements(db, project, StatementQuery(entity:, world: in_world, at: "", text: "", superseded: False, with_possible:)),
   )
   Ok(contradiction.find(found))
+}
+
+// Character knowledge and beliefs (N12.2; spec 15.3, FR-STM-002) -------------
+
+/// Whose knowledge is compared with the fiction: a character or a person,
+/// or the reader.
+pub type Holder {
+  Holder(world: world.World, entity: Option(Entity))
+}
+
+/// How the holder is named in sentences: "Ilse" or "The reader".
+pub fn holder_name(h: Holder) -> String {
+  case h.entity {
+    Some(e) -> e.name
+    None -> "The reader"
+  }
+}
+
+/// `reference` is an entity reference or `reader`.
+pub fn compare_knowledge(db: Connection, project: Project, reference: String) -> Result(#(Holder, List(knowledge.Finding)), Failure) {
+  use holder <- then(case string.lowercase(string.trim(reference)) {
+    "" -> Error(Usage("whose knowledge: a character or person, or reader"))
+    "reader" -> Ok(Holder(world.ReaderKnowledge, None))
+    _ ->
+      find_entity(db, project, reference)
+      |> then(fn(e) {
+        case e.kind {
+          entity.Character | entity.Person -> Ok(Holder(world.BeliefOf(e.id), Some(e)))
+          _ -> Error(Usage("only a character or a person holds beliefs: " <> entity.alias(e)))
+        }
+      })
+  })
+  use found <- then(
+    list_statements(db, project, StatementQuery(entity: "", world: "", at: "", text: "", superseded: False, with_possible: False)),
+  )
+  Ok(#(holder, knowledge.compare(holder.world, found)))
+}
+
+/// The counts of each kind of finding, in a fixed order.
+pub fn knowledge_counts(findings: List(knowledge.Finding)) -> List(#(String, Int)) {
+  list.map(["knows", "suspects_rightly", "mistaken", "unconfirmed", "within_reach", "unaware"], fn(kind) {
+    #(kind, list.length(list.filter(findings, fn(f) { knowledge.kind_code(f) == kind })))
+  })
+}
+
+fn knowledge_side(db: Connection, project: Project, s: Option(Statement)) -> Result(json.Json, Failure) {
+  case s {
+    None -> Ok(json.JNull)
+    Some(s) ->
+      statement_line(db, project, s)
+      |> then(fn(line) {
+        Ok(json.JObject([
+          #("statement_id", json.JString(s.id)),
+          #("alias", json.JString(statement.alias(s))),
+          #("line", json.JString(line)),
+        ]))
+      })
+  }
+}
+
+/// The comparison for `--json` and MCP.
+pub fn knowledge_json(
+  db: Connection,
+  project: Project,
+  holder: Holder,
+  findings: List(knowledge.Finding),
+) -> Result(json.Json, Failure) {
+  use items <- then(
+    list.try_map(findings, fn(f) {
+      use held <- then(knowledge_side(db, project, knowledge.held(f)))
+      use truth <- then(knowledge_side(db, project, knowledge.truth(f)))
+      Ok(json.JObject([
+        #("kind", json.JString(knowledge.kind_code(f))),
+        #("says", json.JString(knowledge.describe(f, holder_name(holder)))),
+        #("held", held),
+        #("truth", truth),
+      ]))
+    }),
+  )
+  let shown = case holder.entity {
+    Some(e) -> "belief:" <> entity.alias(e)
+    None -> "reader"
+  }
+  Ok(json.JObject([
+    #("holder", json.JObject([
+      #("world", json.JString(shown)),
+      #("entity", case holder.entity {
+        Some(e) ->
+          json.JObject([
+            #("entity_id", json.JString(e.id)),
+            #("alias", json.JString(entity.alias(e))),
+            #("name", json.JString(e.name)),
+          ])
+        None -> json.JNull
+      }),
+    ])),
+    #("counts", json.JObject(list.map(knowledge_counts(findings), fn(p) { #(p.0, json.JInt(p.1)) }))),
+    #("findings", json.JArray(items)),
+  ]))
 }
 
 // Worlds in use (N12.1; spec 15.6, FR-STM-003) ---------------------------------

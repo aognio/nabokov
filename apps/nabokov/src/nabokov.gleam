@@ -48,6 +48,7 @@ import nabokov_core/entity.{type Entity}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
 import nabokov_core/contradiction
+import nabokov_core/knowledge
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -511,6 +512,7 @@ fn run(a: Args) -> Result(String, Failure) {
     ["timeline"] -> with_project(a, fn(db, project) { show_timeline(db, project, a) })
     ["contradictions"] -> with_project(a, fn(db, project) { show_contradictions(db, project, a) })
     ["world", "list"] -> with_project(a, fn(db, project) { list_worlds(db, project, a) })
+    ["knowledge", holder] -> with_project(a, fn(db, project) { show_knowledge(db, project, holder, a) })
     ["statement", "list"] -> with_project(a, fn(db, project) { list_statements(db, project, "", a) })
     ["statement", "search", ..words] if words != [] ->
       with_project(a, fn(db, project) { list_statements(db, project, string.join(words, " "), a) })
@@ -654,8 +656,14 @@ Commands:
   statement add SUBJECT PREDICATE [OBJECT | --value TEXT] [--not]
       [--world W] [--status S] [--from DATE] [--to DATE] [--context TEXT]
       [--supports REF]... [--contradicts REF]... [--confidence PERCENT]
-      [--supersedes STM]   a fact about an entity in one world; --not says
-      it does not hold there. Statements are optional
+      [--supersedes STM] [--basis B] [--told-by ENT]   a fact about an entity
+      in one world; --not says it does not hold there. In a belief or the
+      reader's world, --basis says how they came to it: told (--told-by
+      who), witnessed, inferred, suspects, could_discover. Statements are
+      optional
+  knowledge ENT|reader   what a character, a person or the reader holds,
+      against the fiction: knows, mistaken, unconfirmed, could find out,
+      and what they do not know
   statement get STM   statement list [--entity ENT] [--world W] [--at DATE]
       [--all] [--with-possible]   statement search WORDS (in predicates, values, context)
   statement change STM [--status S] [--context TEXT] [--from DATE|--no-from]
@@ -2983,6 +2991,8 @@ fn add_statement(
       contradicts: args.all(a, "contradicts"),
       confidence: args.flag_or(a, "confidence", ""),
       supersedes: args.flag_or(a, "supersedes", ""),
+      basis: args.flag_or(a, "basis", ""),
+      told_by: args.flag_or(a, "told-by", ""),
     )
   case service.record_statement(db, project, ask, context(a)) {
     Ok(st) -> show_statement(db, project, st, a)
@@ -3211,6 +3221,49 @@ fn show_timeline(db: Connection, project: store.Project, a: Args) -> Result(Stri
             "\n",
           ))
       }
+  }
+}
+
+/// A character's or the reader's knowledge against the fiction (N12.2).
+fn show_knowledge(db: Connection, project: store.Project, holder: String, a: Args) -> Result(String, Failure) {
+  case service.compare_knowledge(db, project, holder) {
+    Error(f) -> Error(f)
+    Ok(#(h, findings)) ->
+      case args.has(a, "json") {
+        True -> service.knowledge_json(db, project, h, findings) |> result.map(json.to_string)
+        False -> {
+          let who = case h.entity {
+            Some(e) -> e.name <> " (" <> entity.alias(e) <> ")"
+            None -> "The reader"
+          }
+          let counts =
+            service.knowledge_counts(findings)
+            |> list.filter(fn(p) { p.1 > 0 })
+            |> list.map(fn(p) { int.to_string(p.1) <> " " <> string.replace(p.0, "_", " ") })
+          let head = case counts {
+            [] -> who <> " against the fiction: nothing to compare yet"
+            _ -> who <> " against the fiction: " <> string.join(counts, ", ")
+          }
+          use lines <- result.try(
+            list.try_map(findings, fn(f) {
+              use held <- result.try(knowledge_line(db, project, "  held:  ", knowledge.held(f)))
+              use truth <- result.try(knowledge_line(db, project, "  truth: ", knowledge.truth(f)))
+              Ok(string.join(
+                list.flatten([[knowledge.describe(f, service.holder_name(h))], held, truth]),
+                "\n",
+              ))
+            }),
+          )
+          Ok(string.join([head, ..lines], "\n"))
+        }
+      }
+  }
+}
+
+fn knowledge_line(db: Connection, project: store.Project, label: String, s: Option(Statement)) -> Result(List(String), Failure) {
+  case s {
+    None -> Ok([])
+    Some(s) -> service.statement_line(db, project, s) |> result.map(fn(line) { [label <> line] })
   }
 }
 
