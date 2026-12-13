@@ -21,6 +21,7 @@ import gleam/order
 import gleam/string
 import nabokov_core/artifact.{type Artifact}
 import nabokov_core/details
+import nabokov_core/inference.{type ModelLine}
 import nabokov_core/json.{type Json, JArray, JBool, JInt, JNull, JObject, JString}
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
@@ -84,6 +85,9 @@ pub type Package {
     contradictions: List(String),
     references: List(String),
     omissions: List(Omission),
+    /// The author model (FR-AUT-003): confirmed items first, then held
+    /// inferences that do not differ from them. Always included.
+    author: List(ModelLine),
   )
 }
 
@@ -125,6 +129,21 @@ pub fn build(
   links: List(Link),
   references: List(#(String, String)),
 ) -> Result(Package, String) {
+  build_with_author(request, project, project_size, candidates, links, references, #([], []))
+}
+
+/// `build`, with the author model from `inference.author_model`: its lines
+/// always go in, ahead of the budget for artifacts, and the inferences it
+/// left out are named in "What was left out".
+pub fn build_with_author(
+  request: Request,
+  project: String,
+  project_size: Int,
+  candidates: List(Candidate),
+  links: List(Link),
+  references: List(#(String, String)),
+  model: #(List(ModelLine), List(#(String, String))),
+) -> Result(Package, String) {
   case check_request(request.objective, request.max_tokens) {
     Error(e) -> Error(e)
     Ok(Nil) -> {
@@ -142,10 +161,11 @@ pub fn build(
           relationships: [],
           contradictions: [],
           references: [],
-          omissions: set_aside,
+          omissions: list.append(list.map(model.1, fn(d) { Omission(d.0, None, d.1) }), set_aside),
+          author: model.0,
         )
       // The worst case: nothing fits and every candidate is named as left out.
-      let worst = with_items(empty, [], list.append(set_aside, list.map(ranked, fn(c) { over_budget(c.artifact) })))
+      let worst = with_items(empty, [], list.append(empty.omissions, list.map(ranked, fn(c) { over_budget(c.artifact) })))
       case estimate(markdown(worst)) > request.max_tokens - lines_reserve() {
         True ->
           Error(
@@ -510,6 +530,12 @@ pub fn markdown(p: Package) -> String {
       by_section(Fragments),
       by_section(Evidence),
       by_section(Constraints),
+      part("Author model", case p.author {
+        [] -> "none"
+        lines ->
+          "Confirmed items are the author's own words and win wherever an inferred item differs.\n\n"
+          <> lines_or_none(list.map(lines, inference.line_text))
+      }),
       by_section(Decisions),
       part("Open contradictions and questions", contradictions_body),
       part("Source references", lines_or_none(p.references)),
@@ -565,6 +591,7 @@ pub fn to_json(p: Package) -> Json {
     #("fragments", in_section(Fragments)),
     #("evidence", in_section(Evidence)),
     #("constraints", in_section(Constraints)),
+    #("author_model", JArray(list.map(p.author, inference.line_to_json))),
     #("decisions", in_section(Decisions)),
     #("contradictions", strings(p.contradictions)),
     #("questions", in_section(Questions)),

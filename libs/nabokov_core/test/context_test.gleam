@@ -5,6 +5,9 @@ import gleam/string
 import nabokov_core/artifact.{type Artifact, Artifact, Tag}
 import nabokov_core/context.{Asked, Candidate, Linked, ProjectRule, Request, Tagged}
 import nabokov_core/details
+import nabokov_core/author
+import nabokov_core/event
+import nabokov_core/inference
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{Link}
@@ -169,4 +172,37 @@ pub fn bad_requests_are_refused_test() {
   let assert True = string.contains(context.markdown(empty), "## What was left out\n\nnothing")
   let _ = Tag("a", "b")
   Nil
+}
+
+pub fn confirmed_author_items_win_in_the_package_test() {
+  let author_ctx = event.Context(kinds.Author, "2026-12-13T00:00:00Z", "c")
+  let agent_ctx = event.Context(kinds.Agent("helper"), "2026-12-13T00:00:00Z", "c")
+  let assert Ok(#(rule, _)) =
+    author.record(author_ctx, "p", 1, author.Constraint, "Exposition goes in dialogue", "", "u1", "e1")
+  let evidence = [inference.Evidence("artifact", "a1", "SCN-000001")]
+  let assert Ok(#(differs, _)) =
+    inference.infer(agent_ctx, "p", 1, author.Preference, "Exposition in narration", "", evidence, [
+      inference.ItemRef("u1", "AUT-000001"),
+    ], [], "i1", "e2")
+  let assert Ok(#(other, _)) =
+    inference.infer(agent_ctx, "p", 2, author.Preference, "Likes unsent letters", "", evidence, [], [], "i2", "e3")
+  let model = inference.author_model([rule], [differs, other])
+  let assert Ok(p) =
+    context.build_with_author(request(4000), "Demo", 40, candidates(), links(), [], model)
+  let md = context.markdown(p)
+  let assert True =
+    string.contains(
+      md,
+      "## Author model\n\nConfirmed items are the author's own words and win wherever an inferred item differs.\n\n- AUT-000001 constraint: Exposition goes in dialogue [confirmed]\n- INF-000002 preference: Likes unsent letters [inferred, not confirmed; evidence SCN-000001]",
+    )
+  let assert False = string.contains(md, "Exposition in narration")
+  let assert True =
+    string.contains(md, "- INF-000001: differs from confirmed AUT-000001, which wins (FR-AUT-003)")
+  let assert True = context.estimate(md) <= 4000
+  let assert True = string.contains(context.markdown(build_plain()), "## Author model\n\nnone")
+}
+
+fn build_plain() {
+  let assert Ok(p) = context.build(request(4000), "Demo", 40, candidates(), links(), [])
+  p
 }
