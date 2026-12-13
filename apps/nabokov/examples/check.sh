@@ -1569,6 +1569,11 @@ check "who told them goes with --basis told" "$code $(echo "$out" | head -1)" "2
 out="$("$n" statement add CHR-000003 wrote OBJ-000004 --world belief:CHR-000001 --basis told --told-by CHR-000001 "${kn[@]}" 2>&1)"; code=$?
 check "nobody tells themselves" "$code $(echo "$out" | head -1)" "2 nabokov: someone does not tell themselves: CHR-000001"
 check "doctor checks bases" "$("$n" doctor "${kn[@]}" | grep 'statement bases')" "ok    statement bases fit their worlds"
+# N12.5: entity numbers are shared by every kind, so a prefix must be the
+# entity's own; OBJ-000001 does not quietly find the character CHR-000001.
+check "a wrong entity prefix is refused" "$("$n" entity get OBJ-000001 "${kn[@]}" 2>&1; echo "exit $?")" "nabokov: no entity OBJ-000001: number 1 is CHR-000001, a character
+exit 1"
+check "a wrong prefix in a statement is refused" "$(code "$n" statement add LOC-000001 wrote OBJ-000004 "${kn[@]}")" 1
 "$n" export "$tmp/exp-kn" "${kn[@]}" >/dev/null
 check "export keeps how a belief was learned" "$(grep -c '"basis":"told","told_by":"CHR-000003"' "$tmp/exp-kn/statements.jsonl")" 1
 

@@ -11,6 +11,7 @@
 //// kind (CHR-000042 for a character, as in the spec). The number alone
 //// names the entity; the prefix only helps the reader.
 
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -322,6 +323,33 @@ pub fn parse_reference(input: String) -> Result(Reference, String) {
     False, True -> Ok(ByMachineId(string.lowercase(trimmed)))
     False, False ->
       Error("not an entity reference: " <> input <> " (use a number, or a prefix such as " <> text.join(prefixes, ", ") <> ")")
+  }
+}
+
+/// A reference written with a prefix must carry the found entity's own
+/// prefix (N12.5). Numbers are shared by every kind of entity, so without
+/// this `OBJ-000001` would quietly find the character `CHR-000001`.
+pub fn check_prefix(input: String, e: Entity) -> Result(Nil, String) {
+  let prefixes = list.map(all_kinds(), kind_prefix)
+  case text.split_once(string.trim(input), "-") {
+    Ok(#(p, _)) -> {
+      let given = string.uppercase(p)
+      case list.contains(prefixes, given) && given != kind_prefix(e.kind) {
+        True ->
+          Error(
+            "no entity "
+            <> string.trim(input)
+            <> ": number "
+            <> int.to_string(e.number)
+            <> " is "
+            <> alias(e)
+            <> ", a "
+            <> kind_code(e.kind),
+          )
+        False -> Ok(Nil)
+      }
+    }
+    Error(_) -> Ok(Nil)
   }
 }
 

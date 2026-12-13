@@ -1813,7 +1813,11 @@ pub fn find_entity(db: Connection, project: Project, reference: String) -> Resul
     Error(message) -> Error(Usage(message))
     Ok(r) ->
       case store.get_entity(db, project.id, r) {
-        Ok(found) -> Ok(found)
+        Ok(found) ->
+          case entity.check_prefix(reference, found) {
+            Ok(Nil) -> Ok(found)
+            Error(message) -> Error(Refused(message))
+          }
         Error(message) -> Error(Refused(message))
       }
   }

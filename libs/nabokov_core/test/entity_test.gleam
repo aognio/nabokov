@@ -94,3 +94,13 @@ pub fn references_test() {
   let assert Error(_) = entity.parse_reference("CHR-0")
   let assert "ilse varga" = entity.fold("  Ilse\tVARGA ")
 }
+
+// N12.5: a prefix must be the found entity's own.
+pub fn reference_prefix_must_match_test() {
+  let assert Ok(#(e, _)) = make(Character, "Ilse Varga", Fictional, [], None)
+  let assert Ok(Nil) = entity.check_prefix("CHR-000042", e)
+  let assert Ok(Nil) = entity.check_prefix(" chr-42 ", e)
+  let assert Ok(Nil) = entity.check_prefix("42", e)
+  let assert Ok(Nil) = entity.check_prefix("0193a6f0-1111-7000-8000-000000000001", e)
+  let assert Error("no entity OBJ-000042: number 42 is CHR-000042, a character") = entity.check_prefix("OBJ-000042", e)
+}
