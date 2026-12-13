@@ -1,3 +1,4 @@
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -6,6 +7,7 @@ import nabokov_core/details.{Details, High}
 import nabokov_core/event.{type DomainEvent, Context}
 import nabokov_core/link.{Supports}
 import nabokov_core/kinds.{Approved, Author, Candidate, Idea, NotApplicable, SceneDraft, Unverified}
+import nabokov_core/composition
 import nabokov_core/entity
 import nabokov_core/json.{JObject, JString}
 import nabokov_core/relationship
@@ -182,4 +184,38 @@ pub fn codex_events_out_of_order_are_reported_test() {
   let orphan = [Logged(1, "StatementChanged", "s9", JObject([#("changed", JObject([])), #("revision", json.JInt(2))]))]
   let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], []))
   let assert True = string.contains(problem, "changes a statement that no event created")
+}
+
+// Compositions (N5.9a) ----------------------------------------------------------
+
+fn target(n: Int) {
+  composition.Target("a" <> int.to_string(n), "IDE-00000" <> int.to_string(n), 2)
+}
+
+pub fn replay_rebuilds_a_composition_test() {
+  let assert Ok(#(c, k1)) = composition.create(ctx(), "p1", 1, "k1", "Chapter one", composition.Chapter, "", "k1")
+  let assert Ok(#(c, k2)) = composition.add_item(ctx(), c, "i1", target(1), composition.FollowLatest, "", None, "k2")
+  let assert Ok(#(c, k3)) = composition.add_item(ctx(), c, "i2", target(2), composition.PinCurrent, "", None, "k3")
+  let assert Ok(#(c, k4)) = composition.add_item(ctx(), c, "i3", target(3), composition.FollowLatest, "", Some(1), "k4")
+  let assert Ok(#(c, k5)) = composition.move_item(ctx(), c, 1, 3, "k5")
+  let assert Ok(#(c, k6)) = composition.annotate_item(ctx(), c, 2, "slower here", "k6")
+  let assert Ok(#(c, k7)) = composition.pin_item(ctx(), c, 1, target(1), composition.PinRevision(1), "k7")
+  let assert Ok(#(c, k8)) = composition.remove_item(ctx(), c, 2, "k8")
+  let events = logged([k1, k2, k3, k4, k5, k6, k7, k8])
+  let state = replay.material(events)
+  let assert 8 = state.applied
+  let stored = replay.StoredMaterial([], [], [], [#("k1", composition.snapshot(c))])
+  let assert [] = replay.compare_material(state, stored)
+  // The same items in another order are found.
+  let assert JObject(fields) = composition.snapshot(c)
+  let swapped =
+    JObject(list.map(fields, fn(f) {
+      case f {
+        #("items", json.JArray(items)) -> #("items", json.JArray(list.reverse(items)))
+        _ -> f
+      }
+    }))
+  let assert [difference] =
+    replay.compare_material(state, replay.StoredMaterial([], [], [], [#("k1", swapped)]))
+  let assert True = string.contains(difference, "CMP-000001: items is")
 }

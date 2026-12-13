@@ -364,7 +364,7 @@ Commands:
                    it prints has a key that lets the pages change data;
                    --read-only opens the database read-only and has no key
   doctor [--replay]   check the database (integrity, numbers, events, links);
-                   --replay also rebuilds artifacts, links and the codex from the events
+                   --replay also rebuilds every record from the events
   backup PATH      write a consistent copy, then check it
   restore PATH [--force]   check a backup, then replace the database with it
                            (keeps the old one as FILE.before-restore-TIME)

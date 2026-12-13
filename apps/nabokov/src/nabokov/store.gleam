@@ -1717,6 +1717,38 @@ pub fn spans_of(db: Connection, artifact_id: String) -> Result(List(Span), Strin
   }
 }
 
+/// Every source span in the database, for the replay check.
+pub fn all_spans(db: Connection) -> Result(List(Span), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT id, project_id, artifact_id, source_id, source_number, message_id, position, start_offset, end_offset, quote, quote_hash, locator, created_by, created_at FROM source_spans ORDER BY id",
+      [],
+    )
+  {
+    Ok(rows) ->
+      case list.try_map(rows, to_span) {
+        Ok(spans) -> Ok(spans)
+        Error(Nil) -> Error("a stored source span is malformed")
+      }
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// The source ids of every imported conversation, for the replay check.
+pub fn conversation_ids(db: Connection) -> Result(List(String), String) {
+  case glust_sqlite.query(db, "SELECT source_id FROM conversations ORDER BY source_id", []) {
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(id)] -> Ok(id)
+          _ -> Error("unexpected row in conversations")
+        }
+      })
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
 fn to_span(row: List(Value)) -> Result(Span, Nil) {
   case row {
     [

@@ -563,6 +563,19 @@ PY
 check "replay finds a row changed behind the log" "$("$n" doctor --replay --db "$tmp/tampered.db" --project Tide | grep '^FAIL' | grep -o 'title is "Changed by hand" but the events give')" 'title is "Changed by hand" but the events give'
 check "replay fault fails doctor" "$(code "$n" doctor --replay --db "$tmp/tampered.db")" 1
 check "plain doctor does not see it" "$(code "$n" doctor --db "$tmp/tampered.db")" 0
+# N5.9a: sources, conversations (their messages), spans and compositions
+# rebuild from their events too. Each is changed by hand on its own.
+tamper() { # db table "SET ..." expected-text
+  cp "$1" "$tmp/material-tampered.db"
+  python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); n=c.execute(f'UPDATE {sys.argv[2]} {sys.argv[3]}').rowcount; c.commit(); print(n)" \
+    "$tmp/material-tampered.db" "$2" "$3" >/dev/null
+  "$n" doctor --replay --json --db "$tmp/material-tampered.db" 2>/dev/null \
+    | python3 -I -c "import json,sys; f=[x for x in json.load(sys.stdin) if x['check']=='replay matches stored state'][0]; print(f['status'], sys.argv[1] in f.get('detail', ''))" "$4"
+}
+check "replay finds a source changed by hand" "$(tamper "$tmp/conv.db" sources "SET title = 'Edited by hand' WHERE number = 1" 'title is "Edited by hand"')" "fail True"
+check "replay finds a message changed by hand" "$(tamper "$tmp/conv.db" messages "SET text = 'Edited by hand' WHERE position = 1 AND rowid = (SELECT min(rowid) FROM messages)" ': messages is ')" "fail True"
+check "replay finds a span changed by hand" "$(tamper "$tmp/conv.db" source_spans "SET quote = 'Edited by hand' WHERE rowid = (SELECT min(rowid) FROM source_spans)" 'quote is "Edited by hand"')" "fail True"
+check "replay finds a composition changed by hand" "$(tamper "$tmp/cmp.db" composition_items "SET note = 'Edited by hand' WHERE rowid = (SELECT min(rowid) FROM composition_items)" ': items is ')" "fail True"
 
 # The demo project (N6.1, FR-DEMO-001..003): loads with one command, holds
 # every kind of material the spec asks for, and keeps evidence apart from

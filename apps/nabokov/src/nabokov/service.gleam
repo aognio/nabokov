@@ -1456,27 +1456,35 @@ pub fn replay_check(db: Connection) -> store.Finding {
       case parsed {
         Error(message) -> store.Fault(check, message)
         Ok(events) ->
-          case stored_codex(db) {
-            Error(message) -> store.Fault(check, message)
-            Ok(stored) -> {
+          case stored_codex(db), stored_material(db) {
+            Error(message), _ | _, Error(message) -> store.Fault(check, message)
+            Ok(stored), Ok(kept) -> {
           let state = replay.run(events)
           let codex = replay.codex(events)
+          let material = replay.material(events)
           case
-            list.append(
+            list.flatten([
               replay.compare(state, list.map(artifacts, fn(a) { #(a.id, artifact.snapshot(a)) }), links),
+              replay.compare_material(material, kept),
               replay.compare_codex(codex, stored),
-            )
+            ])
           {
             [] ->
               store.Passed(
                 check
                 <> " ("
-                <> int.to_string(state.applied + codex.applied)
+                <> int.to_string(state.applied + material.applied + codex.applied)
                 <> " events rebuilt "
                 <> int.to_string(list.length(artifacts))
                 <> " artifacts, "
                 <> int.to_string(list.length(links))
                 <> " links, "
+                <> int.to_string(list.length(kept.sources))
+                <> " sources, "
+                <> int.to_string(list.length(kept.spans))
+                <> " spans, "
+                <> int.to_string(list.length(kept.compositions))
+                <> " compositions, "
                 <> int.to_string(list.length(stored.entities))
                 <> " entities, "
                 <> int.to_string(list.length(stored.relationships))
@@ -1528,6 +1536,63 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     relationships: list.flat_map(parts, fn(p) { p.1 }),
     statements: list.flat_map(parts, fn(p) { p.2 }),
   ))
+}
+
+/// Every source, imported conversation, span and composition, as the
+/// snapshots their events carry, for the replay check.
+fn stored_material(db: Connection) -> Result(replay.StoredMaterial, String) {
+  use projects <- result_try(store.list_projects(db))
+  use parts <- result_try(
+    list.try_map(projects, fn(p) {
+      use sources <- result_try(store.list_sources(db, p.id))
+      use compositions <- result_try(store.list_compositions(db, p.id))
+      Ok(#(
+        list.map(sources, fn(s) { #(s.id, source.snapshot(s)) }),
+        list.map(compositions, fn(c) { #(c.id, composition.snapshot(c)) }),
+      ))
+    }),
+  )
+  use ids <- result_try(store.conversation_ids(db))
+  use conversations <- result_try(
+    list.try_map(ids, fn(id) {
+      use #(external_id, format, hash, messages) <- result_try(store.conversation_of(db, id))
+      Ok(#(
+        id,
+        json.JObject([
+          #("external_id", option_text(external_id)),
+          #("format", json.JString(format)),
+          #("content_hash", json.JString(hash)),
+          #(
+            "messages",
+            json.JArray(
+              list.map(messages, fn(m) {
+                json.JObject([
+                  #("position", json.JInt(m.position)),
+                  #("speaker", option_text(m.speaker)),
+                  #("sent_at", option_text(m.sent_at)),
+                  #("text", json.JString(m.text)),
+                ])
+              }),
+            ),
+          ),
+        ]),
+      ))
+    }),
+  )
+  use spans <- result_try(store.all_spans(db))
+  Ok(replay.StoredMaterial(
+    sources: list.flat_map(parts, fn(p) { p.0 }),
+    conversations: conversations,
+    spans: list.map(spans, fn(s) { #(s.id, span.snapshot(s)) }),
+    compositions: list.flat_map(parts, fn(p) { p.1 }),
+  ))
+}
+
+fn option_text(value: Option(String)) -> json.Json {
+  case value {
+    Some(v) -> json.JString(v)
+    None -> json.JNull
+  }
 }
 
 fn result_try(r: Result(a, String), next: fn(a) -> Result(b, String)) -> Result(b, String) {

@@ -5,7 +5,8 @@
 //// Supported event types: ArtifactCaptured, ArtifactRevised,
 //// ArtifactClassified, ArtifactTagged, ArtifactUntagged,
 //// CanonDecisionRecorded, ArtifactDetailsChanged (artifacts), and
-//// ArtifactLinked, ArtifactUnlinked (links). `codex` does the same for
+//// ArtifactLinked, ArtifactUnlinked (links). `material` does the same for
+//// sources, conversations, spans and compositions, and `codex` for
 //// entities (EntityCreated, EntityNamesChanged), relationships and
 //// statements (created, changed, superseded). Other events do not change
 //// these records and are skipped.
@@ -402,6 +403,152 @@ pub type StoredCodex {
   StoredCodex(entities: List(#(String, Json)), relationships: List(#(String, Json)), statements: List(#(String, Json)))
 }
 
+// Sources, conversations, spans and compositions (N5.9a) ---------------------
+
+/// Sources, conversations (their messages), spans and compositions rebuilt
+/// from events, by id.
+pub type Material {
+  Material(
+    sources: List(#(String, List(#(String, Json)))),
+    conversations: List(#(String, List(#(String, Json)))),
+    spans: List(#(String, List(#(String, Json)))),
+    compositions: List(#(String, List(#(String, Json)))),
+    applied: Int,
+    problems: List(#(Int, String)),
+  )
+}
+
+/// The stored side of `Material`, as snapshots by id. A conversation is
+/// `{external_id, format, content_hash, messages}`, keyed by its source id.
+pub type StoredMaterial {
+  StoredMaterial(
+    sources: List(#(String, Json)),
+    conversations: List(#(String, Json)),
+    spans: List(#(String, Json)),
+    compositions: List(#(String, Json)),
+  )
+}
+
+pub fn material(events: List(Logged)) -> Material {
+  // A conversation import registers its source and its messages: two
+  // records from one event, each under its own type name.
+  let renamed =
+    list.flat_map(events, fn(e) {
+      case e.event_type {
+        "ConversationImported" ->
+          case get(e.payload, "source"), e.payload {
+            Ok(source), JObject(fields) -> [
+              Logged(..e, event_type: "SourceRegistered", payload: source),
+              Logged(..e, payload: JObject(list.filter(fields, fn(f) { f.0 != "source" }))),
+            ]
+            _, _ -> [e]
+          }
+        "SourceSpanAttached" ->
+          case get(e.payload, "span_id") {
+            Ok(JString(id)) -> [Logged(..e, aggregate_id: id)]
+            _ -> [e]
+          }
+        _ -> [e]
+      }
+    })
+  let sources = records(renamed, "source", "SourceRegistered", [])
+  let conversations = records(renamed, "conversation", "ConversationImported", [])
+  let spans = records(renamed, "span", "SourceSpanAttached", [])
+  let compositions =
+    records(renamed, "composition", "CompositionCreated", [
+      "CompositionItemAdded", "CompositionItemMoved", "CompositionItemRemoved", "CompositionItemAnnotated",
+      "CompositionItemPinned",
+    ])
+  let groups = [sources, conversations, spans, compositions]
+  Material(
+    sources: present(sources),
+    conversations: present(conversations),
+    spans: present(spans),
+    compositions: present(compositions),
+    applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
+    problems: groups
+      |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
+      |> list.sort(fn(x, y) { int.compare(x.0, y.0) }),
+  )
+}
+
+pub fn compare_material(state: Material, stored: StoredMaterial) -> List(String) {
+  list.flatten([
+    list.map(state.problems, fn(p) { p.1 }),
+    compare_records("source", state.sources, stored.sources),
+    compare_records("conversation", state.conversations, stored.conversations),
+    compare_records("span", state.spans, stored.spans),
+    compare_records("composition", state.compositions, stored.compositions),
+  ])
+}
+
+/// One composition event on its items: each carries the item as it now is
+/// and where it goes.
+fn apply_item(fields: List(#(String, Json)), e: Logged) -> Result(List(#(String, Json)), String) {
+  case get_list(fields, "items"), get(e.payload, "item"), get(e.payload, "version") {
+    Ok(items), Ok(item), Ok(version) -> {
+      let count = list.length(items)
+      let at = fn(key) {
+        case get(e.payload, key) {
+          Ok(json.JInt(n)) -> Ok(n)
+          _ -> Error("no " <> key <> " in the payload")
+        }
+      }
+      let within = fn(n, top) {
+        case n >= 1 && n <= top {
+          True -> Ok(n)
+          False -> Error("position " <> int.to_string(n) <> " is outside 1 to " <> int.to_string(top))
+        }
+      }
+      let next = case e.event_type {
+        "CompositionItemAdded" ->
+          at("position")
+          |> result_then(within(_, count + 1))
+          |> result_map(fn(n) { put_at(items, n, item) })
+        "CompositionItemMoved" ->
+          case at("from") |> result_then(within(_, count)), at("to") |> result_then(within(_, count)) {
+            Ok(from), Ok(to) -> Ok(put_at(drop_at(items, from), to, item))
+            Error(m), _ | _, Error(m) -> Error(m)
+          }
+        "CompositionItemRemoved" -> at("position") |> result_then(within(_, count)) |> result_map(drop_at(items, _))
+        _ ->
+          at("position")
+          |> result_then(within(_, count))
+          |> result_map(fn(n) { put_at(drop_at(items, n), n, item) })
+      }
+      case next {
+        Ok(rebuilt) -> Ok(set(set(fields, "items", JArray(rebuilt)), "version", version))
+        Error(message) -> Error(message)
+      }
+    }
+    _, _, _ -> Error("no item or version in the payload")
+  }
+}
+
+fn put_at(items: List(Json), position: Int, item: Json) -> List(Json) {
+  let #(before, after) = list.split(items, position - 1)
+  list.flatten([before, [item], after])
+}
+
+fn drop_at(items: List(Json), position: Int) -> List(Json) {
+  let #(before, after) = list.split(items, position - 1)
+  list.append(before, list.drop(after, 1))
+}
+
+fn result_then(r: Result(a, String), next: fn(a) -> Result(b, String)) -> Result(b, String) {
+  case r {
+    Ok(v) -> next(v)
+    Error(e) -> Error(e)
+  }
+}
+
+fn result_map(r: Result(a, String), f: fn(a) -> b) -> Result(b, String) {
+  case r {
+    Ok(v) -> Ok(f(v))
+    Error(e) -> Error(e)
+  }
+}
+
 pub fn codex(events: List(Logged)) -> Codex {
   let entities = records(events, "entity", "EntityCreated", ["EntityNamesChanged"])
   let relationships = records(events, "relationship", "RelationshipRecorded", ["RelationshipChanged", "RelationshipSuperseded"])
@@ -471,6 +618,11 @@ fn apply_record(
               Ok(set(f, "names", JArray(list.append(list.filter(names, fn(n) { !list.contains(removed, n) }), added))))
             _, _, _ -> Error("no added or removed names")
           }
+        "CompositionItemAdded"
+        | "CompositionItemMoved"
+        | "CompositionItemRemoved"
+        | "CompositionItemAnnotated"
+        | "CompositionItemPinned" -> apply_item(f, e)
         "RelationshipSuperseded" | "StatementSuperseded" ->
           set_from(f, e.payload, [#("superseded_by", "superseded_by"), #("revision", "revision")])
         _ ->

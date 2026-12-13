@@ -19,8 +19,9 @@ still holds the expected value, so a number is never used twice.
 ## Consequences
 
 Reads are fast because they use the current-state tables. `doctor
---replay` rebuilds artifacts, links, entities, relationships and statements
-from events and compares. Server
+--replay` rebuilds every record (artifacts, links, sources, conversations,
+spans, compositions, entities, relationships, statements) from events and
+compares. Server
 databases, graph stores and vector stores are left out of the first
 versions.
 
