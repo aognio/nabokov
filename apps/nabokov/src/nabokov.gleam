@@ -3336,6 +3336,7 @@ fn show_inbox(db: Connection, project: store.Project, a: Args) -> Result(String,
                 ])
               })),
             ),
+            #("opportunities", json.JArray(list.map(box.opportunities, opportunity.snapshot))),
             #("decided", json.JArray(list.map(box.decided, fn(p) { service.proposal_json(db, project, p) }))),
           ])))
         False -> {
@@ -3354,6 +3355,7 @@ fn show_inbox(db: Connection, project: store.Project, a: Args) -> Result(String,
                 "Candidates for canon",
                 list.map(box.candidates, fn(x) { artifact.alias(x) <> "  " <> x.title }),
               ),
+              part("Creative opportunities", list.map(box.opportunities, service.opportunity_line)),
               part("Decided recently", list.map(box.decided, fn(p) { service.proposal_line(db, project, p) })),
             ])
           case parts {

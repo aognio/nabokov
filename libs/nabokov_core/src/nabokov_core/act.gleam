@@ -412,8 +412,11 @@ pub fn catalog() -> List(Action) {
       reversibility: NothingToUndo,
       validation: "the suggestion names both artifacts and why",
       availability: Partial(
-        ["MCP action_propose (an AI client suggests it)", "the MCP prompt propose_connections"],
-        "Nabokov suggesting connections by itself waits for an AI provider (N11)",
+        [
+          "MCP action_propose (an AI client suggests it)", "the MCP prompt propose_connections",
+          "nabokov opportunity discover (fixed rules, no model)",
+        ],
+        "suggestions from a model's reading of the text wait for a real AI provider (N11.2)",
       ),
     ),
     Action(

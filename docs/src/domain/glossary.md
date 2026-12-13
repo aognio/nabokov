@@ -122,7 +122,7 @@ written for. See [Compatibility report](../glust/compatibility.md).
 
 **Inbox.** What waits for the author: proposals grouped as suggestions,
 research opportunities, inconsistencies and pending approvals, then canon
-candidates and recent decisions (FR-DEL-001). `nabokov inbox`.
+candidates, open creative opportunities and recent decisions (FR-DEL-001). `nabokov inbox`.
 
 **Link.** A typed, directed connection between two artifacts, such as
 `derived_from` or `contradicts`, with its own epistemic status.
@@ -136,6 +136,11 @@ candidates and recent decisions (FR-DEL-001). `nabokov inbox`.
 
 **Omission.** An item the context builder left out, with the reason
 (private, rejected, superseded, over the token budget).
+
+**Opportunity (creative).** Two artifacts that fixed rules found to share
+an entity, a source, a theme or a date, and that are not linked yet. It
+records why, what it might give, why it may be wrong and a next step, and
+waits in the inbox until the author accepts or dismisses it.
 
 **Port.** A small Rust function behind a Gleam `@external` declaration; the
 only place Rust code is written by hand.

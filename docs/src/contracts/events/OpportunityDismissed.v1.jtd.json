@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "description": "The author dismissed an opportunity, with a reason. The pair is not found again."
+  },
+  "properties": {
+    "opportunity_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "dismissed"
+          ]
+        },
+        "decision": {
+          "type": "string",
+          "metadata": {
+            "description": "why it was dismissed"
+          }
+        },
+        "decided_by": {
+          "type": "string",
+          "metadata": {
+            "description": "always author"
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

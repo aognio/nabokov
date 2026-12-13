@@ -419,6 +419,17 @@ nabokov candidate keep CND-000001 --title "The keeper"
 nabokov candidate discard CND-000002 --reason "already kept"
 ```
 
+`opportunity discover` pairs artifacts that share an entity, a source, a
+theme or a date and are not linked yet, with fixed rules and no model. Each
+pair waits in the inbox until the author accepts or dismisses it. See
+[creative opportunities](../../docs/src/nabokov/actions.md#creative-opportunities).
+
+```sh
+nabokov opportunity discover
+nabokov opportunity accept OPP-000001 --note "a pair for chapter 3"
+nabokov opportunity dismiss OPP-000002 --reason "a coincidence"
+```
+
 A plan runs several actions in order, and stops before a gated step until
 the author approves it. See
 [the act model](../../docs/src/nabokov/actions.md#plans).

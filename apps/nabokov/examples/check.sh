@@ -1338,6 +1338,7 @@ check "opportunity events" "$("$n" events --project Tide --db "$tmp/opp.db" | aw
   " 1 OpportunityAccepted; 1 OpportunityDismissed; 3 OpportunityFound;"
 check "doctor checks opportunities against events" "$("$n" doctor --db "$tmp/opp.db" | grep -c '^ok    opportunit')" 2
 check "replay rebuilds opportunities" "$("$n" doctor --replay --db "$tmp/opp.db" | grep -c '^ok    replay.* 3 opportunities)')" 1
+check "open opportunities wait in the inbox" "$("$n" inbox "${opp[@]}" | sed -n '/^Creative opportunities/,/^[A-Z]/p' | grep -o 'OPP-[0-9]*')" "OPP-000003"
 "$n" autonomy set manual --reason "drafting alone" "${opp[@]}" >/dev/null
 check "a manual project refuses an agent's discovery" "$(code "$n" opportunity discover --as agent:helper "${opp[@]}")" 1
 "$n" export "$tmp/exp-opp" "${opp[@]}" >/dev/null

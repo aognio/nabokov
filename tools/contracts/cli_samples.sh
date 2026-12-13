@@ -145,6 +145,14 @@ j candidate_get candidate get CND-000001
 j candidate_get@kept candidate keep CND-000001
 q candidate discard CND-000002 --reason "not needed"
 j candidate_get@discarded candidate get CND-000002
+# Creative opportunities (N11.5): one pair by theme and date, then decisions.
+q add --kind idea --title "Unsent letters" --content "A drawer of letters never sent." --tag theme:loss --date fictional:1999
+j opportunity_discover opportunity discover
+j opportunity_list opportunity list
+j opportunity_get opportunity get OPP-000001
+j inbox@opportunities inbox
+j opportunity_get@accepted opportunity accept OPP-000001 --note "a pair for the ferry chapter"
+j opportunity_discover@none opportunity discover
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

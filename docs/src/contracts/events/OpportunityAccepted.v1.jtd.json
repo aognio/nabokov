@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "description": "The author accepted an opportunity, with an optional note. Nothing is linked by this."
+  },
+  "properties": {
+    "opportunity_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "accepted"
+          ]
+        },
+        "decision": {
+          "type": "string",
+          "metadata": {
+            "description": "the author's note; may be empty"
+          }
+        },
+        "decided_by": {
+          "type": "string",
+          "metadata": {
+            "description": "always author"
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

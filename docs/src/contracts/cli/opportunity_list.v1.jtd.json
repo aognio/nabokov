@@ -1,0 +1,149 @@
+{
+  "metadata": {
+    "description": "`nabokov opportunity list --json`: opportunities in number order"
+  },
+  "elements": {
+    "properties": {
+      "opportunity_id": {
+        "type": "string"
+      },
+      "number": {
+        "type": "int32"
+      },
+      "alias": {
+        "type": "string",
+        "metadata": {
+          "description": "OPP-000001"
+        }
+      },
+      "artifacts": {
+        "elements": {
+          "properties": {
+            "artifact_id": {
+              "type": "string"
+            },
+            "alias": {
+              "type": "string",
+              "metadata": {
+                "description": "SCN-000001"
+              }
+            },
+            "title": {
+              "type": "string",
+              "metadata": {
+                "description": "the title when it was found"
+              }
+            }
+          }
+        },
+        "metadata": {
+          "description": "the two artifacts, in the order they were found; always two"
+        }
+      },
+      "bases": {
+        "elements": {
+          "properties": {
+            "mechanism": {
+              "enum": [
+                "overlapping_dates",
+                "shared_entity",
+                "shared_reference",
+                "shared_theme"
+              ],
+              "metadata": {
+                "description": "which fixed rule found it (FR-DEL-003)"
+              }
+            },
+            "key": {
+              "type": "string",
+              "metadata": {
+                "description": "what is shared: an entity or source id, a theme, or a date dimension"
+              }
+            },
+            "label": {
+              "type": "string",
+              "metadata": {
+                "description": "how to show it, such as theme:loss or Marek (CHR-000001)"
+              }
+            }
+          }
+        },
+        "metadata": {
+          "description": "what the two share, each found by one rule"
+        }
+      },
+      "score": {
+        "type": "int32",
+        "metadata": {
+          "description": "entities and sources count 2, themes and dates 1; at least 2"
+        }
+      },
+      "explanation": {
+        "type": "string",
+        "metadata": {
+          "description": "why the two were paired, in words"
+        }
+      },
+      "benefit": {
+        "type": "string",
+        "metadata": {
+          "description": "what pairing them might give the work"
+        }
+      },
+      "uncertainty": {
+        "type": "string",
+        "metadata": {
+          "description": "why the pairing may be wrong"
+        }
+      },
+      "next_action": {
+        "enum": [
+          "suggest_connection"
+        ],
+        "metadata": {
+          "description": "the action this suggests"
+        }
+      },
+      "next_step": {
+        "type": "string",
+        "metadata": {
+          "description": "what the author could do next, in words; nothing is done for them"
+        }
+      },
+      "status": {
+        "enum": [
+          "accepted",
+          "dismissed",
+          "open"
+        ]
+      },
+      "decision": {
+        "type": "string",
+        "metadata": {
+          "description": "the note when accepted or the reason when dismissed; empty while open"
+        }
+      },
+      "decided_by": {
+        "type": "string",
+        "metadata": {
+          "description": "always author once decided; empty while open"
+        }
+      },
+      "revision": {
+        "type": "int32"
+      },
+      "created_by": {
+        "type": "string",
+        "metadata": {
+          "description": "who ran the discovery"
+        }
+      },
+      "created_at": {
+        "type": "string"
+      },
+      "updated_at": {
+        "type": "string"
+      }
+    }
+  }
+}

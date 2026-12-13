@@ -71,7 +71,7 @@ widen "author only"; see [agent autonomy](../design/autonomy.md).
 | `detect_inconsistency` | Find material that disagrees: dates, statements, canon. | epistemic | author or agent | partial: nabokov contradictions; MCP contradictions_list; nabokov doctor (integrity). Not yet: it finds contradictions between statements; contradictions inside artifact text need a model |
 | `propose_composition` | Put artifacts in an order, as a scene, chapter or other composition. | pragmatic | author or agent | available: nabokov composition create; nabokov composition add; MCP composition_create; MCP composition_add_item |
 | `build_context` | Gather what a writing task needs into a ranked package within a token budget. | epistemic | author or agent | available: nabokov context build; MCP context_build; the context inspector page |
-| `suggest_connection` | Propose a link between two artifacts that are not yet linked. | epistemic | agent needs approval | partial: MCP action_propose (an AI client suggests it); the MCP prompt propose_connections. Not yet: Nabokov suggesting connections by itself waits for an AI provider (N11) |
+| `suggest_connection` | Propose a link between two artifacts that are not yet linked. | epistemic | agent needs approval | partial: MCP action_propose (an AI client suggests it); the MCP prompt propose_connections; nabokov opportunity discover (fixed rules, no model). Not yet: suggestions from a model's reading of the text wait for a real AI provider (N11.2) |
 | `request_approval` | Ask the author to decide something, such as making an artifact canon. | pragmatic | author or agent | available: nabokov canon REF candidate; MCP artifact_set_canon (candidate); nabokov action propose; MCP action_propose |
 | `promote_to_canon` | Approve an artifact as canon. Only the author decides this. | pragmatic | author only | available: nabokov canon REF approved |
 
@@ -100,7 +100,8 @@ author has allowed AI tools to read it (FR-AUT-005).
 
 The inbox (FR-DEL-001) groups what is pending: suggestions, research
 opportunities, inconsistencies and pending approvals, then the canon
-candidates and what was decided recently.
+candidates, the open [creative opportunities](#creative-opportunities) and
+what was decided recently.
 
 ## Runs
 
@@ -196,6 +197,43 @@ nabokov candidate discard CND-000002 --reason "already kept"
 - The offline mock finds nothing on its own. For tests and demos it can be
   given scripted replies, as described on
   [AI providers](../design/providers.md#scripted-mock-replies).
+
+### Creative opportunities
+
+`opportunity discover` (FR-DEL-002, FR-DEL-003) looks for pairs of
+artifacts that are not linked yet but share something, with fixed rules and
+no model:
+
+- the same entity mentioned in both (counts 2);
+- the same source, through spans (counts 2);
+- the same `theme:` tag (counts 1);
+- dates of the same kind, historical or fictional, that overlap (counts 1).
+
+A pair needs a score of 2 or more, so a theme alone is not enough, but a
+theme and a date are. Each pair is recorded as an open opportunity
+(`OPP-000001`) with why it was found, what it might give the work, why it
+may be wrong, and a next step in words. Nothing is linked for the author.
+
+```sh
+nabokov opportunity discover
+nabokov opportunity get OPP-000001
+nabokov opportunity accept OPP-000001 --note "a pair for chapter 3"
+nabokov opportunity dismiss OPP-000002 --reason "a coincidence"
+```
+
+- A pair is found only once, so a dismissed pair does not come back.
+  Linked pairs, rejected and superseded canon are left out.
+- A theme, entity or source shared by more than 25 artifacts is too common
+  to say anything; discover names it and leaves it out. At most 50 pairs
+  are recorded per run, best first; run it again for the rest.
+- An AI client may run discover unless the project is manual, and it does
+  not see private material unless the author allows it. Only the author
+  accepts or dismisses; dismissing needs a reason.
+- Open opportunities wait in the inbox. `opportunity list` takes
+  `--status` (open, accepted or dismissed) and `--about ART`. Doctor checks
+  them against their events, replay rebuilds them, and export writes
+  `opportunities.jsonl` (a pair with private material is left out of a
+  public export).
 
 ## Plans
 

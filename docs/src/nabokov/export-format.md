@@ -32,6 +32,7 @@ DIR/
   plans.jsonl          plans: runs in order with approval gates
   feedback.jsonl       the author's feedback on what AI tools suggested
   candidates.jsonl     what a model found in conversations, and the author's decisions
+  opportunities.jsonl  pairs of artifacts fixed rules found, and the author's decisions
   events.jsonl         the append-only log of every change
 ```
 
@@ -227,6 +228,20 @@ imported conversation (FR-AI-005). Fields: `candidate_id`, `number`,
 reason when discarded, or empty), `decided_by`, `revision`, `created_by`,
 `created_at`, `updated_at`. With `--exclude-private`, a candidate kept as a
 private artifact is left out.
+
+## opportunities.jsonl
+
+Ordered by number. One line for each creative opportunity: two artifacts
+that fixed rules found to share something (FR-DEL-002, FR-DEL-003).
+Fields: `opportunity_id`, `number`, `alias` (such as `OPP-000001`),
+`artifacts` (the two, each with `artifact_id`, `alias` and `title` as they
+were when found), `bases` (each with `mechanism`: `shared_entity`,
+`shared_reference`, `shared_theme` or `overlapping_dates`, a `key` and a
+`label`), `score`, `explanation`, `benefit`, `uncertainty`, `next_action`,
+`next_step`, `status` (`open`, `accepted` or `dismissed`), `decision` (the
+note or the reason, or empty), `decided_by`, `revision`, `created_by`,
+`created_at`, `updated_at`. With `--exclude-private`, a pair with a private
+artifact is left out.
 
 ## events.jsonl
 

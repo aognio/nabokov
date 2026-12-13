@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 22. The migrations, in order:
+Schema version 23. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -38,6 +38,7 @@ Schema version 22. The migrations, in order:
 | 20 | feedback on suggestions |
 | 21 | runs that call a model |
 | 22 | extraction candidates |
+| 23 | creative opportunities |
 
 ## Tables
 
@@ -69,7 +70,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0, last_candidate_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0, last_candidate_number INTEGER NOT NULL DEFAULT 0, last_opportunity_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -677,6 +678,42 @@ CREATE TABLE candidates (
 );
 CREATE INDEX candidates_status ON candidates(project_id, status);
 CREATE INDEX candidates_source ON candidates(source_id);
+```
+
+### `opportunities`
+
+Creative opportunities (FR-DEL-002, FR-DEL-003): pairs of artifacts that fixed rules found to share an entity, a source, a theme or a date (`bases`, a JSON list of `mechanism`, `key` and `label`; `score` weighs entities and sources 2, themes and dates 1). The pair is copied with its aliases and titles as they were (`first_*`, `second_*`), with an `explanation`, a `benefit`, an `uncertainty`, the suggested `next_action` and a `next_step` in words. `status` is open until the author accepts (`decision` holds an optional note) or dismisses it (`decision` holds the reason). A pair is found only once.
+
+```sql
+CREATE TABLE opportunities (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  first_id TEXT NOT NULL REFERENCES artifacts(id),
+  first_alias TEXT NOT NULL,
+  first_title TEXT NOT NULL,
+  second_id TEXT NOT NULL REFERENCES artifacts(id),
+  second_alias TEXT NOT NULL,
+  second_title TEXT NOT NULL,
+  bases TEXT NOT NULL CHECK (json_valid(bases) AND json_type(bases) = 'array'),
+  score INTEGER NOT NULL CHECK (score >= 2),
+  explanation TEXT NOT NULL,
+  benefit TEXT NOT NULL,
+  uncertainty TEXT NOT NULL,
+  next_action TEXT NOT NULL,
+  next_step TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'accepted', 'dismissed')),
+  decision TEXT NOT NULL,
+  decided_by TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (first_id <> second_id),
+  UNIQUE (project_id, number),
+  UNIQUE (project_id, first_id, second_id)
+);
+CREATE INDEX opportunities_status ON opportunities(project_id, status);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

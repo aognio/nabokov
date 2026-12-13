@@ -4456,7 +4456,12 @@ pub fn proposal_line(db: Connection, project: Project, p: Proposal) -> String {
 /// The deliberation inbox (FR-DEL-001): pending proposals by section, the
 /// artifacts marked candidate for canon, and the latest decisions.
 pub type Inbox {
-  Inbox(sections: List(#(proposal.Section, List(Proposal))), candidates: List(Artifact), decided: List(Proposal))
+  Inbox(
+    sections: List(#(proposal.Section, List(Proposal))),
+    candidates: List(Artifact),
+    opportunities: List(Opportunity),
+    decided: List(Proposal),
+  )
 }
 
 /// How many decided proposals the inbox shows, newest first.
@@ -4467,6 +4472,7 @@ pub fn inbox(db: Connection, project: Project) -> Result(Inbox, Failure) {
   use candidates <- then(
     list_artifacts(db, project, filter.Filter(..filter.everything(), canon: Some(kinds.Candidate))),
   )
+  use open <- then(store.list_opportunities(db, project.id, "open", "") |> storage)
   let pending = list.filter(all, fn(p) { p.status == proposal.Pending })
   let decided =
     all
@@ -4481,6 +4487,7 @@ pub fn inbox(db: Connection, project: Project) -> Result(Inbox, Failure) {
       }
     }),
     candidates: candidates,
+    opportunities: open,
     decided: decided,
   ))
 }
