@@ -29,6 +29,7 @@ import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
 import nabokov_core/opportunity.{type Opportunity}
 import nabokov_core/subscription.{type Subscription}
+import nabokov_core/inference.{type Inference}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1576,6 +1577,21 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "inference numbers within counter",
+      "SELECT count(*) FROM author_inferences x JOIN counters c ON c.project_id = x.project_id WHERE x.number > c.last_inference_number",
+      "inferences above their project's counter",
+    ),
+    zero(
+      db,
+      "inferences match events",
+      "SELECT (SELECT count(*) FROM author_inferences x WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = x.id AND e.event_type = 'AuthorInferenceRecorded'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'AuthorInferenceRecorded' AND NOT EXISTS (SELECT 1 FROM author_inferences x WHERE x.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM author_inferences x WHERE x.revision <> (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = x.id))"
+        <> " + (SELECT count(*) FROM author_inferences x WHERE (x.status = 'confirmed') <> (x.confirmed_as IS NOT NULL))",
+      "inferences without their AuthorInferenceRecorded event (or the other way round), whose revision differs from their events, or confirmed without the item they became (or the other way round)",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2397,6 +2413,15 @@ pub fn export_lines(
         <> " 'created_at', x.created_at, 'updated_at', x.updated_at)"
         <> " FROM opportunities x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
         <> " WHERE p.value = x.first_id OR p.value = x.second_id) ORDER BY x.number",
+      )
+    "author_inferences.jsonl" ->
+      Ok(
+        "SELECT json_object('inference_id', x.id, 'number', x.number, 'alias', printf('INF-%06d', x.number),"
+        <> " 'kind', x.kind, 'text', x.text, 'scope', x.scope, 'evidence', json(x.evidence), 'differs_from', json(x.differs_from),"
+        <> " 'status', x.status, 'reason', x.reason, 'confirmed_as', json(x.confirmed_as), 'revision', x.revision,"
+        <> " 'created_by', x.created_by, 'created_at', x.created_at, 'updated_at', x.updated_at)"
+        <> " FROM author_inferences x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
+        <> " JOIN json_each(x.evidence) v ON json_extract(v.value, '$.id') = p.value) ORDER BY x.number",
       )
     "subscriptions.jsonl" ->
       Ok(
@@ -5100,6 +5125,258 @@ pub fn list_opportunities(db: Connection, project_id: String, status: String, ar
     )
   {
     Ok(rows) -> list.try_map(rows, opportunity_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Inferred author preferences (N11.4, FR-AUT-002) ------------------------------
+
+const inference_columns = "id, project_id, number, kind, text, scope, evidence, differs_from, status, reason, confirmed_as, revision, created_by, created_at, updated_at"
+
+fn inference_values(i: Inference) -> List(Value) {
+  [
+    Text(i.id),
+    Text(i.project_id),
+    Int(i.number),
+    Text(author.kind_code(i.kind)),
+    Text(i.text),
+    Text(i.scope),
+    Text(json.to_string(json.JArray(list.map(i.evidence, inference.evidence_to_json)))),
+    Text(json.to_string(inference.refs_to_json(i.differs_from))),
+    Text(inference.status_code(i.status)),
+    Text(i.reason),
+    case i.confirmed_as {
+      Some(r) -> Text(json.to_string(inference.ref_to_json(r)))
+      None -> Null
+    },
+    Int(i.revision),
+    Text(i.created_by),
+    Text(i.created_at),
+    Text(i.updated_at),
+  ]
+}
+
+/// Record an inference with the next number. `build` gets the number.
+pub fn record_inference(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Inference, DomainEvent), String),
+) -> Result(Inference, String) {
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_inference_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(i, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_inference_number = ? WHERE project_id = ?", [
+                  Int(i.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO author_inferences (" <> inference_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  inference_values(i),
+                ),
+              )
+              use _ <- sql_then(append(tx, evt))
+              Ok(i)
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case outcome {
+    Ok(i) -> Ok(i)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn update_inference(tx: Connection, i: Inference, evt: DomainEvent) -> Result(Nil, glust_sqlite.SqlError) {
+  use _ <- sql_then(
+    glust_sqlite.execute(
+      tx,
+      "UPDATE author_inferences SET kind = ?, text = ?, scope = ?, differs_from = ?, status = ?, reason = ?, confirmed_as = ?,"
+        <> " revision = ?, updated_at = ? WHERE id = ? AND revision = ?",
+      [
+        Text(author.kind_code(i.kind)),
+        Text(i.text),
+        Text(i.scope),
+        Text(json.to_string(inference.refs_to_json(i.differs_from))),
+        Text(inference.status_code(i.status)),
+        Text(i.reason),
+        case i.confirmed_as {
+          Some(r) -> Text(json.to_string(inference.ref_to_json(r)))
+          None -> Null
+        },
+        Int(i.revision),
+        Text(i.updated_at),
+        Text(i.id),
+        Int(i.revision - 1),
+      ],
+    ),
+  )
+  append(tx, evt) |> result_nil_sql
+}
+
+/// Save a changed, rejected or revoked inference and its event.
+pub fn save_inference(db: Connection, i: Inference, evt: DomainEvent) -> Result(Nil, String) {
+  case glust_sqlite.transaction(db, fn(tx) { update_inference(tx, i, evt) }) {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Confirm an inference: record the confirmed author item it becomes and
+/// mark the inference confirmed, in one transaction. `build` gets the
+/// author item's number.
+pub fn confirm_inference(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(author.Item, DomainEvent, Inference, DomainEvent), String),
+) -> Result(#(author.Item, Inference), String) {
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_author_item_number FROM counters WHERE project_id = ?", [Text(project_id)])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(item, item_evt, i, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_author_item_number = ? WHERE project_id = ?", [
+                  Int(item.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO author_items (id, project_id, number, kind, text, scope, removed, revision, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(item.id),
+                    Text(item.project_id),
+                    Int(item.number),
+                    Text(author.kind_code(item.kind)),
+                    Text(item.text),
+                    Text(item.scope),
+                    maybe_text(item.removed),
+                    Int(item.revision),
+                    Text(item.created_by),
+                    Text(item.created_at),
+                    Text(item.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(append(tx, item_evt))
+              use _ <- sql_then(update_inference(tx, i, evt))
+              Ok(#(item, i))
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case outcome {
+    Ok(pair) -> Ok(pair)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn inference_of_row(row: List(Value)) -> Result(Inference, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(kind),
+      Text(t),
+      Text(scope),
+      Text(evidence),
+      Text(differs),
+      Text(status),
+      Text(reason),
+      confirmed,
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] -> {
+      let ev = case json_bridge.parse(evidence) {
+        Ok(json.JArray(items)) -> list.try_map(items, inference.evidence_from_json)
+        _ -> Error("evidence is not a list")
+      }
+      let df = case json_bridge.parse(differs) {
+        Ok(json.JArray(items)) -> list.try_map(items, inference.ref_from_json)
+        _ -> Error("differs_from is not a list")
+      }
+      let ca = case confirmed {
+        Null -> Ok(None)
+        Text(c) ->
+          case json_bridge.parse(c) {
+            Ok(v) -> result.map(inference.ref_from_json(v), Some)
+            Error(_) -> Error("confirmed_as is not JSON")
+          }
+        _ -> Error("confirmed_as is malformed")
+      }
+      case author.parse_kind(kind), ev, df, ca, inference.parse_status(status) {
+        Ok(k), Ok(e), Ok(d), Ok(c), Ok(st) ->
+          Ok(inference.Inference(
+            id: id,
+            project_id: project_id,
+            number: number,
+            kind: k,
+            text: t,
+            scope: scope,
+            evidence: e,
+            differs_from: d,
+            status: st,
+            reason: reason,
+            confirmed_as: c,
+            revision: revision,
+            created_by: created_by,
+            created_at: created_at,
+            updated_at: updated_at,
+          ))
+        _, _, _, _, _ -> Error("a stored inference is malformed")
+      }
+    }
+    _ -> Error("unexpected row in author_inferences")
+  }
+}
+
+pub fn get_inference(db: Connection, project_id: String, reference: Reference) -> Result(Inference, String) {
+  let #(where, value, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), inference.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> inference_columns <> " FROM author_inferences WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      value,
+    ])
+  {
+    Ok([row]) -> inference_of_row(row)
+    Ok(_) -> Error("no inference " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's inferences in number order; `status` "" for all.
+pub fn list_inferences(db: Connection, project_id: String, status: String) -> Result(List(Inference), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> inference_columns <> " FROM author_inferences WHERE project_id = ?1 AND (?2 = '' OR status = ?2) ORDER BY number",
+      [Text(project_id), Text(status)],
+    )
+  {
+    Ok(rows) -> list.try_map(rows, inference_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }

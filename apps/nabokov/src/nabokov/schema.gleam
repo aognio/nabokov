@@ -31,6 +31,7 @@ pub fn migrations() -> List(Migration) {
     Migration(22, "extraction candidates", migration_0022),
     Migration(23, "creative opportunities", migration_0023),
     Migration(24, "subscriptions", migration_0024),
+    Migration(25, "inferred author preferences", migration_0025),
   ]
 }
 
@@ -557,6 +558,29 @@ CREATE INDEX plans_status ON plans(project_id, status);
 
 /// N11.5 (FR-DEL-002, FR-DEL-003): pairs of artifacts found by fixed rules,
 /// held for the author to accept or dismiss. `bases` is a JSON array.
+const migration_0025 = "
+ALTER TABLE counters ADD COLUMN last_inference_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE author_inferences (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('preference', 'current_intention', 'long_term_intention', 'constraint')),
+  text TEXT NOT NULL CHECK (length(text) > 0),
+  scope TEXT NOT NULL,
+  evidence TEXT NOT NULL CHECK (json_valid(evidence) AND json_type(evidence) = 'array' AND json_array_length(evidence) > 0),
+  differs_from TEXT NOT NULL CHECK (json_valid(differs_from) AND json_type(differs_from) = 'array'),
+  status TEXT NOT NULL CHECK (status IN ('held', 'confirmed', 'rejected', 'revoked')),
+  reason TEXT NOT NULL,
+  confirmed_as TEXT CHECK (confirmed_as IS NULL OR json_valid(confirmed_as)),
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX author_inferences_status ON author_inferences(project_id, status);
+"
+
 const migration_0024 = "
 ALTER TABLE counters ADD COLUMN last_subscription_number INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE counters ADD COLUMN last_evaluated_seq INTEGER NOT NULL DEFAULT 0;

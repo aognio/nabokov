@@ -7,6 +7,7 @@ import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import glust_fs
 import glust_hash
@@ -30,6 +31,7 @@ import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
 import nabokov_core/opportunity.{type Opportunity}
 import nabokov_core/subscription.{type Subscription}
+import nabokov_core/inference.{type Inference}
 import jtd
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
@@ -1282,13 +1284,16 @@ pub fn build_context(db: Connection, project: Project, ask: ContextAsk) -> Resul
     })
     |> result_map_failure(list.flatten),
   )
-  context.build(
+  use confirmed <- then(store.list_author_items(db, project.id, None, False) |> storage)
+  use inferred <- then(store.list_inferences(db, project.id, "held") |> storage)
+  context.build_with_author(
     context.Request(ask.objective, ask.max_tokens, ask.include_private),
     project.name,
     size,
     candidates,
     links,
     list.unique(references),
+    inference.author_model(confirmed, inferred),
   )
   |> as_usage
 }
@@ -1523,9 +1528,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.candidates))
                 <> " candidates, "
                 <> int.to_string(list.length(stored.opportunities))
-                <> " opportunities and "
+                <> " opportunities, "
                 <> int.to_string(list.length(stored.subscriptions))
-                <> " subscriptions)",
+                <> " subscriptions and "
+                <> int.to_string(list.length(stored.inferences))
+                <> " inferences)",
               )
             differences ->
               store.Fault(
@@ -1568,6 +1575,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use found <- result_try(store.list_candidates(db, p.id, "", ""))
       use chances <- result_try(store.list_opportunities(db, p.id, "", ""))
       use watching <- result_try(store.list_subscriptions(db, p.id, "", ""))
+      use guesses <- result_try(store.list_inferences(db, p.id, ""))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
@@ -1580,7 +1588,11 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         list.map(given, fn(x) { #(x.id, feedback.snapshot(x)) }),
         list.map(found, fn(x) { #(x.id, candidate.snapshot(x)) }),
         list.map(chances, fn(x) { #(x.id, opportunity.snapshot(x)) }),
-        list.map(watching, fn(x) { #(x.id, subscription.snapshot(x)) }),
+        // Rust gives tuples Debug and PartialEq only up to 12 fields (G0.103).
+        #(
+          list.map(watching, fn(x) { #(x.id, subscription.snapshot(x)) }),
+          list.map(guesses, fn(x) { #(x.id, inference.snapshot(x)) }),
+        ),
       ))
     }),
   )
@@ -1596,7 +1608,8 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     feedback: list.flat_map(parts, fn(p) { p.8 }),
     candidates: list.flat_map(parts, fn(p) { p.9 }),
     opportunities: list.flat_map(parts, fn(p) { p.10 }),
-    subscriptions: list.flat_map(parts, fn(p) { p.11 }),
+    subscriptions: list.flat_map(parts, fn(p) { { p.11 }.0 }),
+    inferences: list.flat_map(parts, fn(p) { { p.11 }.1 }),
   ))
 }
 
@@ -4873,6 +4886,177 @@ pub fn cancel_subscription(db: Connection, project: Project, reference: String, 
       }
   })
   store.save_subscription(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+}
+
+// Inferred author preferences (N11.4, FR-AUT-002, FR-AUT-003) -----------------
+
+/// One piece of evidence by reference: `FBK-`, `PRP-` and `RUN-` name
+/// feedback, a proposal or a run; anything else is an artifact.
+fn evidence_of(db: Connection, project: Project, reference: String) -> Result(inference.Evidence, Failure) {
+  let r = string.trim(reference)
+  let head = string.uppercase(case string.split(r, "-") {
+    [p, _, ..] -> p
+    _ -> ""
+  })
+  case head {
+    "FBK" -> find_feedback(db, project, r) |> then(fn(f) { Ok(inference.Evidence("feedback", f.id, feedback.alias(f))) })
+    "PRP" -> find_proposal(db, project, r) |> then(fn(x) { Ok(inference.Evidence("proposal", x.id, proposal.alias(x))) })
+    "RUN" -> find_run(db, project, r) |> then(fn(x) { Ok(inference.Evidence("run", x.id, execution.alias(x))) })
+    _ -> find(db, project, r) |> then(fn(a) { Ok(inference.Evidence("artifact", a.id, artifact.alias(a))) })
+  }
+}
+
+fn item_refs(db: Connection, project: Project, references: List(String)) -> Result(List(inference.ItemRef), Failure) {
+  list.try_map(references, fn(r) {
+    use item <- then(find_author_item(db, project, r))
+    case author.is_removed(item) {
+      True -> Error(Refused(author.alias(item) <> " was removed; an inference cannot differ from it"))
+      False -> Ok(inference.ItemRef(item.id, author.alias(item)))
+    }
+  })
+}
+
+fn inference_rule(outcome: Result(a, String)) -> Result(a, Failure) {
+  case outcome {
+    Ok(v) -> Ok(v)
+    Error(message) ->
+      case
+        string.contains(message, "needs a reason") || string.contains(message, "longer than")
+        || string.starts_with(message, "an inference needs") || string.starts_with(message, "unknown")
+        || string.starts_with(message, "an inference names at most")
+      {
+        True -> Error(Usage(message))
+        False -> Error(Refused(message))
+      }
+  }
+}
+
+/// Record an inference about the author, with its evidence (an AI tool or
+/// the program, never the author).
+pub fn infer_preference(
+  db: Connection,
+  project: Project,
+  kind: String,
+  item_text: String,
+  scope: String,
+  evidence: List(String),
+  differs_from: List(String),
+  ctx: Context,
+) -> Result(Inference, Failure) {
+  use k <- then(author.parse_kind(kind) |> usage_error)
+  use level <- then(store.autonomy_level(db, project.id) |> storage)
+  use _ <- then(case ctx.actor {
+    // The author's own word goes in author add; infer says so below.
+    kinds.Author -> Ok(Nil)
+    _ -> autonomy.may_propose(level, ctx.actor) |> refused
+  })
+  use ev <- then(list.try_map(evidence, evidence_of(db, project, _)))
+  use _ <- then(case ctx.actor {
+    kinds.Author -> Ok(Nil)
+    _ -> {
+      use allowed <- then(agents_may_read_private(db, project))
+      use private <- then(private_ids(db, project))
+      case allowed || !list.any(ev, fn(e) { e.kind == "artifact" && list.contains(private, e.id) }) {
+        True -> Ok(Nil)
+        False ->
+          Error(Refused(
+            "a piece of evidence is private material, and the author has not allowed AI tools to read it (FR-AUT-005)",
+          ))
+      }
+    }
+  })
+  use refs <- then(item_refs(db, project, differs_from))
+  use rejected <- then(store.list_inferences(db, project.id, "rejected") |> storage)
+  let rejected = list.map(rejected, fn(r) { #(inference.alias(r), r.text, r.reason) })
+  // Check the rules first, so a refusal uses no number.
+  use _ <- then(inference.infer(ctx, project.id, 0, k, item_text, scope, ev, refs, rejected, "", "") |> inference_rule)
+  store.record_inference(db, project.id, fn(number) {
+    inference.infer(ctx, project.id, number, k, item_text, scope, ev, refs, rejected, glust_uuid.v7(), glust_uuid.v7())
+  })
+  |> storage
+}
+
+pub fn find_inference(db: Connection, project: Project, reference: String) -> Result(Inference, Failure) {
+  use r <- then(inference.parse_reference(reference) |> usage_error)
+  store.get_inference(db, project.id, r) |> refused
+}
+
+/// A project's inferences; `status` a code or "" for all.
+pub fn list_inferences(db: Connection, project: Project, status: String) -> Result(List(Inference), Failure) {
+  use wanted <- then(case string.trim(status) {
+    "" -> Ok("")
+    code -> inference.parse_status(code) |> usage_error |> then(fn(s) { Ok(inference.status_code(s)) })
+  })
+  store.list_inferences(db, project.id, wanted) |> storage
+}
+
+/// The author edits a held inference. `differs_from` None keeps it as it
+/// is; Some([]) clears it.
+pub fn change_inference(
+  db: Connection,
+  project: Project,
+  reference: String,
+  kind: Option(String),
+  item_text: Option(String),
+  scope: Option(String),
+  differs_from: Option(List(String)),
+  ctx: Context,
+) -> Result(Inference, Failure) {
+  use i <- then(find_inference(db, project, reference))
+  use k <- then(case kind {
+    Some(code) -> author.parse_kind(code) |> usage_error |> then(fn(k) { Ok(Some(k)) })
+    None -> Ok(None)
+  })
+  use d <- then(case differs_from {
+    Some(refs) -> item_refs(db, project, refs) |> then(fn(r) { Ok(Some(r)) })
+    None -> Ok(None)
+  })
+  use #(next, evt) <- then(
+    inference.change(ctx, i, inference.Change(k, item_text, scope, d), glust_uuid.v7()) |> inference_rule,
+  )
+  store.save_inference(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+}
+
+pub fn reject_inference(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Inference, Failure) {
+  use i <- then(find_inference(db, project, reference))
+  use #(next, evt) <- then(inference.reject(ctx, i, reason, glust_uuid.v7()) |> inference_rule)
+  store.save_inference(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+}
+
+pub fn revoke_inference(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Inference, Failure) {
+  use i <- then(find_inference(db, project, reference))
+  use #(next, evt) <- then(inference.revoke(ctx, i, reason, glust_uuid.v7()) |> inference_rule)
+  store.save_inference(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+}
+
+/// The author confirms an inference: it becomes a confirmed author item in
+/// the author's name, with the inference's kind, text and scope.
+pub fn confirm_inference(db: Connection, project: Project, reference: String, ctx: Context) -> Result(#(author.Item, Inference), Failure) {
+  use i <- then(find_inference(db, project, reference))
+  // Check the rules first.
+  use _ <- then(inference.confirm(ctx, i, inference.ItemRef("", ""), "") |> inference_rule)
+  store.confirm_inference(db, project.id, fn(number) {
+    let item_id = glust_uuid.v7()
+    use #(item, item_evt) <- result.try(author.record(ctx, project.id, number, i.kind, i.text, i.scope, item_id, glust_uuid.v7()))
+    use #(next, evt) <- result.try(inference.confirm(ctx, i, inference.ItemRef(item_id, author.alias(item)), glust_uuid.v7()))
+    Ok(#(item, item_evt, next, evt))
+  })
+  |> storage
+}
+
+/// `INF-000001  held       preference (dialogue): Short chapters`
+pub fn inference_line(i: Inference) -> String {
+  inference.alias(i)
+  <> "  "
+  <> string.pad_end(inference.status_code(i.status), 10, " ")
+  <> " "
+  <> string.replace(author.kind_code(i.kind), "_", " ")
+  <> case i.scope {
+    "" -> ""
+    s -> " (" <> s <> ")"
+  }
+  <> ": "
+  <> i.text
 }
 
 /// The shared runtime (spec §20): read the events since it last looked,

@@ -41,6 +41,7 @@ import nabokov_core/json as nabokov_json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
 import nabokov_core/privacy
+import nabokov_core/inference
 import nabokov_core/proposal
 import nabokov_core/relationship
 import nabokov_core/statement
@@ -556,6 +557,21 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
         ["project", "action", "motivation"],
       ),
     ),
+    ToolSpec(
+      name: "author_infer",
+      description: "Record a hypothesis about the author (FR-AUT-002): a preference, intention or constraint you inferred from their work, with the evidence it rests on. It is kept apart from what the author said, shown to them as not confirmed, and never overrides a confirmed item (FR-AUT-003): if it differs from one, name it in differs_from and it is left out of context packages while that item holds. Only the author confirms, edits or rejects it; you may revoke your own. A text the author already rejected is refused. Evidence that is private material is refused unless the author has allowed AI tools to read it.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("text", string_schema("What you infer about the author, up to 1000 characters.")),
+          #("evidence", string_array_schema("What it rests on: artifacts by alias, number or id, or feedback (FBK-000001), proposals (PRP-000001) or runs (RUN-000001). At least 1, at most 20.")),
+          #("kind", string_schema("preference, current_intention, long_term_intention or constraint. Default preference.")),
+          #("scope", string_schema("Where it applies, such as dialogue or chapter 3. Default: the whole work.")),
+          #("differs_from", string_array_schema("Confirmed author items (AUT-000001) it differs from. At most 10.")),
+        ],
+        ["project", "text", "evidence"],
+      ),
+    ),
   ]
 }
 
@@ -775,6 +791,7 @@ fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> 
   case name {
     "project_list" -> project_list(db)
     "action_list" -> action_list(arguments)
+    "author_infer" -> with_project(db, arguments, fn(project) { author_infer(db, session, project, arguments) })
     "action_propose" ->
       with_project(db, arguments, fn(project) { action_propose(db, session, project, arguments) })
     "project_get" -> with_project(db, arguments, fn(project) { project_get(db, project) })
@@ -1725,6 +1742,25 @@ fn action_list(arguments: Json) -> ToolOutcome {
   structured(
     text,
     glust_json.Object([#("actions", json_bridge.to_glue(nabokov_json.JArray(list.map(actions, act.to_json))))]),
+  )
+}
+
+fn author_infer(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use text <- argument(required_string(arguments, "text"))
+  use evidence <- argument(string_list(arguments, "evidence", Ok))
+  use kind <- argument(text_or_empty(arguments, "kind"))
+  use scope <- argument(text_or_empty(arguments, "scope"))
+  use differs <- argument(string_list(arguments, "differs_from", Ok))
+  let kind = case kind {
+    "" -> "preference"
+    k -> k
+  }
+  use made <- done(
+    service.infer_preference(db, project, kind, text, scope, evidence, differs, service.context(actor(session))),
+  )
+  structured(
+    "inferred " <> service.inference_line(made) <> " (not confirmed; the author decides)",
+    glust_json.Object([#("inference", json_bridge.to_glue(inference.snapshot(made)))]),
   )
 }
 

@@ -56,7 +56,7 @@ async def main(program, db):
                 "entity_get", "entity_create", "entity_mention", "context_build",
                 "relationship_create", "relationship_get", "relationship_list",
                 "statement_create", "statement_get", "statement_search", "contradictions_list",
-                "action_list", "action_propose"]))
+                "action_list", "action_propose", "author_infer"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
 
@@ -460,6 +460,13 @@ async def main(program, db):
                 check("mcp action_propose names the catalog for an unknown action", False)
             except McpError as e:
                 check("mcp action_propose names the catalog for an unknown action", "the catalog has" in str(e))
+            # FR-AUT-002: an AI tool's guess about the author is held apart,
+            # with its evidence, until the author confirms it.
+            error, text, data = await call("author_infer", {
+                "project": "Lighthouse", "text": "Storms carry the plot", "evidence": [scene_alias]})
+            check("mcp author_infer holds a guess with its evidence", not error
+                  and data["inference"]["status"] == "held" and data["inference"]["created_by"].startswith("agent:")
+                  and data["inference"]["evidence"][0]["alias"] == scene_alias)
             inbox = subprocess.run([program, "inbox", "--json", "--db", db, "--project", "Lighthouse"],
                                    capture_output=True, text=True).stdout
             check("the agent's proposal is in the author's inbox", "PRP-000001" in inbox)

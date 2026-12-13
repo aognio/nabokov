@@ -1337,7 +1337,7 @@ check "an unknown status is a usage error" "$(code "$n" opportunity list --statu
 check "opportunity events" "$("$n" events --project Tide --db "$tmp/opp.db" | awk '$4 ~ /^Opportunity/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
   " 1 OpportunityAccepted; 1 OpportunityDismissed; 3 OpportunityFound;"
 check "doctor checks opportunities against events" "$("$n" doctor --db "$tmp/opp.db" | grep -c '^ok    opportunit')" 2
-check "replay rebuilds opportunities" "$("$n" doctor --replay --db "$tmp/opp.db" | grep -c '^ok    replay.* 3 opportunities and')" 1
+check "replay rebuilds opportunities" "$("$n" doctor --replay --db "$tmp/opp.db" | grep -c '^ok    replay.* 3 opportunities, ')" 1
 check "open opportunities wait in the inbox" "$("$n" inbox "${opp[@]}" | sed -n '/^Creative opportunities/,/^[A-Z]/p' | grep -o 'OPP-[0-9]*')" "OPP-000003"
 "$n" autonomy set manual --reason "drafting alone" "${opp[@]}" >/dev/null
 check "a manual project refuses an agent's discovery" "$(code "$n" opportunity discover --as agent:helper "${opp[@]}")" 1
@@ -1382,7 +1382,7 @@ check "list by status" "$("$n" subscription list --status cancelled "${sub[@]}" 
 check "subscription events" "$("$n" events --project Tide --db "$tmp/sub.db" | awk '$4 ~ /^Subscription/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
   " 1 SubscriptionCancelled; 1 SubscriptionDeclared;"
 check "doctor checks subscriptions against events" "$("$n" doctor --db "$tmp/sub.db" | grep -c '^ok    subscription')" 2
-check "replay rebuilds subscriptions" "$("$n" doctor --replay --db "$tmp/sub.db" | grep -c '^ok    replay.* 3 opportunities and 1 subscriptions)')" 1
+check "replay rebuilds subscriptions" "$("$n" doctor --replay --db "$tmp/sub.db" | grep -c '^ok    replay.* 3 opportunities, 1 subscriptions and')" 1
 "$n" add --kind autobiographical_memory --title "My own exile" --content "A private memory." --tag theme:exile "${sub[@]}" >/dev/null
 "$n" subscription add 8 --reason "my own story" "${sub[@]}" >/dev/null
 "$n" export "$tmp/exp-sub" "${sub[@]}" >/dev/null

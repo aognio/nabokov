@@ -34,6 +34,7 @@ import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
 import nabokov_core/opportunity.{type Opportunity}
+import nabokov_core/inference.{type Inference}
 import nabokov_core/subscription.{type Subscription}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
@@ -241,6 +242,78 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) {
         service.cancel_subscription(db, project, reference, args.flag_or(a, "reason", ""), context(a))
         |> result.map(fn(s) { show_subscription(s, a) })
+      })
+    ["inference", "add"] ->
+      with_project(a, fn(db, project) {
+        service.infer_preference(
+          db,
+          project,
+          args.flag_or(a, "kind", "preference"),
+          args.flag_or(a, "text", ""),
+          args.flag_or(a, "scope", ""),
+          args.all(a, "evidence"),
+          args.all(a, "differs-from"),
+          context(a),
+        )
+        |> result.map(fn(i) { show_inference(i, a) })
+      })
+    ["inference", "list"] ->
+      with_project(a, fn(db, project) {
+        use found <- result.try(service.list_inferences(db, project, args.flag_or(a, "status", "")))
+        case args.has(a, "json"), found {
+          True, _ -> Ok(json.to_string(json.JArray(list.map(found, inference.snapshot))))
+          False, [] -> Ok("no inferences about you")
+          False, _ -> Ok(string.join(list.map(found, service.inference_line), "\n"))
+        }
+      })
+    ["inference", "get", reference] ->
+      with_project(a, fn(db, project) {
+        service.find_inference(db, project, reference) |> result.map(fn(i) { show_inference(i, a) })
+      })
+    ["inference", "change", reference] ->
+      with_project(a, fn(db, project) {
+        let differs = case args.all(a, "differs-from") {
+          [] -> None
+          ["none"] -> Some([])
+          refs -> Some(refs)
+        }
+        service.change_inference(
+          db,
+          project,
+          reference,
+          optional_flag(a, "kind"),
+          optional_flag(a, "text"),
+          optional_flag(a, "scope"),
+          differs,
+          context(a),
+        )
+        |> result.map(fn(i) { show_inference(i, a) })
+      })
+    ["inference", "reject", reference] ->
+      with_project(a, fn(db, project) {
+        service.reject_inference(db, project, reference, args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(i) { show_inference(i, a) })
+      })
+    ["inference", "revoke", reference] ->
+      with_project(a, fn(db, project) {
+        service.revoke_inference(db, project, reference, args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(i) { show_inference(i, a) })
+      })
+    ["inference", "confirm", reference] ->
+      with_project(a, fn(db, project) {
+        use #(item, i) <- result.try(service.confirm_inference(db, project, reference, context(a)))
+        case args.has(a, "json") {
+          True -> Ok(json.to_string(inference.snapshot(i)))
+          False ->
+            Ok(
+              "confirmed "
+              <> inference.alias(i)
+              <> " as "
+              <> author.alias(item)
+              <> ", in your name\n"
+              <> service.author_item_line(item),
+            )
+        }
       })
     ["subscription", "check"] ->
       with_project(a, fn(db, project) {
@@ -645,6 +718,13 @@ Commands:
   opportunity accept OPP [--note TEXT]   opportunity dismiss OPP --reason WHY
       the author only; nothing is linked for you, and a dismissed pair is not
       found again
+  inference add --text TEXT --evidence REF... [--kind K] [--scope WHERE]
+      [--differs-from AUT]...   an AI tool's hypothesis about the author,
+      with the artifacts, FBK-, PRP- or RUN- it rests on (not the author)
+  inference list [--status held|confirmed|rejected|revoked]   inference get INF
+  inference change INF [--kind K] [--text TEXT] [--scope WHERE]
+      [--differs-from AUT|none]...   inference confirm INF (becomes an AUT item)
+  inference reject INF --reason WHY   inference revoke INF --reason WHY
   subscription add ART [--watch theme:VALUE|ENT]... [--reason WHY]
       ART watches for new material that carries one of its themes or
       entities (all of them by default); new material is compared with it
@@ -2466,6 +2546,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " opportunities, "
     <> int.to_string(count("subscriptions.jsonl"))
     <> " subscriptions, "
+    <> int.to_string(count("author_inferences.jsonl"))
+    <> " inferences, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -3862,6 +3944,36 @@ fn found_line(o: Opportunity) -> String {
     Error(_) -> o.explanation
   }
   "found " <> opportunity.alias(o) <> ": " <> o.first.alias <> " + " <> o.second.alias <> " (" <> why <> ")"
+}
+
+fn show_inference(i: Inference, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(inference.snapshot(i))
+    False ->
+      string.join(
+        list.flatten([
+          [
+            service.inference_line(i),
+            "evidence: " <> string.join(list.map(i.evidence, fn(e) { e.alias <> " (" <> e.kind <> ")" }), ", "),
+          ],
+          case i.differs_from {
+            [] -> []
+            refs -> ["differs from: " <> string.join(list.map(refs, fn(r) { r.alias }), ", ")]
+          },
+          ["inferred by " <> i.created_by <> " at " <> i.created_at],
+          case i.status, i.confirmed_as {
+            inference.Held, _ -> [
+              "not confirmed: it never overrides what you said yourself; confirm, edit, reject or revoke it",
+            ]
+            inference.Confirmed, Some(r) -> ["confirmed as " <> r.alias <> " at " <> i.updated_at]
+            inference.Confirmed, None -> ["confirmed at " <> i.updated_at]
+            inference.Rejected, _ -> ["rejected at " <> i.updated_at <> ": " <> i.reason]
+            inference.Revoked, _ -> ["revoked at " <> i.updated_at <> ": " <> i.reason]
+          },
+        ]),
+        "\n",
+      )
+  }
 }
 
 fn show_subscription(s: Subscription, a: Args) -> String {
