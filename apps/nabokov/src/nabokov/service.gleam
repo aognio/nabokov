@@ -26,6 +26,7 @@ import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
+import nabokov_core/candidate.{type Candidate}
 import jtd
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
@@ -1513,9 +1514,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.runs))
                 <> " runs, "
                 <> int.to_string(list.length(stored.plans))
-                <> " plans and "
+                <> " plans, "
                 <> int.to_string(list.length(stored.feedback))
-                <> " pieces of feedback)",
+                <> " pieces of feedback and "
+                <> int.to_string(list.length(stored.candidates))
+                <> " candidates)",
               )
             differences ->
               store.Fault(
@@ -1555,6 +1558,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use runs <- result_try(store.list_runs(db, p.id, ""))
       use plans <- result_try(store.list_plans(db, p.id, ""))
       use given <- result_try(store.list_feedback(db, p.id, "", ""))
+      use found <- result_try(store.list_candidates(db, p.id, "", ""))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
@@ -1565,6 +1569,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         list.map(runs, fn(x) { #(x.id, execution.snapshot(x)) }),
         list.map(plans, fn(x) { #(x.id, plan.snapshot(x)) }),
         list.map(given, fn(x) { #(x.id, feedback.snapshot(x)) }),
+        list.map(found, fn(x) { #(x.id, candidate.snapshot(x)) }),
       ))
     }),
   )
@@ -1578,6 +1583,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     runs: list.flat_map(parts, fn(p) { p.6 }),
     plans: list.flat_map(parts, fn(p) { p.7 }),
     feedback: list.flat_map(parts, fn(p) { p.8 }),
+    candidates: list.flat_map(parts, fn(p) { p.9 }),
   ))
 }
 
@@ -3383,6 +3389,18 @@ fn plan_input(
       }
     _, _ -> Ok(Nil)
   })
+  use fields <- then(case action.id, list.key_find(fields, "source") {
+    "extract", Ok(json.JString(reference)) ->
+      case find_source(db, project, reference) {
+        Error(failure) -> Error(Refused(where <> ": " <> failure_message(failure)))
+        Ok(found) ->
+          case conversation_messages(db, found) {
+            Error(failure) -> Error(Usage(where <> ": " <> failure_message(failure)))
+            Ok(_) -> Ok(list.key_set(fields, "source", json.JString(source.alias(found))))
+          }
+      }
+    _, _ -> Ok(fields)
+  })
   use resolved <- then(
     list.try_map(fields, fn(f) {
       case list.contains(artifact_fields, f.0), f.1 {
@@ -3901,46 +3919,93 @@ fn step_estimate(db: Connection, project: Project, r: Run, input: json.Json) -> 
   }
 }
 
-/// The provider and request for a step that calls a model, and the
-/// artifact it reads.
+/// The most output tokens one extraction may use.
+const extraction_tokens = 4000
+
+/// What a step that calls a model reads.
+type ModelStep {
+  /// `summarize`: the artifact to summarize.
+  SummaryOf(Artifact)
+  /// `extract`: the conversation and its messages, as `#(position, id, text)`.
+  ExtractFrom(Source, List(#(Int, String, String)))
+}
+
+/// The provider and request for a step that calls a model, and what it
+/// reads.
 fn model_request(
   db: Connection,
   project: Project,
   r: Run,
   input: json.Json,
-) -> Result(#(provider.Provider, Artifact, provider.Request), Failure) {
+) -> Result(#(provider.Provider, ModelStep, provider.Request), Failure) {
   let fields = case input {
     json.JObject(f) -> f
     _ -> []
   }
   use #(p, model_id) <- then(providers.find(r.model) |> usage_error)
-  use a <- then(find(db, project, text_field(fields, "artifact")))
-  let instructions = case text_field(fields, "instructions") {
-    "" -> ""
-    i -> "\n\nThe author asks: " <> i
+  case r.action {
+    "extract" -> {
+      use found <- then(find_source(db, project, text_field(fields, "source")))
+      use messages <- then(conversation_messages(db, found))
+      let request =
+        candidate.request(
+          model_id,
+          source.alias(found),
+          found.title,
+          messages,
+          text_field(fields, "instructions"),
+          extraction_tokens,
+        )
+      Ok(#(p, ExtractFrom(found, messages), request))
+    }
+    _ -> {
+      use a <- then(find(db, project, text_field(fields, "artifact")))
+      let instructions = case text_field(fields, "instructions") {
+        "" -> ""
+        i -> "\n\nThe author asks: " <> i
+      }
+      let request =
+        provider.Request(
+          model: model_id,
+          messages: [
+            provider.Message(
+              provider.System,
+              "You summarize material for a novelist. Write two or three plain sentences. Keep names, places and dates. Add nothing that is not in the text.",
+            ),
+            provider.Message(provider.User, "Title: " <> a.title <> "\n\n" <> a.content <> instructions),
+          ],
+          output: provider.PlainText,
+          tools: [],
+          max_tokens: summary_tokens,
+        )
+      Ok(#(p, SummaryOf(a), request))
+    }
   }
-  let request =
-    provider.Request(
-      model: model_id,
-      messages: [
-        provider.Message(
-          provider.System,
-          "You summarize material for a novelist. Write two or three plain sentences. Keep names, places and dates. Add nothing that is not in the text.",
-        ),
-        provider.Message(provider.User, "Title: " <> a.title <> "\n\n" <> a.content <> instructions),
-      ],
-      output: provider.PlainText,
-      tools: [],
-      max_tokens: summary_tokens,
-    )
-  Ok(#(p, a, request))
 }
 
-/// `summarize`: ask the model, keep its answer as a new research note that
-/// is unverified and tagged `origin:model`, and link it to the original.
-/// The step's tokens are what the provider reported.
+/// The messages of an imported conversation, as spans and extraction read
+/// them. Any other source has no stored text.
+fn conversation_messages(db: Connection, found: Source) -> Result(List(#(Int, String, String)), Failure) {
+  case found.source_type {
+    source.ConversationSource ->
+      case store.conversation_of(db, found.id) {
+        Ok(#(_, _, _, messages)) -> Ok(list.map(messages, fn(m) { #(m.position, m.id, m.text) }))
+        Error(message) -> Error(Storage(message))
+      }
+    other ->
+      Error(Usage(
+        source.alias(found)
+        <> " is a "
+        <> source.type_code(other)
+        <> " with no stored text; only an imported conversation can be extracted from",
+      ))
+  }
+}
+
+/// A step that calls a model: ask it, then keep what it gave. The step's
+/// tokens are what the provider reported.
 fn perform_with_model(db: Connection, project: Project, r: Run, input: json.Json, ctx: Context) -> Result(#(String, Int), Failure) {
-  use #(p, a, request) <- then(model_request(db, project, r, input))
+  use #(p, step, request) <- then(model_request(db, project, r, input))
   let cancelled = fn() {
     case store.get_run(db, project.id, ids.ByMachineId(r.id)) {
       Ok(now) -> now.status == execution.Cancelled
@@ -3953,6 +4018,16 @@ fn perform_with_model(db: Connection, project: Project, r: Run, input: json.Json
     Error(f) -> Error(Refused(provider.failure_text(f)))
   })
   let spent = reply.usage.input_tokens + reply.usage.output_tokens
+  case step {
+    SummaryOf(a) -> keep_summary(db, project, r, a, reply, ctx) |> then(fn(done) { Ok(#(done, spent)) })
+    ExtractFrom(found, messages) ->
+      keep_candidates(db, project, r, found, messages, reply, ctx) |> then(fn(done) { Ok(#(done, spent)) })
+  }
+}
+
+/// `summarize`: keep the answer as a new research note that is unverified
+/// and tagged `origin:model`, linked to the original.
+fn keep_summary(db: Connection, project: Project, r: Run, a: Artifact, reply: provider.Reply, ctx: Context) -> Result(String, Failure) {
   use summary_text <- then(case reply.content {
     provider.Text(t) ->
       case string.trim(t) {
@@ -3975,19 +4050,75 @@ fn perform_with_model(db: Connection, project: Project, r: Run, input: json.Json
     )
   use #(made, _) <- then(capture(db, project, new, ctx))
   use _ <- then(link(db, made, link.DerivedFrom, a, "summary by " <> r.model, kinds.Unverified, ctx))
-  Ok(#(
+  Ok(
     "summarized "
-      <> artifact.alias(a)
-      <> " as "
-      <> artifact.alias(made)
-      <> " with "
-      <> r.model
-      <> case reply.stop {
-        provider.TokenLimit -> " (cut at the token limit)"
-        provider.Finished -> ""
-      },
-    spent,
-  ))
+    <> artifact.alias(a)
+    <> " as "
+    <> artifact.alias(made)
+    <> " with "
+    <> r.model
+    <> case reply.stop {
+      provider.TokenLimit -> " (cut at the token limit)"
+      provider.Finished -> ""
+    },
+  )
+}
+
+/// `extract` (FR-AI-005): read the reply as untrusted data, and hold each
+/// contribution that checks out as a pending candidate for the author.
+fn keep_candidates(
+  db: Connection,
+  project: Project,
+  r: Run,
+  found: Source,
+  messages: List(#(Int, String, String)),
+  reply: provider.Reply,
+  ctx: Context,
+) -> Result(String, Failure) {
+  let alias = source.alias(found)
+  use data <- then(case reply.content {
+    provider.Data(d) -> Ok(d)
+    _ -> Error(Refused(r.model <> " did not answer with data"))
+  })
+  let #(checked, dropped) = candidate.read_reply(data, alias, messages)
+  use made <- then(case checked {
+    [] -> Ok([])
+    _ ->
+      store.record_candidates(db, project.id, checked, fn(f, number) {
+        candidate.extract(ctx, project.id, number, r.id, r.model, found.id, alias, f, glust_uuid.v7(), glust_uuid.v7())
+      })
+      |> storage
+  })
+  let what = case made {
+    [] -> "found no candidates in " <> alias
+    [one] -> "found 1 candidate in " <> alias <> " (" <> candidate.alias(one) <> ")"
+    [first, ..] -> {
+      let last = list.fold(made, first, fn(_, c) { c })
+      "found "
+      <> int.to_string(list.length(made))
+      <> " candidates in "
+      <> alias
+      <> " ("
+      <> candidate.alias(first)
+      <> " to "
+      <> candidate.alias(last)
+      <> ")"
+    }
+  }
+  let left_out = case dropped {
+    [] -> ""
+    [why, ..] -> "; left out " <> int.to_string(list.length(dropped)) <> ", such as " <> text.truncate(why, 160)
+  }
+  Ok(
+    what
+    <> " with "
+    <> r.model
+    <> left_out
+    <> case reply.stop {
+      provider.TokenLimit -> " (cut at the token limit)"
+      provider.Finished -> ""
+    },
+  )
 }
 
 fn end_run(db: Connection, r: Run, to: execution.Status, why: String, ctx: Context) -> Result(Run, Failure) {
@@ -4400,4 +4531,107 @@ pub fn proposal_text(db: Connection, project: Project, p: Proposal) -> String {
     ]),
     "\n",
   )
+}
+
+// Extraction candidates (N11.3, FR-AI-005) -----------------------------------
+
+pub fn find_candidate(db: Connection, project: Project, reference: String) -> Result(Candidate, Failure) {
+  use r <- then(candidate.parse_reference(reference) |> usage_error)
+  store.get_candidate(db, project.id, r) |> refused
+}
+
+/// A project's candidates; `status` a code or "" for all; `from` a source
+/// reference or "" for all.
+pub fn list_candidates(db: Connection, project: Project, status: String, from: String) -> Result(List(Candidate), Failure) {
+  use wanted <- then(case string.trim(status) {
+    "" -> Ok("")
+    code -> candidate.parse_status(code) |> usage_error |> then(fn(s) { Ok(candidate.status_code(s)) })
+  })
+  use source_id <- then(case string.trim(from) {
+    "" -> Ok("")
+    reference -> find_source(db, project, reference) |> then(fn(s) { Ok(s.id) })
+  })
+  store.list_candidates(db, project.id, wanted, source_id) |> storage
+}
+
+/// Keep a candidate: capture an artifact whose text is the quote, with a
+/// span back to the message, and mark the candidate kept. The author may
+/// change the kind and the title first ("" keeps the candidate's).
+pub fn keep_candidate(
+  db: Connection,
+  project: Project,
+  reference: String,
+  kind: String,
+  title: String,
+  ctx: Context,
+) -> Result(#(Candidate, Artifact), Failure) {
+  use c <- then(find_candidate(db, project, reference))
+  // Check before anything is captured: only the author, only once.
+  use _ <- then(candidate.keep(ctx, c, "", "") |> refused)
+  use k <- then(case string.trim(kind) {
+    "" -> Ok(c.found.kind)
+    code -> kinds.parse_kind(code) |> usage_error
+  })
+  let new =
+    artifact.NewArtifact(
+      kind: k,
+      title: case string.trim(title) {
+        "" -> c.found.title
+        t -> t
+      },
+      content: "",
+      epistemic: kinds.Unverified,
+      canon: kinds.NotApplicable,
+      tags: [],
+      dates: [],
+      details: details.none(),
+    )
+  let ask =
+    SpanAsk(
+      c.source_id,
+      span.Request(
+        message: Some(c.found.position),
+        start: Some(c.found.start),
+        end: Some(c.found.end),
+        quote: Some(c.found.quote),
+        locator: None,
+      ),
+    )
+  use #(made, _, _) <- then(capture_with_spans(db, project, new, [ask], ctx))
+  use #(next, evt) <- then(candidate.keep(ctx, c, made.id, glust_uuid.v7()) |> refused)
+  case store.save_candidate(db, next, evt) {
+    Ok(_) -> Ok(#(next, made))
+    Error(message) ->
+      Error(Storage(artifact.alias(made) <> " was captured, but " <> candidate.alias(c) <> " could not be marked kept: " <> message))
+  }
+}
+
+/// Discard a candidate, with a reason. It stays listed.
+pub fn discard_candidate(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Candidate, Failure) {
+  use c <- then(find_candidate(db, project, reference))
+  use #(next, evt) <- then(case candidate.discard(ctx, c, reason, glust_uuid.v7()) {
+    Ok(done) -> Ok(done)
+    Error(message) ->
+      case string.contains(message, "needs a reason") || string.contains(message, "longer than") {
+        True -> Error(Usage(message))
+        False -> Error(Refused(message))
+      }
+  })
+  store.save_candidate(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+}
+
+/// One line for a candidate: alias, status, kind, title and where it is.
+pub fn candidate_line(c: Candidate) -> String {
+  candidate.alias(c)
+  <> "  "
+  <> string.pad_end(candidate.status_code(c.status), 9, " ")
+  <> " "
+  <> string.pad_end(kinds.kind_code(c.found.kind), 18, " ")
+  <> " "
+  <> c.found.title
+  <> "  ("
+  <> c.source_alias
+  <> " message "
+  <> int.to_string(c.found.position)
+  <> ")"
 }

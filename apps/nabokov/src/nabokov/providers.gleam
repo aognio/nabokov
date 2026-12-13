@@ -9,6 +9,9 @@
 
 import gleam/list
 import gleam/string
+import glust_fs
+import glust_fs/process
+import nabokov/json_bridge
 import nabokov_core/mock
 import nabokov_core/provider.{type Failure, type Provider, type Reply, type Request}
 import nabokov_core/text
@@ -49,8 +52,34 @@ pub fn find(model: String) -> Result(#(Provider, String), String) {
 /// the request and the reply are checked.
 pub fn complete(provider_id: String, request: Request) -> Result(Reply, Failure) {
   case provider_id == mock.id {
-    True -> mock.complete([], request)
+    True ->
+      case mock_rules() {
+        Ok(rules) -> mock.complete(rules, request)
+        Error(f) -> Error(f)
+      }
     False -> Error(provider.Unavailable("no provider " <> provider_id <> " in this build"))
+  }
+}
+
+/// A script can tell the mock what to answer: `NABOKOV_MOCK_RULES` names
+/// a JSON file of rules (see `mock.rules_from_json`). With none set, the
+/// mock answers as it always does. Only the mock reads it.
+fn mock_rules() -> Result(List(mock.Rule), Failure) {
+  case process.get_env("NABOKOV_MOCK_RULES") {
+    Error(_) | Ok("") -> Ok([])
+    Ok(path) ->
+      case glust_fs.read_text(path) {
+        Error(_) -> Error(provider.Invalid("cannot read the mock rules in " <> path))
+        Ok(content) ->
+          case json_bridge.parse(content) {
+            Error(message) -> Error(provider.Invalid("the mock rules in " <> path <> " are not JSON: " <> message))
+            Ok(value) ->
+              case mock.rules_from_json(value) {
+                Ok(rules) -> Ok(rules)
+                Error(message) -> Error(provider.Invalid(message))
+              }
+          }
+      }
   }
 }
 

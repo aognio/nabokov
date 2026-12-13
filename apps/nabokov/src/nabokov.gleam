@@ -32,6 +32,7 @@ import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
+import nabokov_core/candidate.{type Candidate}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -140,6 +141,54 @@ fn run(a: Args) -> Result(String, Failure) {
           False, [] -> Ok("no feedback")
           False, _ -> Ok(string.join(list.map(found, service.feedback_line), "\n"))
         }
+      })
+    ["candidate", "list"] ->
+      with_project(a, fn(db, project) {
+        use found <- result.try(service.list_candidates(db, project, args.flag_or(a, "status", ""), args.flag_or(a, "from", "")))
+        case args.has(a, "json"), found {
+          True, _ -> Ok(json.to_string(json.JArray(list.map(found, candidate.snapshot))))
+          False, [] -> Ok("no candidates")
+          False, _ -> Ok(string.join(list.map(found, service.candidate_line), "\n"))
+        }
+      })
+    ["candidate", "get", reference] ->
+      with_project(a, fn(db, project) {
+        service.find_candidate(db, project, reference) |> result.map(fn(c) { show_candidate(c, a) })
+      })
+    ["candidate", "keep", reference] ->
+      with_project(a, fn(db, project) {
+        use #(c, made) <- result.try(service.keep_candidate(
+          db,
+          project,
+          reference,
+          args.flag_or(a, "kind", ""),
+          args.flag_or(a, "title", ""),
+          context(a),
+        ))
+        case args.has(a, "json") {
+          True -> Ok(json.to_string(candidate.snapshot(c)))
+          False ->
+            Ok(
+              "kept "
+              <> candidate.alias(c)
+              <> " as "
+              <> artifact.alias(made)
+              <> " ("
+              <> kinds.kind_code(made.kind)
+              <> "): "
+              <> made.title
+              <> "\nfrom "
+              <> c.source_alias
+              <> " message "
+              <> int.to_string(c.found.position)
+              <> ", unverified",
+            )
+        }
+      })
+    ["candidate", "discard", reference] ->
+      with_project(a, fn(db, project) {
+        service.discard_candidate(db, project, reference, args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(c) { show_candidate(c, a) })
       })
     ["plan", "list"] -> with_project(a, fn(db, project) { list_plans(db, project, a) })
     ["plan", "get", reference] ->
@@ -502,7 +551,7 @@ Commands:
       [--model PROVIDER/MODEL] [--max-steps N] [--max-seconds N]
       [--max-tokens N] [--hold]
       carry out an action once per input, within limits, as a recorded run;
-      an action that calls a model (summarize) needs --model and
+      an action that calls a model (extract, summarize) needs --model and
       --max-tokens; exits 1 when a step fails or a limit stops it
   models   the AI models this build knows, as provider/model
   run list [--status S]   run get RUN   run resume RUN
@@ -520,6 +569,12 @@ Commands:
       finished run. Accepting or declining a proposal records it by itself;
       a revoked proposal no longer runs
   feedback list [--kind K] [--about PRP|RUN]   feedback get FBK
+  candidate list [--status pending|kept|discarded] [--from SRC]
+      what a model found in a conversation (run start extract), waiting for
+      review   candidate get CND
+  candidate keep CND [--kind K] [--title T]   capture it as an artifact whose
+      text is the quote, with a span to the message (the author only)
+  candidate discard CND --reason WHY   it stays listed (the author only)
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2328,6 +2383,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " plans, "
     <> int.to_string(count("feedback.jsonl"))
     <> " pieces of feedback, "
+    <> int.to_string(count("candidates.jsonl"))
+    <> " candidates, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -3671,6 +3728,32 @@ fn plan_json(p: Plan) -> json.Json {
 }
 
 /// A plan that ran: its state, or exit 1 when it failed.
+fn show_candidate(c: Candidate, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(candidate.snapshot(c))
+    False ->
+      string.join(
+        list.flatten([
+          [
+            service.candidate_line(c),
+            "quote: " <> c.found.quote,
+            "found by " <> c.created_by <> " with " <> c.model <> " at " <> c.created_at,
+          ],
+          case c.found.reason {
+            "" -> []
+            why -> ["why: " <> why]
+          },
+          case c.status {
+            candidate.Pending -> ["waiting for review: nabokov candidate keep " <> candidate.alias(c) <> " or discard it"]
+            candidate.Kept -> ["kept by " <> c.decided_by <> " at " <> c.updated_at]
+            candidate.Discarded -> ["discarded by " <> c.decided_by <> ": " <> c.decision]
+          },
+        ]),
+        "\n",
+      )
+  }
+}
+
 fn show_feedback(f: Feedback, a: Args) -> String {
   case args.has(a, "json") {
     True -> json.to_string(feedback.snapshot(f))

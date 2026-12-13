@@ -1,0 +1,5 @@
+[{"when":"Conversation","data":{"candidates":[
+ {"kind":"character_insight","title":"The keeper","message":1,"quote":"The keeper writes the weather in a ledger","reason":"a person with a habit"},
+ {"kind":"scene_draft","title":"Reading by candle","message":3,"quote":"The lamp fails and he reads by candle."},
+ {"kind":"scene_draft","title":"Invented","message":2,"quote":"not in the text"}
+]}}]

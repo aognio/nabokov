@@ -1257,10 +1257,49 @@ check "replay rebuilds runs with their model" "$("$n" doctor --replay --db "$tmp
 check "export keeps the model of each run" "$(python3 -I -c 'import json,sys; print(sorted({json.loads(l).get("model", "") for l in open(sys.argv[1])}))' "$tmp/exp-mdl/runs.jsonl")" \
   "['mock/mock-small']"
 
+# Extraction into candidates (N11.3, FR-AI-005): a model reads a conversation
+# and proposes artifacts; each waits for the author to keep or discard it.
+cnd=(--db "$tmp/cnd.db" --project Tide)
+rules="$here/examples/fixtures/mock/extract-storm.json"
+"$n" init --db "$tmp/cnd.db" >/dev/null; "$n" project create Tide --db "$tmp/cnd.db" >/dev/null
+"$n" conversation import "$fx/storm.md" "${cnd[@]}" >/dev/null
+"$n" add --kind scene_draft --title Dock --content "At the dock." "${cnd[@]}" >/dev/null
+check "extract needs a model" "$(code "$n" run start extract --input '{"source":"SRC-000001"}' "${cnd[@]}")" 2
+check "only a conversation can be extracted from" "$(code "$n" run start extract --input '{"source":"SCN-000002"}' --model mock/mock-small --max-tokens 9000 "${cnd[@]}")" 1
+check "the plain mock finds nothing" "$("$n" run start extract --input '{"source":"SRC-000001"}' --model mock/mock-small --max-tokens 9000 "${cnd[@]}" | sed -n 3p)" \
+  "  1 ok     found no candidates in SRC-000001 with mock/mock-small"
+check "scripted replies give candidates; a quote not in the text is left out" \
+  "$(NABOKOV_MOCK_RULES="$rules" "$n" run start extract --input '{"source":"SRC-000001"}' --model mock/mock-small --max-tokens 9000 "${cnd[@]}" | sed -n 3p)" \
+  "  1 ok     found 2 candidates in SRC-000001 (CND-000001 to CND-000002) with mock/mock-small; left out 1, such as candidate 3: the quote is not in message 2; it must match the text exactly"
+check "nothing is in the project yet" "$("$n" list "${cnd[@]}" | wc -l | tr -d ' ')" 1
+check "candidates wait for review" "$("$n" candidate list --status pending "${cnd[@]}" | awk '{print $1, $2, $3}' | tr '\n' ';')" \
+  "CND-000001 pending character_insight;CND-000002 pending scene_draft;"
+check "each keeps its span in the conversation" "$("$n" candidate get 2 --json "${cnd[@]}" | python3 -I -c 'import json,sys; c=json.load(sys.stdin); print(c["source_alias"], c["message"], c["start"], c["end"], c["quote"])')" \
+  "SRC-000001 3 5 43 The lamp fails and he reads by candle."
+check "an agent cannot keep a candidate" "$("$n" candidate keep 1 --as agent:helper "${cnd[@]}" 2>&1)" "nabokov: only the author keeps or discards a candidate"
+check "the author keeps one as an unverified artifact" "$("$n" candidate keep 1 "${cnd[@]}")" "kept CND-000001 as CHR-000002 (character_insight): The keeper
+from SRC-000001 message 1, unverified"
+check "the artifact holds the quote and its span" "$("$n" get 2 "${cnd[@]}" | tail -1)" \
+  '  SRC-000001 message 1, 0 to 41: "The keeper writes the weather in a ledger"'
+check "a kept candidate stays kept" "$("$n" candidate keep 1 "${cnd[@]}" 2>&1)" "nabokov: CND-000001 is already kept"
+check "kind and title can change when kept" "$("$n" candidate keep 2 --kind idea --title "Reading aloud" "${cnd[@]}" | head -1)" \
+  "kept CND-000002 as IDE-000003 (idea): Reading aloud"
+NABOKOV_MOCK_RULES="$rules" "$n" run start extract --input '{"source":"SRC-000001"}' --model mock/mock-small --max-tokens 9000 "${cnd[@]}" >/dev/null
+check "discarding needs a reason" "$(code "$n" candidate discard 3 "${cnd[@]}")" 2
+check "a discarded candidate keeps the reason" "$("$n" candidate discard 3 --reason "already kept as CHR-000002" "${cnd[@]}" | grep '^discarded')" \
+  "discarded by author: already kept as CHR-000002"
+check "candidate events" "$("$n" events --project Tide --db "$tmp/cnd.db" | awk '$4 ~ /^Candidate/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
+  " 1 CandidateDiscarded; 4 CandidateExtracted; 2 CandidateKept;"
+check "doctor checks candidates against events" "$("$n" doctor --db "$tmp/cnd.db" | grep -c 'candidate')" 2
+check "replay rebuilds candidates" "$("$n" doctor --replay --db "$tmp/cnd.db" | grep -c '^ok    replay.* 4 candidates)')" 1
+"$n" export "$tmp/exp-cnd" "${cnd[@]}" >/dev/null
+check "export keeps each candidate" "$(python3 -I -c 'import json,sys; print([json.loads(l)["status"] for l in open(sys.argv[1])])' "$tmp/exp-cnd/candidates.jsonl")" \
+  "['kept', 'kept', 'discarded', 'pending']"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1269,7 +1308,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

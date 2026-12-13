@@ -25,6 +25,7 @@ import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
+import nabokov_core/candidate.{type Candidate}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1527,6 +1528,22 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "candidate numbers within counter",
+      "SELECT count(*) FROM candidates x JOIN counters c ON c.project_id = x.project_id WHERE x.number > c.last_candidate_number",
+      "candidates above their project's counter",
+    ),
+    zero(
+      db,
+      "candidates match events",
+      "SELECT (SELECT count(*) FROM candidates x WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = x.id AND e.event_type = 'CandidateExtracted'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'CandidateExtracted' AND NOT EXISTS (SELECT 1 FROM candidates x WHERE x.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM candidates x WHERE x.revision <> (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = x.id))"
+        <> " + (SELECT count(*) FROM candidates x WHERE (x.status = 'kept') <> (x.artifact_id <> ''))"
+        <> " + (SELECT count(*) FROM candidates x WHERE x.status = 'kept' AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.id = x.artifact_id))",
+      "candidates without their CandidateExtracted event (or the other way round), whose revision differs from their events, or kept without an artifact (or the other way round)",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2325,6 +2342,17 @@ pub fn export_lines(
         <> " 'updated_at', p.updated_at)"
         <> " FROM plans p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
         <> " WHERE instr(p.targets, x.value) > 0) ORDER BY p.number",
+      )
+    "candidates.jsonl" ->
+      Ok(
+        "SELECT json_object('candidate_id', x.id, 'number', x.number, 'alias', printf('CND-%06d', x.number),"
+        <> " 'run_id', x.run_id, 'model', x.model, 'source_id', x.source_id, 'source_alias', x.source_alias,"
+        <> " 'message', x.message, 'message_id', x.message_id, 'start', x.start_at, 'end', x.end_at, 'quote', x.quote,"
+        <> " 'kind', x.kind, 'title', x.title, 'reason', x.reason, 'status', x.status, 'artifact_id', x.artifact_id,"
+        <> " 'decision', x.decision, 'decided_by', x.decided_by, 'revision', x.revision, 'created_by', x.created_by,"
+        <> " 'created_at', x.created_at, 'updated_at', x.updated_at)"
+        <> " FROM candidates x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
+        <> " WHERE p.value = x.artifact_id) ORDER BY x.number",
       )
     "feedback.jsonl" ->
       Ok(
@@ -4577,6 +4605,199 @@ pub fn private_artifact_ids(db: Connection, project_id: String) -> Result(List(S
           _ -> Error("unexpected private artifact row")
         }
       })
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Extraction candidates (N11.3, FR-AI-005) -----------------------------------
+
+const candidate_columns = "id, project_id, number, run_id, model, source_id, source_alias, message, message_id, start_at, end_at, quote, kind, title, reason, status, artifact_id, decision, decided_by, revision, created_by, created_at, updated_at"
+
+/// Record the candidates one step found, with the next numbers, in one
+/// transaction. `build` makes each from an item and its number.
+pub fn record_candidates(
+  db: Connection,
+  project_id: String,
+  items: List(a),
+  build: fn(a, Int) -> #(Candidate, DomainEvent),
+) -> Result(List(Candidate), String) {
+  let count = list.length(items)
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_candidate_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) -> {
+          let made = list.index_map(items, fn(item, i) { build(item, last + 1 + i) })
+          use _ <- sql_then(
+            glust_sqlite.execute(tx, "UPDATE counters SET last_candidate_number = ? WHERE project_id = ?", [
+              Int(last + count),
+              Text(project_id),
+            ]),
+          )
+          use _ <- sql_then(
+            list.try_map(made, fn(pair) {
+              use _ <- sql_then(insert_candidate(tx, pair.0))
+              append(tx, pair.1)
+            }),
+          )
+          Ok(list.map(made, fn(pair) { pair.0 }))
+        }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case outcome {
+    Ok(made) -> Ok(made)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn insert_candidate(tx: Connection, c: Candidate) -> Result(Nil, glust_sqlite.SqlError) {
+  glust_sqlite.execute(
+    tx,
+    "INSERT INTO candidates (" <> candidate_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    candidate_values(c),
+  )
+  |> result_nil_sql
+}
+
+fn candidate_values(c: Candidate) -> List(Value) {
+  [
+    Text(c.id),
+    Text(c.project_id),
+    Int(c.number),
+    Text(c.run_id),
+    Text(c.model),
+    Text(c.source_id),
+    Text(c.source_alias),
+    Int(c.found.position),
+    Text(c.found.message_id),
+    Int(c.found.start),
+    Int(c.found.end),
+    Text(c.found.quote),
+    Text(kinds.kind_code(c.found.kind)),
+    Text(c.found.title),
+    Text(c.found.reason),
+    Text(candidate.status_code(c.status)),
+    Text(c.artifact_id),
+    Text(c.decision),
+    Text(c.decided_by),
+    Int(c.revision),
+    Text(c.created_by),
+    Text(c.created_at),
+    Text(c.updated_at),
+  ]
+}
+
+/// Save a reviewed candidate and its event.
+pub fn save_candidate(db: Connection, c: Candidate, evt: DomainEvent) -> Result(Nil, String) {
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE candidates SET status = ?, artifact_id = ?, decision = ?, decided_by = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?",
+          [
+            Text(candidate.status_code(c.status)),
+            Text(c.artifact_id),
+            Text(c.decision),
+            Text(c.decided_by),
+            Int(c.revision),
+            Text(c.updated_at),
+            Text(c.id),
+            Int(c.revision - 1),
+          ],
+        ),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case outcome {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn candidate_of_row(row: List(Value)) -> Result(Candidate, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(run_id),
+      Text(model),
+      Text(source_id),
+      Text(source_alias),
+      Int(position),
+      Text(message_id),
+      Int(start),
+      Int(end),
+      Text(quote),
+      Text(kind),
+      Text(title),
+      Text(reason),
+      Text(status),
+      Text(artifact_id),
+      Text(decision),
+      Text(decided_by),
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case kinds.parse_kind(kind), candidate.parse_status(status) {
+        Ok(k), Ok(s) ->
+          Ok(candidate.Candidate(
+            id: id,
+            project_id: project_id,
+            number: number,
+            run_id: run_id,
+            model: model,
+            source_id: source_id,
+            source_alias: source_alias,
+            found: candidate.Found(position, message_id, start, end, quote, k, title, reason),
+            status: s,
+            artifact_id: artifact_id,
+            decision: decision,
+            decided_by: decided_by,
+            revision: revision,
+            created_by: created_by,
+            created_at: created_at,
+            updated_at: updated_at,
+          ))
+        _, _ -> Error("a stored candidate is malformed")
+      }
+    _ -> Error("unexpected row in candidates")
+  }
+}
+
+pub fn get_candidate(db: Connection, project_id: String, reference: Reference) -> Result(Candidate, String) {
+  let #(where, value, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), candidate.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> candidate_columns <> " FROM candidates WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      value,
+    ])
+  {
+    Ok([row]) -> candidate_of_row(row)
+    Ok(_) -> Error("no candidate " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's candidates in number order; `status` and `source_id` "" for
+/// all.
+pub fn list_candidates(db: Connection, project_id: String, status: String, source_id: String) -> Result(List(Candidate), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> candidate_columns <> " FROM candidates WHERE project_id = ?1 AND (?2 = '' OR status = ?2)"
+        <> " AND (?3 = '' OR source_id = ?3) ORDER BY number",
+      [Text(project_id), Text(status), Text(source_id)],
+    )
+  {
+    Ok(rows) -> list.try_map(rows, candidate_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }
