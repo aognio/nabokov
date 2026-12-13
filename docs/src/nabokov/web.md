@@ -29,6 +29,7 @@ pages can still be read, but the forms that change data are not shown.
 | `/projects/NAME/compositions` | The project's compositions. |
 | `/projects/NAME/compositions/REF` | One composition read in order: contents, then each item's text as the composition shows it (pinned revision or latest), with notes. |
 | `/projects/NAME/context` | The context inspector: for an objective and some artifacts, the package an agent would get, why each item is in it, and what was left out. |
+| `/projects/NAME/timeline` | Dated artifacts and the periods of relationships and statements, earliest first. `?world=W` keeps one world, `?entity=REF` what concerns one entity. |
 | `/projects/NAME/canon` | The approved artifacts, then every canon decision and refused change with who asked and why. |
 
 `REF` is what the command line takes: a number, an alias or a machine id.

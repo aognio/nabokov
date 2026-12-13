@@ -274,6 +274,28 @@ the export (`statements.jsonl`) and in `doctor`. Not built yet: statement
 tools over MCP (N8.2a), statements in `doctor --replay` (N5.9a), and
 listing contradictions (FR-STM-005, M5).
 
+## Timeline
+
+`timeline` lists everything that has a time, earliest first: each dated
+reference of an artifact (a `historical:` date is in the real world, a
+`fictional:` one in the fiction), and the period of each current
+relationship and statement. Fuzzy dates sort by the earliest day they can
+mean, so `~1999`, `1998..2003` and `before 2001` line up. A period open at
+the start comes first and one open at the end comes after the dated ones at
+the same start. `--world W` keeps one world (`real`, `fictional`, `reader`,
+`belief:CHR-000001`, `possible:NAME`); `--entity ENT` keeps the artifacts
+that mention it and the relationships and statements it is in. The web view
+has the same page, with a form for both (spec 31.6).
+
+```sh
+nabokov timeline --world fictional
+nabokov timeline --entity CHR-000001 --json
+```
+
+Not yet: filters by location, storyline and epistemic status (the spec
+lists them too), and statements in a possible world are shown like any
+other world.
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how
@@ -348,7 +370,8 @@ item's text as the composition shows it (pinned revision or latest). The
 context inspector builds the context package an agent would get for an
 objective and some artifacts, and shows why each item is in it and what was
 left out. Private artifacts are never included from the web pages. A Canon page
-lists the approved artifacts and the history of canon decisions.
+lists the approved artifacts and the history of canon decisions, and a
+Timeline page lists dated material by world and character.
 
 Two pages change the repository: under each message of a conversation, a
 form makes an artifact from the part you select (its "where it came from"

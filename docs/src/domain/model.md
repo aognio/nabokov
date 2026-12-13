@@ -128,6 +128,16 @@ marked as supporting or contradicting it. Changes make revisions; a
 different claim supersedes it. Statements are never deleted, and they are
 optional: artifacts never need to be turned into statements.
 
+## Views: canon and timeline
+
+Two read-only views are made from the records above and store nothing of
+their own. The *canon view* is the approved artifacts, with the history of
+canon decisions read from `CanonDecisionRecorded` and `CanonChangeRefused`
+events. The *timeline* is every dated reference of an artifact (historical
+dates in the real world, fictional dates in the fiction) and every period
+of a current relationship or statement, ordered by the earliest day each
+can mean.
+
 ## Actor
 
 Who did something: `author` (the person at the command line), `agent:<name>`
