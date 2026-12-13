@@ -1029,12 +1029,37 @@ pub fn change_composition(
   use c <- then(find_composition(db, project, reference))
   let event_id = glust_uuid.v7()
   let applied = case change {
-    AddItem(artifact_ref, pin, note, at) ->
-      case find(db, project, artifact_ref) {
-        Error(f) -> Error(f)
-        Ok(a) ->
-          composition.add_item(ctx, c, glust_uuid.v7(), target_of(a), pin, note, at, event_id)
-          |> refused
+    // FR-CMP-005: a CMP- reference places that composition inside this
+    // one; anything else names an artifact.
+    AddItem(reference, pin, note, at) ->
+      case string.starts_with(string.uppercase(string.trim(reference)), composition.prefix <> "-") {
+        True ->
+          case pin, find_composition(db, project, reference) {
+            composition.FollowLatest, Ok(child) ->
+              case store.held_compositions(db, child.id) {
+                Error(message) -> Error(Storage(message))
+                Ok(holds) ->
+                  composition.add_child(
+                    ctx,
+                    c,
+                    glust_uuid.v7(),
+                    composition.Child(id: child.id, alias: composition.alias(child), holds: holds),
+                    note,
+                    at,
+                    event_id,
+                  )
+                  |> refused
+              }
+            _, Error(f) -> Error(f)
+            _, Ok(_) -> Error(Usage("a composition inside another is not pinned: leave out --pin and --pin-current"))
+          }
+        False ->
+          case find(db, project, reference) {
+            Error(f) -> Error(f)
+            Ok(a) ->
+              composition.add_item(ctx, c, glust_uuid.v7(), target_of(a), pin, note, at, event_id)
+              |> refused
+          }
       }
     MoveItem(from, to) -> composition.move_item(ctx, c, from, to, event_id) |> refused
     RemoveItem(position) -> composition.remove_item(ctx, c, position, event_id) |> refused
@@ -1042,6 +1067,8 @@ pub fn change_composition(
     PinItem(position, pin) ->
       case composition.item_at(c, position) {
         Error(message) -> Error(Refused(message))
+        Ok(composition.Item(child: Some(_), ..)) ->
+          Error(Refused("item " <> int.to_string(position) <> " is a composition; only artifacts are pinned"))
         Ok(item) ->
           case store.get(db, project.id, ids.ByMachineId(item.artifact_id)) {
             Error(message) -> Error(Storage(message))
@@ -1093,6 +1120,19 @@ pub fn view_composition(db: Connection, project: Project, c: Composition) -> Res
   list.index_map(c.items, fn(item, index) { #(index + 1, item) })
   |> list.try_map(fn(pair) {
     let #(position, item) = pair
+    case item.child {
+      Some(child_id) ->
+        case store.get_composition(db, project.id, composition.ById(child_id)) {
+          Error(message) -> Error(Storage(message))
+          Ok(child) ->
+            Ok(ItemView(position, item, composition.alias(child), "composition", 0, 0, child.title, ""))
+        }
+      None -> view_artifact_item(db, project, position, item)
+    }
+  })
+}
+
+fn view_artifact_item(db: Connection, project: Project, position: Int, item: composition.Item) -> Result(ItemView, Failure) {
     case store.get(db, project.id, ids.ByMachineId(item.artifact_id)) {
       Error(message) -> Error(Storage(message))
       Ok(a) ->
@@ -1111,14 +1151,17 @@ pub fn view_composition(db: Connection, project: Project, c: Composition) -> Res
             }
         }
     }
-  })
 }
 
 pub fn item_view_json(v: ItemView) -> json.Json {
+  let what = case v.item.child {
+    Some(child) -> #("composition_id", json.JString(child))
+    None -> #("artifact_id", json.JString(v.item.artifact_id))
+  }
   json.JObject([
     #("position", json.JInt(v.position)),
     #("item_id", json.JString(v.item.id)),
-    #("artifact_id", json.JString(v.item.artifact_id)),
+    what,
     #("alias", json.JString(v.alias)),
     #("kind", json.JString(v.kind)),
     #("title", json.JString(v.title)),
@@ -1182,9 +1225,9 @@ pub fn materialize(
   generated_by: String,
   ctx: Context,
 ) -> Result(String, Failure) {
-  case view_composition(db, project, c) {
+  case pieces_of(db, project, c) {
     Error(f) -> Error(f)
-    Ok(views) ->
+    Ok(pieces) ->
       Ok(manuscript.render(
         composition.alias(c),
         c.title,
@@ -1192,12 +1235,28 @@ pub fn materialize(
         c.version,
         ctx.now,
         generated_by,
-        list.map(views, fn(v) {
-          manuscript.Piece(v.alias, v.shown_revision, option.is_some(v.item.pin), v.title, v.content)
-        }),
+        pieces,
         options,
       ))
   }
+}
+
+/// The pieces in reading order: a composition held inside another gives
+/// its own pieces in its place (FR-CMP-005). Cycles are refused when items
+/// are added, so the walk ends.
+fn pieces_of(db: Connection, project: Project, c: Composition) -> Result(List(manuscript.Piece), Failure) {
+  use views <- then(view_composition(db, project, c))
+  list.try_map(views, fn(v) {
+    case v.item.child {
+      Some(child_id) ->
+        case store.get_composition(db, project.id, composition.ById(child_id)) {
+          Error(message) -> Error(Storage(message))
+          Ok(child) -> pieces_of(db, project, child)
+        }
+      None -> Ok([manuscript.Piece(v.alias, v.shown_revision, option.is_some(v.item.pin), v.title, v.content)])
+    }
+  })
+  |> result.map(list.flatten)
 }
 
 // Context builder ------------------------------------------------------------

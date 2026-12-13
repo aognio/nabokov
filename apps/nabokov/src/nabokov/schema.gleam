@@ -32,6 +32,7 @@ pub fn migrations() -> List(Migration) {
     Migration(23, "creative opportunities", migration_0023),
     Migration(24, "subscriptions", migration_0024),
     Migration(25, "inferred author preferences", migration_0025),
+    Migration(26, "nested compositions", migration_0026),
   ]
 }
 
@@ -692,4 +693,29 @@ CREATE TABLE feedback (
   UNIQUE (project_id, number)
 );
 CREATE INDEX feedback_subject ON feedback(subject_id);
+"
+
+/// FR-CMP-005: an item holds an artifact or another composition, never
+/// both. SQLite cannot make a column nullable in place, so the table is
+/// rebuilt with its rows.
+const migration_0026 = "
+CREATE TABLE composition_items_new (
+  id TEXT PRIMARY KEY,
+  composition_id TEXT NOT NULL REFERENCES compositions(id),
+  position INTEGER NOT NULL CHECK (position >= 1),
+  artifact_id TEXT REFERENCES artifacts(id),
+  child_id TEXT REFERENCES compositions(id),
+  pinned_revision INTEGER CHECK (pinned_revision IS NULL OR pinned_revision >= 1),
+  note TEXT NOT NULL,
+  UNIQUE (composition_id, position),
+  CHECK ((artifact_id IS NULL) <> (child_id IS NULL)),
+  CHECK (child_id IS NULL OR (pinned_revision IS NULL AND child_id <> composition_id)),
+  FOREIGN KEY (artifact_id, pinned_revision) REFERENCES artifact_revisions(artifact_id, revision)
+);
+INSERT INTO composition_items_new (id, composition_id, position, artifact_id, child_id, pinned_revision, note)
+  SELECT id, composition_id, position, artifact_id, NULL, pinned_revision, note FROM composition_items;
+DROP TABLE composition_items;
+ALTER TABLE composition_items_new RENAME TO composition_items;
+CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
+CREATE INDEX composition_items_child ON composition_items(child_id);
 "

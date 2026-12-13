@@ -1373,10 +1373,11 @@ pub fn composition_page(project: Project, c: Composition, views: List(service.It
     }
   }
   let state = fn(v: service.ItemView) {
-    case v.item.pin {
-      option.None -> "latest, revision " <> int.to_string(v.shown_revision)
-      Some(r) if r == v.latest_revision -> "pinned to revision " <> int.to_string(r)
-      Some(r) -> "pinned to revision " <> int.to_string(r) <> " of " <> int.to_string(v.latest_revision)
+    case v.item.child, v.item.pin {
+      Some(_), _ -> "a composition"
+      option.None, option.None -> "latest, revision " <> int.to_string(v.shown_revision)
+      option.None, Some(r) if r == v.latest_revision -> "pinned to revision " <> int.to_string(r)
+      option.None, Some(r) -> "pinned to revision " <> int.to_string(r) <> " of " <> int.to_string(v.latest_revision)
     }
   }
   let contents = case views {
@@ -1416,7 +1417,10 @@ pub fn composition_page(project: Project, c: Composition, views: List(service.It
         <> url.escape_html(v.title)
         <> " <small><a href=\""
         <> project_href(project.name)
-        <> "/artifacts/"
+        <> case v.item.child {
+          Some(_) -> "/compositions/"
+          option.None -> "/artifacts/"
+        }
         <> v.alias
         <> "\">"
         <> v.alias

@@ -1385,6 +1385,12 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "nested compositions without cycles",
+      "WITH RECURSIVE reach(start, id) AS (SELECT composition_id, child_id FROM composition_items WHERE child_id IS NOT NULL UNION SELECT r.start, i.child_id FROM reach r JOIN composition_items i ON i.composition_id = r.id WHERE i.child_id IS NOT NULL) SELECT (SELECT count(DISTINCT start) FROM reach WHERE start = id) + (SELECT count(*) FROM composition_items i JOIN compositions p ON p.id = i.composition_id JOIN compositions k ON k.id = i.child_id WHERE p.project_id <> k.project_id)",
+      "compositions that hold themselves, or hold one from another project",
+    ),
+    zero(
+      db,
       "composition items in order",
       "SELECT count(*) FROM (SELECT composition_id FROM composition_items GROUP BY composition_id HAVING min(position) <> 1 OR max(position) <> count(*))",
       "compositions with gaps in their item positions",
@@ -2069,12 +2075,19 @@ fn insert_items(tx: Connection, composition_id: String, items: List(composition.
       sql_then(
         glust_sqlite.execute(
           tx,
-          "INSERT INTO composition_items (id, composition_id, position, artifact_id, pinned_revision, note) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO composition_items (id, composition_id, position, artifact_id, child_id, pinned_revision, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
           [
             Text(item.id),
             Text(composition_id),
             Int(position),
-            Text(item.artifact_id),
+            case item.child {
+              Some(_) -> Null
+              None -> Text(item.artifact_id)
+            },
+            case item.child {
+              Some(child) -> Text(child)
+              None -> Null
+            },
             int_or_null(item.pin),
             Text(item.note),
           ],
@@ -2116,6 +2129,54 @@ pub fn list_compositions(db: Connection, project_id: String) -> Result(List(Comp
   {
     Error(SqlError(message)) -> Error(message)
     Ok(rows) -> all_compositions(db, rows, [])
+  }
+}
+
+/// The ids of every composition that `composition_id` holds, at any depth
+/// (FR-CMP-005). The walk stops at ids it has seen, so a damaged database
+/// with a cycle still ends.
+pub fn held_compositions(db: Connection, composition_id: String) -> Result(List(String), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "WITH RECURSIVE held(id) AS (SELECT child_id FROM composition_items WHERE composition_id = ?1 AND child_id IS NOT NULL UNION SELECT i.child_id FROM composition_items i JOIN held h ON i.composition_id = h.id WHERE i.child_id IS NOT NULL) SELECT id FROM held",
+      [Text(composition_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      Ok(
+        list.filter_map(rows, fn(row) {
+          case row {
+            [Text(id)] -> Ok(id)
+            _ -> Error(Nil)
+          }
+        }),
+      )
+  }
+}
+
+/// Compositions that hold `composition_id` directly, with its positions
+/// there.
+pub fn compositions_holding(db: Connection, composition_id: String) -> Result(List(#(String, String, Int)), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT c.number, c.title, i.position FROM composition_items i JOIN compositions c ON c.id = i.composition_id WHERE i.child_id = ? ORDER BY c.number, i.position",
+      [Text(composition_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      Ok(
+        list.filter_map(rows, fn(row) {
+          case row {
+            [Int(n), Text(title), Int(position)] ->
+              Ok(#(composition.prefix <> "-" <> ids.format_number(n), title, position))
+            _ -> Error(Nil)
+          }
+        }),
+      )
   }
 }
 
@@ -2178,7 +2239,7 @@ fn items_of(db: Connection, composition_id: String) -> Result(List(composition.I
   case
     glust_sqlite.query(
       db,
-      "SELECT id, artifact_id, pinned_revision, note FROM composition_items WHERE composition_id = ? ORDER BY position",
+      "SELECT id, coalesce(artifact_id, ''), child_id, pinned_revision, note FROM composition_items WHERE composition_id = ? ORDER BY position",
       [Text(composition_id)],
     )
   {
@@ -2186,8 +2247,11 @@ fn items_of(db: Connection, composition_id: String) -> Result(List(composition.I
     Ok(rows) ->
       list.try_map(rows, fn(row) {
         case row {
-          [Text(id), Text(artifact_id), pin, Text(note)] ->
-            Ok(composition.Item(id, artifact_id, optional_int(pin), note))
+          [Text(id), Text(artifact_id), child, pin, Text(note)] ->
+            Ok(composition.Item(id, artifact_id, optional_int(pin), note, case child {
+              Text(c) -> Some(c)
+              _ -> None
+            }))
           _ -> Error("unexpected row in composition_items")
         }
       })
@@ -2287,8 +2351,10 @@ pub fn export_lines(
         <> " 'notes', c.notes, 'version', c.version, 'created_by', c.created_by, 'created_at', c.created_at,"
         <> " 'updated_at', c.updated_at, 'items', json((SELECT json_group_array(json(item)) FROM"
         <> " (SELECT json_object('position', i.position, 'artifact', " <> alias_of("i.artifact_id") <> ","
-        <> " 'artifact_id', i.artifact_id, 'pinned_revision', i.pinned_revision, 'note', i.note) AS item"
-        <> " FROM composition_items i WHERE i.composition_id = c.id AND " <> kept("i.artifact_id")
+        <> " 'artifact_id', i.artifact_id, 'composition', (SELECT printf('CMP-%06d', h.number) FROM compositions h"
+        <> " WHERE h.id = i.child_id), 'composition_id', i.child_id, 'pinned_revision', i.pinned_revision,"
+        <> " 'note', i.note) AS item"
+        <> " FROM composition_items i WHERE i.composition_id = c.id AND (i.artifact_id IS NULL OR " <> kept("i.artifact_id") <> ")"
         <> " ORDER BY i.position))))"
         <> " FROM compositions c WHERE c.project_id = ?1 ORDER BY c.number",
       )

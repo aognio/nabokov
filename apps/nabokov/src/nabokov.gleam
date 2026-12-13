@@ -595,7 +595,8 @@ Commands:
       montage, manuscript or other
   composition list      composition show CMP-000001
   composition add CMP REF [--at N] [--pin N | --pin-current] [--note TEXT]
-      add an artifact; it follows its latest revision unless pinned
+      add an artifact; it follows its latest revision unless pinned.
+      A REF of CMP-000002 puts that composition inside (never a cycle)
   composition move CMP FROM TO    composition remove CMP N
   composition note CMP N [TEXT]   (no TEXT clears the note)
   composition pin CMP N REVISION|current|latest
@@ -2057,10 +2058,11 @@ fn render_composition(db: Connection, project: store.Project, c: Composition, a:
             n -> ["notes: " <> n]
           }
           let items = list.map(views, fn(v) {
-            let state = case v.item.pin {
-              None -> "latest, revision " <> int.to_string(v.shown_revision)
-              Some(r) if r == v.latest_revision -> "pinned to revision " <> int.to_string(r)
-              Some(r) ->
+            let state = case v.item.child, v.item.pin {
+              Some(_), _ -> "a composition"
+              None, None -> "latest, revision " <> int.to_string(v.shown_revision)
+              None, Some(r) if r == v.latest_revision -> "pinned to revision " <> int.to_string(r)
+              None, Some(r) ->
                 "pinned to revision " <> int.to_string(r) <> " of " <> int.to_string(v.latest_revision)
             }
             let note = case v.item.note {
@@ -2069,7 +2071,18 @@ fn render_composition(db: Connection, project: store.Project, c: Composition, a:
             }
             "  " <> int.to_string(v.position) <> ". " <> v.alias <> "  " <> v.title <> "  (" <> state <> ")" <> note
           })
-          Ok(string.join(list.flatten([[service.composition_line(c)], notes, items, ["id: " <> c.id]]), "\n"))
+          let inside = case store.compositions_holding(db, c.id) {
+            Ok([]) | Error(_) -> []
+            Ok(holders) ->
+              [
+                "inside: "
+                <> string.join(
+                  list.map(holders, fn(h) { h.0 <> " \"" <> h.1 <> "\" at " <> int.to_string(h.2) }),
+                  ", ",
+                ),
+              ]
+          }
+          Ok(string.join(list.flatten([[service.composition_line(c)], notes, inside, items, ["id: " <> c.id]]), "\n"))
         }
       }
   }
