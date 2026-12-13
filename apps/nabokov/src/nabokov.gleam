@@ -49,6 +49,7 @@ import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
 import nabokov_core/contradiction
 import nabokov_core/knowledge
+import nabokov_core/semantic
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -513,6 +514,11 @@ fn run(a: Args) -> Result(String, Failure) {
     ["contradictions"] -> with_project(a, fn(db, project) { show_contradictions(db, project, a) })
     ["world", "list"] -> with_project(a, fn(db, project) { list_worlds(db, project, a) })
     ["knowledge", holder] -> with_project(a, fn(db, project) { show_knowledge(db, project, holder, a) })
+    ["meaning", "index"] -> with_project(a, fn(db, project) { meaning_index(db, project, a) })
+    ["meaning", "search", ..words] ->
+      with_project(a, fn(db, project) { meaning_search(db, project, string.join(words, " "), a) })
+    ["meaning", "status"] -> with_project(a, fn(db, project) { meaning_status(db, project, a) })
+    ["meaning", "drop"] -> with_project(a, fn(db, project) { meaning_drop(db, project, a) })
     ["statement", "list"] -> with_project(a, fn(db, project) { list_statements(db, project, "", a) })
     ["statement", "search", ..words] if words != [] ->
       with_project(a, fn(db, project) { list_statements(db, project, string.join(words, " "), a) })
@@ -579,6 +585,10 @@ Commands:
       DETAILS: --subtype TEXT --importance low|medium|high|essential
                --language TAG (en, es-PE) --metadata JSON-OBJECT
                --editorial raw|drafted|revised|polished|final
+  meaning index --model PROVIDER/MODEL   embed artifacts for search by
+      meaning (off until you run this; changed artifacts are embedded again)
+  meaning search WORDS... [--model PROVIDER/MODEL] [--limit N]   closest in
+      meaning, best first   meaning status   meaning drop --model PROVIDER/MODEL
   source add --type TYPE --title TITLE [--author NAME] [--date DATE]
       [--url URL] [--notes TEXT]          source get SRC-000001    source list
   source search WORDS   search sources and imported messages only
@@ -3257,6 +3267,122 @@ fn show_knowledge(db: Connection, project: store.Project, holder: String, a: Arg
           Ok(string.join([head, ..lines], "\n"))
         }
       }
+  }
+}
+
+// Search by meaning (N12.3, FR-SRCH-007; ADR 0014) ---------------------------
+
+fn meaning_index(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case args.flag_or(a, "model", "") {
+    "" -> Error(Usage("name the embedding model: nabokov meaning index --model PROVIDER/MODEL (this build has mock/mock-embed)"))
+    model -> {
+      use done <- result.try(service.index_meaning(db, project, model, context(a)))
+      case args.has(a, "json") {
+        True ->
+          Ok(json.to_string(json.JObject([
+            #("model", json.JString(done.model)),
+            #("embedded", json.JInt(done.embedded)),
+            #("current", json.JInt(done.current)),
+            #("private_left_out", json.JInt(done.private_left_out)),
+          ])))
+        False -> {
+          let private = case done.private_left_out {
+            0 -> ""
+            n ->
+              "\n"
+              <> int.to_string(n)
+              <> " private left out: "
+              <> done.model
+              <> " is not on this computer and AI tools may not read private material"
+          }
+          Ok(
+            done.model
+            <> ": embedded "
+            <> int.to_string(done.embedded)
+            <> ", already current "
+            <> int.to_string(done.current)
+            <> private,
+          )
+        }
+      }
+    }
+  }
+}
+
+fn meaning_search(db: Connection, project: store.Project, words: String, a: Args) -> Result(String, Failure) {
+  use limit <- result.try(case int.parse(args.flag_or(a, "limit", int.to_string(semantic.default_limit))) {
+    Ok(n) -> Ok(n)
+    Error(Nil) -> Error(Usage("--limit is a number from 1 to " <> int.to_string(semantic.max_limit)))
+  })
+  use found <- result.try(service.search_meaning(db, project, words, args.flag_or(a, "model", ""), limit, []))
+  case args.has(a, "json") {
+    True -> Ok(json.to_string(service.meaning_found_json(found)))
+    False -> {
+      let lines =
+        list.map(found.hits, fn(h) {
+          semantic.score_text(h.score) <> "  " <> artifact.alias(h.artifact) <> "  " <> h.artifact.title
+        })
+      let body = case lines {
+        [] -> "no artifacts"
+        _ -> string.join(lines, "\n")
+      }
+      let left_out =
+        [#(found.stale, "changed since they were embedded"), #(found.missing, "not embedded")]
+        |> list.filter(fn(p) { p.0 > 0 })
+        |> list.map(fn(p) { int.to_string(p.0) <> " " <> p.1 })
+      let tail = case left_out {
+        [] -> ""
+        _ ->
+          "\nleft out: "
+          <> string.join(left_out, ", ")
+          <> "; run nabokov meaning index --model "
+          <> found.model
+      }
+      Ok("by meaning with " <> found.model <> ":\n" <> body <> tail)
+    }
+  }
+}
+
+fn meaning_status(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  use models <- result.try(service.meaning_status(db, project))
+  case args.has(a, "json") {
+    True ->
+      Ok(json.to_string(json.JArray(list.map(models, fn(m) {
+        json.JObject([
+          #("model", json.JString(m.0)),
+          #("current", json.JInt(m.1)),
+          #("stale", json.JInt(m.2)),
+          #("missing", json.JInt(m.3)),
+        ])
+      }))))
+    False ->
+      case models {
+        [] -> Ok("search by meaning is off: nothing is indexed (nabokov meaning index --model PROVIDER/MODEL)")
+        _ ->
+          Ok(string.join(
+            list.map(models, fn(m) {
+              m.0
+              <> ": "
+              <> int.to_string(m.1)
+              <> " current, "
+              <> int.to_string(m.2)
+              <> " changed since, "
+              <> int.to_string(m.3)
+              <> " not embedded"
+            }),
+            "\n",
+          ))
+      }
+  }
+}
+
+fn meaning_drop(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case args.flag_or(a, "model", "") {
+    "" -> Error(Usage("name the model whose index to drop: nabokov meaning drop --model PROVIDER/MODEL"))
+    model -> {
+      use n <- result.try(service.drop_meaning(db, project, model))
+      Ok("dropped " <> int.to_string(n) <> " vectors; nothing else changed")
+    }
   }
 }
 

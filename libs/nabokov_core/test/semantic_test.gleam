@@ -18,7 +18,7 @@ pub fn cosine_and_rank_test() {
     Entry("near-twin", 1, [1.0, 0.1]),
   ]
   let hits = semantic.rank([1.0, 0.0], entries, 10)
-  let assert ["same", "near", "near-twin", "far"] = list.map(hits, fn(h) { h.artifact_id })
+  let assert ["same", "near", "near-twin"] = list.map(hits, fn(h) { h.artifact_id })
   let assert [Hit("same", 1.0)] = semantic.rank([1.0, 0.0], entries, 1)
   let assert [] = semantic.rank([1.0, 0.0], [], 5)
   let assert "0.995" = semantic.score_text(0.99504)

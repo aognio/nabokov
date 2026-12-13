@@ -48,6 +48,41 @@ pub fn find(model: String) -> Result(#(Provider, String), String) {
   }
 }
 
+/// Find an embedding model, `provider/model` (N12.3): the provider and the
+/// model's own id.
+pub fn find_embedding(model: String) -> Result(#(Provider, String), String) {
+  case text.split_once(string.trim(model), "/") {
+    Error(Nil) -> Error("an embedding model is named provider/model, such as mock/" <> mock.embedding_model <> ", not " <> model)
+    Ok(#(id, name)) ->
+      case list.find(all(), fn(p) { p.id == id }) {
+        Error(Nil) ->
+          Error(
+            "no AI provider "
+            <> id
+            <> "; this build knows "
+            <> string.join(list.map(all(), fn(p) { p.id }), ", "),
+          )
+        Ok(p) ->
+          case p.embedding_models, list.contains(p.embedding_models, name) {
+            [], _ -> Error(id <> " makes no embeddings")
+            _, True -> Ok(#(p, name))
+            models, False -> Error(id <> " has no embedding model " <> name <> "; it has " <> string.join(models, ", "))
+          }
+      }
+  }
+}
+
+/// Embed texts with a provider's model. Only `provider.embed` should use
+/// this, so the reply is checked.
+pub fn embedder(provider_id: String) -> fn(String, List(String)) -> Result(List(List(Float)), Failure) {
+  fn(model, texts) {
+    case provider_id == mock.id {
+      True -> mock.embed(model, texts)
+      False -> Error(provider.Unavailable("no provider " <> provider_id <> " in this build"))
+    }
+  }
+}
+
 /// Send a request to a provider. Only `provider.call` should use this, so
 /// the request and the reply are checked.
 pub fn complete(provider_id: String, request: Request) -> Result(Reply, Failure) {

@@ -4,6 +4,7 @@
 //// command line, JSON for MCP.
 
 import gleam/dict
+import gleam/float
 import gleam/int
 import gleam/list
 import gleam/order
@@ -48,6 +49,7 @@ import nabokov_core/text
 import nabokov_core/timeline
 import nabokov_core/contradiction.{type Contradiction}
 import nabokov_core/knowledge
+import nabokov_core/semantic
 import nabokov_core/flatyaml
 import nabokov_core/dates
 import nabokov_core/world
@@ -5433,4 +5435,200 @@ pub fn subscription_line(s: Subscription) -> String {
   <> s.artifact_alias
   <> " watches "
   <> string.join(list.map(s.watch, fn(w) { w.label }), ", ")
+}
+
+// Search by meaning (N12.3, FR-SRCH-007; ADR 0014) ---------------------------
+
+/// What `meaning index` did for one model.
+pub type MeaningIndexed {
+  MeaningIndexed(
+    model: String,
+    /// Artifacts embedded now: new, or changed since they were embedded.
+    embedded: Int,
+    /// Artifacts whose vector was already for their current revision.
+    current: Int,
+    /// Private artifacts left out: the model is not on this computer and
+    /// the author has not allowed AI tools to read private material.
+    private_left_out: Int,
+  )
+}
+
+/// How many texts go to the model in one request.
+const meaning_batch = 64
+
+/// Embed the project's artifacts that have no vector for their current
+/// revision with `model`. Off by default: nothing is embedded until this is
+/// asked for.
+pub fn index_meaning(db: Connection, project: Project, model: String, ctx: Context) -> Result(MeaningIndexed, Failure) {
+  use #(p, model_id) <- then(providers.find_embedding(model) |> usage_error)
+  let full = p.id <> "/" <> model_id
+  use everything <- then(store.list_artifacts(db, project.id, "") |> storage)
+  use rows <- then(store.meaning_rows(db, project.id, full) |> storage)
+  use private_ok <- then(case providers.is_local(p.id) {
+    True -> Ok(True)
+    False -> agents_may_read_private(db, project)
+  })
+  use private <- then(case private_ok {
+    True -> Ok([])
+    False -> private_ids(db, project)
+  })
+  let #(held_back, sendable) = list.partition(everything, fn(a) { list.contains(private, a.id) })
+  let fresh =
+    rows
+    |> list.filter(fn(r) { r.revision == r.current_revision })
+    |> list.map(fn(r) { r.artifact_id })
+  let wanted = list.filter(sendable, fn(a) { !list.contains(fresh, a.id) })
+  use vectors <- then(
+    list.sized_chunk(wanted, meaning_batch)
+    |> list.try_map(fn(batch) {
+      provider.embed(p, providers.embedder(p.id), model_id, list.map(batch, fn(a) { semantic.text_of(a.title, a.content) }))
+      |> result.map_error(fn(f) { Refused(full <> ": " <> provider.failure_text(f)) })
+    })
+    |> result.map(list.flatten),
+  )
+  let dimensions = case vectors {
+    [first, ..] -> list.length(first)
+    [] -> 0
+  }
+  use _ <- then(case list.all(vectors, fn(v) { list.length(v) == dimensions && dimensions > 0 }) || vectors == [] {
+    True -> Ok(Nil)
+    False -> Error(Refused(full <> " gave vectors of different lengths, or empty ones; nothing was kept"))
+  })
+  let items =
+    list.zip(wanted, vectors)
+    |> list.map(fn(pair) { #({ pair.0 }.id, { pair.0 }.revision, semantic.encode(pair.1)) })
+  use _ <- then(case items {
+    [] -> Ok(Nil)
+    _ -> store.save_meanings(db, full, dimensions, items, ctx.now) |> storage
+  })
+  Ok(MeaningIndexed(full, list.length(wanted), list.length(sendable) - list.length(wanted), list.length(held_back)))
+}
+
+/// An artifact found by meaning.
+pub type MeaningHit {
+  MeaningHit(artifact: Artifact, score: Float)
+}
+
+/// The result of a search by meaning, with what it could not look at.
+pub type MeaningFound {
+  MeaningFound(
+    model: String,
+    hits: List(MeaningHit),
+    /// Artifacts changed since they were embedded: left out until indexed again.
+    stale: Int,
+    /// Artifacts with no vector for this model at all.
+    missing: Int,
+  )
+}
+
+/// Pick the model for a search: the one named, or the only one indexed.
+fn meaning_model(db: Connection, project: Project, model: String) -> Result(String, Failure) {
+  case string.trim(model) {
+    "" -> {
+      use models <- then(store.meaning_models(db, project.id) |> storage)
+      case models {
+        [] ->
+          Error(Usage(
+            "nothing is indexed for search by meaning yet; it is off until you run nabokov meaning index --model PROVIDER/MODEL",
+          ))
+        [#(only, _, _)] -> Ok(only)
+        _ ->
+          Error(Usage(
+            "several models are indexed ("
+            <> string.join(list.map(models, fn(m) { m.0 }), ", ")
+            <> "); name one with --model",
+          ))
+      }
+    }
+    named -> {
+      use #(p, model_id) <- then(providers.find_embedding(named) |> usage_error)
+      Ok(p.id <> "/" <> model_id)
+    }
+  }
+}
+
+/// The artifacts closest in meaning to `words`, best first. `withheld` are
+/// artifacts the caller may not see (private material for an AI tool).
+pub fn search_meaning(
+  db: Connection,
+  project: Project,
+  words: String,
+  model: String,
+  limit: Int,
+  withheld: List(String),
+) -> Result(MeaningFound, Failure) {
+  use _ <- then(case string.trim(words), limit >= 1 && limit <= semantic.max_limit {
+    "", _ -> Error(Usage("say what to search for"))
+    _, False -> Error(Usage("the limit is a number from 1 to " <> int.to_string(semantic.max_limit)))
+    _, True -> Ok(Nil)
+  })
+  use full <- then(meaning_model(db, project, model))
+  use #(p, model_id) <- then(providers.find_embedding(full) |> usage_error)
+  use rows <- then(store.meaning_rows(db, project.id, full) |> storage)
+  use _ <- then(case rows {
+    [] ->
+      Error(Usage(
+        "nothing is indexed with " <> full <> " yet; run nabokov meaning index --model " <> full <> " first",
+      ))
+    _ -> Ok(Nil)
+  })
+  use query <- then(
+    provider.embed(p, providers.embedder(p.id), model_id, [string.trim(words)])
+    |> result.map_error(fn(f) { Refused(full <> ": " <> provider.failure_text(f)) }),
+  )
+  use query <- then(case query {
+    [v] -> Ok(v)
+    _ -> Error(Refused(full <> " gave no vector for the query"))
+  })
+  let #(current, stale) = list.partition(rows, fn(r) { r.revision == r.current_revision })
+  let entries =
+    current
+    |> list.filter(fn(r) { !list.contains(withheld, r.artifact_id) })
+    |> list.filter_map(fn(r) {
+      semantic.decode(r.vector) |> result.map(fn(v) { semantic.Entry(r.artifact_id, r.revision, v) })
+    })
+  let ranked = semantic.rank(query, entries, limit)
+  use hits <- then(
+    list.try_map(ranked, fn(h) {
+      store.get(db, project.id, ids.ByMachineId(h.artifact_id))
+      |> storage
+      |> result.map(fn(a) { MeaningHit(a, h.score) })
+    }),
+  )
+  use total <- then(store.count_artifacts(db, project.id) |> storage)
+  Ok(MeaningFound(full, hits, list.length(stale), int.max(0, total - list.length(rows))))
+}
+
+/// Per indexed model: how many artifacts have a vector, how many of those
+/// are current, and how many artifacts have none.
+pub fn meaning_status(db: Connection, project: Project) -> Result(List(#(String, Int, Int, Int)), Failure) {
+  use models <- then(store.meaning_models(db, project.id) |> storage)
+  use total <- then(store.count_artifacts(db, project.id) |> storage)
+  Ok(list.map(models, fn(m) { #(m.0, m.2, m.1 - m.2, int.max(0, total - m.1)) }))
+}
+
+/// Drop a model's index for the project: it is derived data, and can be
+/// built again. How many vectors were removed.
+pub fn drop_meaning(db: Connection, project: Project, model: String) -> Result(Int, Failure) {
+  use #(p, model_id) <- then(providers.find_embedding(model) |> usage_error)
+  store.drop_meanings(db, project.id, p.id <> "/" <> model_id) |> storage
+}
+
+pub fn meaning_hit_json(h: MeaningHit) -> json.Json {
+  json.JObject([
+    #("artifact_id", json.JString(h.artifact.id)),
+    #("alias", json.JString(artifact.alias(h.artifact))),
+    #("title", json.JString(h.artifact.title)),
+    #("kind", json.JString(kinds.kind_code(h.artifact.kind))),
+    #("score", json.JFloat(int.to_float(float.round(h.score *. 1000.0)) /. 1000.0)),
+  ])
+}
+
+pub fn meaning_found_json(f: MeaningFound) -> json.Json {
+  json.JObject([
+    #("model", json.JString(f.model)),
+    #("hits", json.JArray(list.map(f.hits, meaning_hit_json))),
+    #("stale", json.JInt(f.stale)),
+    #("missing", json.JInt(f.missing)),
+  ])
 }

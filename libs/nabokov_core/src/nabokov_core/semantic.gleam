@@ -83,13 +83,15 @@ pub fn cosine(a: List(Float), b: List(Float)) -> Result(Float, Nil) {
 }
 
 /// The `limit` entries closest in meaning to `query`, best first. Ties keep
-/// the order of `entries`. Entries whose vector cannot be compared (another
+/// the order of `entries`. Entries with nothing in common with the query
+/// (a score of 0 or less) or whose vector cannot be compared (another
 /// length, all zeros) are left out.
 pub fn rank(query: List(Float), entries: List(Entry), limit: Int) -> List(Hit) {
   entries
   |> list.filter_map(fn(e) {
     cosine(query, e.vector) |> result.map(fn(score) { Hit(e.artifact_id, score) })
   })
+  |> list.filter(fn(h) { h.score >. 0.0 })
   |> list.sort(fn(x, y) { order.negate(float.compare(x.score, y.score)) })
   |> list.take(limit)
 }

@@ -122,8 +122,13 @@ pub fn embeddings_are_optional_and_deterministic_test() {
   let assert Ok([a, b, c]) = provider.embed(p, mock.embed, "mock-embed", ["ferry", "ferry", "lamp"])
   let assert True = a == b
   let assert False = a == c
-  let assert 8 = list.length(a)
-  let assert True = list.all(a, fn(x) { x >=. 0.0 && x <. 1.0 })
+  let assert 32 = list.length(a)
+  let assert True = list.all(a, fn(x) { x >=. 0.0 && x <=. 1.0 })
+  // Texts that share words point the same way; a word under three letters
+  // or a text with none counts for nothing.
+  let assert Ok([d, e, f]) = provider.embed(p, mock.embed, "mock-embed", ["Ferry, at night!", "ferry night", "a b"])
+  let assert True = d == e
+  let assert True = list.all(f, fn(x) { x == 0.0 })
   let assert Ok([]) = provider.embed(p, mock.embed, "mock-embed", [])
   let assert Error(Invalid(_)) = provider.embed(p, mock.embed, "mock-small", ["x"])
   let none = mock.limited(Capabilities(structured: True, tools: True, embeddings: False))

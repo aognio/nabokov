@@ -34,6 +34,7 @@ pub fn migrations() -> List(Migration) {
     Migration(25, "inferred author preferences", migration_0025),
     Migration(26, "nested compositions", migration_0026),
     Migration(27, "how a belief was learned", migration_0027),
+    Migration(28, "search by meaning", migration_0028),
   ]
 }
 
@@ -726,4 +727,21 @@ CREATE INDEX composition_items_child ON composition_items(child_id);
 const migration_0027 = "
 ALTER TABLE statements ADD COLUMN basis TEXT CHECK (basis IS NULL OR basis IN ('told', 'witnessed', 'inferred', 'suspects', 'could_discover'));
 ALTER TABLE statements ADD COLUMN told_by_id TEXT REFERENCES entities(id);
+"
+
+/// N12.3 (FR-SRCH-007; ADR 0014): the optional index for search by
+/// meaning. One vector per artifact and model (`provider/model`), with the
+/// revision it was made from. Derived data, like the full-text index: no
+/// events, not exported, rebuilt at will.
+const migration_0028 = "
+CREATE TABLE embeddings (
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  model TEXT NOT NULL CHECK (instr(model, '/') > 1),
+  revision INTEGER NOT NULL CHECK (revision >= 1),
+  dimensions INTEGER NOT NULL CHECK (dimensions >= 1),
+  vector TEXT NOT NULL,
+  embedded_at TEXT NOT NULL,
+  PRIMARY KEY (artifact_id, model)
+);
+CREATE INDEX embeddings_model ON embeddings(model);
 "

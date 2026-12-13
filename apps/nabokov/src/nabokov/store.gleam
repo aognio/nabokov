@@ -1454,6 +1454,14 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "meaning vectors fit their models",
+      "SELECT count(*) FROM embeddings WHERE length(trim(vector)) - length(replace(trim(vector), ' ', '')) + 1 <> dimensions"
+        <> " OR revision > (SELECT a.revision FROM artifacts a WHERE a.id = embeddings.artifact_id)"
+        <> " OR dimensions <> (SELECT min(e.dimensions) FROM embeddings e WHERE e.model = embeddings.model)",
+      "vectors for search by meaning whose length differs from their model's, or made from a revision the artifact never had (N12.3)",
+    ),
+    zero(
+      db,
       "author item numbers within counter",
       "SELECT count(*) FROM author_items a JOIN counters c ON c.project_id = a.project_id WHERE a.number > c.last_author_item_number",
       "author items above their project's counter",
@@ -5687,5 +5695,97 @@ pub fn touched_since(db: Connection, project_id: String, seq: Int) -> Result(Lis
         }
       }))
     Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Search by meaning (N12.3, FR-SRCH-007; ADR 0014) ---------------------------
+
+/// One stored vector, as text, with the revision it was made from and the
+/// artifact's current revision.
+pub type MeaningRow {
+  MeaningRow(artifact_id: String, revision: Int, vector: String, current_revision: Int)
+}
+
+/// The vectors a model made for a project's artifacts, by artifact number.
+pub fn meaning_rows(db: Connection, project_id: String, model: String) -> Result(List(MeaningRow), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT e.artifact_id, e.revision, e.vector, a.revision FROM embeddings e JOIN artifacts a ON a.id = e.artifact_id"
+        <> " WHERE a.project_id = ? AND e.model = ? ORDER BY a.number",
+      [Text(project_id), Text(model)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(id), Int(revision), Text(vector), Int(current)] -> Ok(MeaningRow(id, revision, vector, current))
+          _ -> Error("unexpected embedding row")
+        }
+      })
+  }
+}
+
+/// Keep the vectors for `model`, replacing older ones: each item is the
+/// artifact id, its revision and the vector as text. One transaction.
+pub fn save_meanings(
+  db: Connection,
+  model: String,
+  dimensions: Int,
+  items: List(#(String, Int, String)),
+  now: String,
+) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      list.try_each(items, fn(item) {
+        glust_sqlite.execute(
+          tx,
+          "INSERT INTO embeddings (artifact_id, model, revision, dimensions, vector, embedded_at) VALUES (?, ?, ?, ?, ?, ?)"
+            <> " ON CONFLICT (artifact_id, model) DO UPDATE SET revision = excluded.revision,"
+            <> " dimensions = excluded.dimensions, vector = excluded.vector, embedded_at = excluded.embedded_at",
+          [Text(item.0), Text(model), Int(item.1), Int(dimensions), Text(item.2), Text(now)],
+        )
+      })
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Remove a model's vectors for a project; how many were removed.
+pub fn drop_meanings(db: Connection, project_id: String, model: String) -> Result(Int, String) {
+  case
+    glust_sqlite.execute(
+      db,
+      "DELETE FROM embeddings WHERE model = ? AND artifact_id IN (SELECT id FROM artifacts WHERE project_id = ?)",
+      [Text(model), Text(project_id)],
+    )
+  {
+    Ok(n) -> Ok(n)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Per model with vectors in the project: how many artifacts it holds and
+/// how many of them are for the artifact's current revision.
+pub fn meaning_models(db: Connection, project_id: String) -> Result(List(#(String, Int, Int)), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT e.model, count(*), sum(e.revision = a.revision) FROM embeddings e JOIN artifacts a ON a.id = e.artifact_id"
+        <> " WHERE a.project_id = ? GROUP BY e.model ORDER BY e.model",
+      [Text(project_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(model), Int(all), Int(current)] -> Ok(#(model, all, current))
+          _ -> Error("unexpected embedding count row")
+        }
+      })
   }
 }

@@ -26,7 +26,7 @@ pub const id = "mock"
 /// The only embedding model, with vectors of `dimensions` numbers.
 pub const embedding_model = "mock-embed"
 
-pub const dimensions = 8
+pub const dimensions = 32
 
 /// One dollar per million input tokens, two per million output tokens.
 pub const price = Price(input_per_million: 1_000_000, output_per_million: 2_000_000)
@@ -176,8 +176,11 @@ fn field(schema: Json, name: String) -> Result(Json, Nil) {
   }
 }
 
-/// A fixed vector for each text: the same text always gets the same
-/// numbers, between 0 and 1, and different texts almost always differ.
+/// A fixed vector for each text: each word of three letters or more is
+/// counted in one of `dimensions` slots, chosen by a hash of the word, and
+/// the counts are divided by the number of words. So texts that share
+/// words point the same way, which is enough to test search by meaning
+/// offline; it is not meaning. A text with no such word gets zeros.
 pub fn embed(model: String, texts: List(String)) -> Result(List(List(Float)), Failure) {
   case model == embedding_model {
     False -> Error(provider.Invalid("the mock embeds only with " <> embedding_model))
@@ -186,18 +189,43 @@ pub fn embed(model: String, texts: List(String)) -> Result(List(List(Float)), Fa
 }
 
 fn vector(t: String) -> List(Float) {
-  let codes =
-    list.index_map(string.to_utf_codepoints(t), fn(cp, i) { #(i, string.utf_codepoint_to_int(cp)) })
+  let slots =
+    words(string.lowercase(t))
+    |> list.filter(fn(w) { string.length(w) >= 3 })
+    |> list.map(slot)
+  let total = int.to_float(int.max(1, list.length(slots)))
   list.map(list.range(0, dimensions - 1), fn(d) {
-    let sum =
-      list.fold(codes, d + 1, fn(acc, c) {
-        case c.0 % dimensions == d {
-          True -> { acc * 31 + c.1 } % 1009
-          False -> acc
-        }
-      })
-    int.to_float(sum) /. 1009.0
+    int.to_float(list.count(slots, fn(s) { s == d })) /. total
   })
+}
+
+fn words(t: String) -> List(String) {
+  let #(done, current) =
+    list.fold(string.to_graphemes(t), #([], ""), fn(acc, g) {
+      case is_word_char(g) {
+        True -> #(acc.0, acc.1 <> g)
+        False ->
+          case acc.1 {
+            "" -> acc
+            w -> #([w, ..acc.0], "")
+          }
+      }
+    })
+  let all = case current {
+    "" -> done
+    w -> [w, ..done]
+  }
+  list.reverse(all)
+}
+
+fn is_word_char(g: String) -> Bool {
+  string.lowercase(g) != string.uppercase(g) || string.contains("0123456789", g) && g != ""
+}
+
+fn slot(word: String) -> Int {
+  string.to_utf_codepoints(word)
+  |> list.fold(7, fn(h, cp) { { h * 31 + string.utf_codepoint_to_int(cp) } % 1_000_003 })
+  |> fn(h) { h % dimensions }
 }
 
 /// Rules written as JSON, so a script can drive the mock without code:
