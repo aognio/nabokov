@@ -1569,6 +1569,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     policies: list.flat_map(parts, fn(p) { p.5 }),
     runs: list.flat_map(parts, fn(p) { p.6 }),
     plans: list.flat_map(parts, fn(p) { p.7 }),
+    feedback: list.flat_map(parts, fn(p) { p.8 }),
   ))
 }
 

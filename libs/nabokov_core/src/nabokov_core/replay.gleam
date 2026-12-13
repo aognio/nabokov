@@ -425,6 +425,7 @@ pub type Codex {
     policies: List(#(String, List(#(String, Json)))),
     runs: List(#(String, List(#(String, Json)))),
     plans: List(#(String, List(#(String, Json)))),
+    feedback: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -441,6 +442,7 @@ pub type StoredCodex {
     policies: List(#(String, Json)),
     runs: List(#(String, Json)),
     plans: List(#(String, Json)),
+    feedback: List(#(String, Json)),
   )
 }
 
@@ -599,7 +601,8 @@ pub fn codex(events: List(Logged)) -> Codex {
   let policies = records(events, "policy", "PolicyGranted", ["PolicyRevoked"])
   let runs = records(events, "run", "RunStarted", ["RunResumed", "RunStepRecorded", "RunFinished"])
   let plans = records(events, "plan", "PlanCreated", ["PlanGateApproved", "PlanWaiting", "PlanStepFinished", "PlanFinished"])
-  let groups = [entities, relationships, statements, author_items, proposals, policies, runs, plans]
+  let feedback = records(events, "feedback", "FeedbackRecorded", [])
+  let groups = [entities, relationships, statements, author_items, proposals, policies, runs, plans, feedback]
   Codex(
     entities: present(entities),
     relationships: present(relationships),
@@ -609,6 +612,7 @@ pub fn codex(events: List(Logged)) -> Codex {
     policies: present(policies),
     runs: present(runs),
     plans: present(plans),
+    feedback: present(feedback),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -766,6 +770,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("policy", state.policies, stored.policies),
     compare_records("run", state.runs, stored.runs),
     compare_records("plan", state.plans, stored.plans),
+    compare_records("feedback", state.feedback, stored.feedback),
   ])
 }
 
