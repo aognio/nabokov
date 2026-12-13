@@ -206,8 +206,45 @@ and how it was attached (`author`, `agent:NAME`, or `tag:character:Ilse`).
 
 Entities are in the project export (`entities.jsonl`), and AI clients use
 them over MCP (`entity_get`, `entity_create`, `entity_mention`). Not built
-yet: relationships between entities (N8.2), entities in `doctor --replay`
-(N5.9a), and web pages for entities (N8.6).
+yet: entities in `doctor --replay` (N5.9a), and web pages for entities
+(N8.6).
+
+## Relationships
+
+A relationship says how one entity relates to another, in some world, for
+some time, and how sure we are (spec §14.2, FR-ENT-005 and FR-ENT-006). It is numbered
+`REL-000001`. A relationship is never deleted; a corrected claim
+supersedes the old one, which stays and points to the new one.
+
+```sh
+nabokov relation add CHR-000042 "rival of" CHR-000081 \
+    --from 2017-11 --to 2018 --status supported \
+    --evidence SRC-000032 --evidence 183 --confidence 70
+nabokov relation add CHR-000042 friend_of CHR-000081 --mutual
+nabokov relation add CHR-000042 loves CHR-000081 --world belief:CHR-000081
+nabokov relation add CHR-000042 rival_of CHR-000081 --supersedes REL-000001
+nabokov relation list --entity CHR-000042 --at 2018-03 [--all] [--yaml]
+nabokov relation change REL-000001 --status contested --add-evidence 184
+nabokov relation get REL-000001 --yaml      relation import rel.yaml
+```
+
+The predicate is folded to `lower_case_words` (`"rival of"` becomes
+`rival_of`). The world is `real`, `fictional`, `reader` (what the reader
+knows), `belief:ENT` (what a character or person believes) or
+`possible:NAME`; it defaults to `real` when both entities are real, and to
+`fictional` otherwise. A real-world relationship may not name a fictional
+entity. Dates are the same fuzzy dates as artifacts, so `--at 2018-03`
+keeps a relationship that runs `2017-11..2018`. Evidence is a source
+(`SRC-...`) or an artifact, kept in order.
+
+`relation get --yaml` writes the flat YAML of spec §14.2, and `relation
+import` reads it back; several relationships are separated by `---`. The
+reader takes `key: value` lines, `- item` lists and `[a, b]` lists, and
+refuses anything else (nested values, anchors, block text, unknown keys)
+with the line number. A file is checked whole before anything is saved.
+`entity get` lists an entity's relationships. Relationships are in the
+export (`relationships.jsonl`) and in `doctor`. Not built yet: relationship
+tools over MCP, and relationships in `doctor --replay` (N5.9a).
 
 ## Comparing and restoring revisions
 

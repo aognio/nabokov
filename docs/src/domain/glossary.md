@@ -86,8 +86,15 @@ its own series with a prefix for its kind, such as `CHR-000001`. A
 fictional entity can be based on a real one; the two are never merged.
 Artifacts mention entities, and a tag can be promoted to an entity.
 
-**Relationship.** How entities relate over time (spec §14.2). Planned
-(N8.2).
+**Relationship.** A statement that one entity relates to another, such as
+`CHR-000042 rival_of CHR-000081` (spec §14.2). It is one-way or mutual,
+belongs to a world, may hold only for a period, has an epistemic status,
+evidence (sources or artifacts) and a confidence. A relationship is never
+deleted: a newer one supersedes it.
+
+**World.** Where a statement holds: `real`, `fictional`, `reader` (what
+the reader knows), `belief:<entity>` (what a character or person believes)
+or `possible:<name>` (a possible world).
 
 **Epistemic status.** How certain a piece of knowledge is: `unverified`,
 `hypothetical`, `supported`, `contested`, `contradicted`,

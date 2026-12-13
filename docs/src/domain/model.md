@@ -100,6 +100,20 @@ fictional entity may be based on a real entity of the same project; the
 two stay separate and are never merged. An artifact mentions an entity
 by the author's hand or through a promoted tag; a mention records which.
 
+## Relationship
+
+How two entities of the same project relate: a subject, a predicate
+(folded to `lower_case_words`) and an object, numbered in their own series
+(`REL-000001`). It is one-way or mutual, and belongs to a world: the real
+world, the fiction, the reader's knowledge, a character's or person's
+belief, or a named possible world. A real-world relationship may not name
+a fictional entity. It may hold only from or until a date (the same fuzzy
+dates as artifacts), and carries an epistemic status, a confidence from 0
+to 100, a context note and evidence: sources and artifacts, in order. A
+change bumps its revision; a correction that is really a new claim
+supersedes the old relationship, which is kept and points to the new one.
+Relationships are never deleted.
+
 ## Actor
 
 Who did something: `author` (the person at the command line), `agent:<name>`
@@ -115,7 +129,8 @@ change and never altered: `ArtifactCaptured`, `ArtifactRevised`,
 `ConversationImported`, `SourceSpanAttached`, `CompositionCreated`,
 `CompositionItemAdded`, `CompositionItemMoved`, `CompositionItemRemoved`,
 `CompositionItemPinned`, `CompositionItemAnnotated`, `EntityCreated`,
-`EntityNamesChanged`, `EntityMentioned` and `EntityUnmentioned`. Artifacts and links
+`EntityNamesChanged`, `EntityMentioned`, `EntityUnmentioned`,
+`RelationshipRecorded`, `RelationshipChanged` and `RelationshipSuperseded`. Artifacts and links
 can be rebuilt from their events (`doctor --replay`). Creating a project is
 not an event yet.
 
