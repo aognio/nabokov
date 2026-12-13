@@ -99,6 +99,8 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { revise(db, project, reference, a) })
     ["classify", reference, kind] ->
       with_project(a, fn(db, project) { classify(db, project, reference, kind, a) })
+    ["canon"] -> with_project(a, fn(db, project) { canon_view(db, project, a) })
+    ["canon", "history"] -> with_project(a, fn(db, project) { canon_history(db, project, a) })
     ["canon", reference, status] ->
       with_project(a, fn(db, project) { canon(db, project, reference, status, a) })
     ["events"] -> with_project(a, fn(db, project) { events(db, project, a) })
@@ -335,6 +337,10 @@ Commands:
       [--to DATE|--no-to] [--confidence N|--no-confidence]
       [--direction one_way|mutual] [--add-evidence REF]...
       [--remove-evidence REF]...   each change is a new revision
+  canon [--kind KIND] [--tag T]...   the approved canon, and how much was
+      superseded or rejected
+  canon history [--artifact REF]   every canon decision with its reason and
+      who made it, and every refused change
   statement add SUBJECT PREDICATE [OBJECT | --value TEXT] [--not]
       [--world W] [--status S] [--from DATE] [--to DATE] [--context TEXT]
       [--supports REF]... [--contradicts REF]... [--confidence PERCENT]
@@ -2633,5 +2639,101 @@ fn change_statement(db: Connection, project: store.Project, reference: String, a
   case service.change_statement(db, project, reference, change, context(a)) {
     Ok(st) -> show_statement(db, project, st, a)
     Error(f) -> Error(f)
+  }
+}
+
+// Canon view and decision history (N8.4) ----------------------------------------
+
+/// The approved canon: approved artifacts, narrowed by the usual filters,
+/// with a count of what was superseded or rejected (FR-CAN-006).
+fn canon_view(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case parse_filter(a) {
+    Error(f) -> Error(f)
+    Ok(Filter(canon: Some(_), ..)) -> Error(Usage("canon lists approved material; use list --canon STATUS for others"))
+    Ok(wanted) -> {
+      let count = fn(status) {
+        case service.list_artifacts(db, project, Filter(..wanted, canon: Some(status))) {
+          Ok(found) -> Ok(found)
+          Error(f) -> Error(f)
+        }
+      }
+      case count(kinds.Approved), count(kinds.Superseded), count(kinds.Rejected) {
+        Ok(approved), Ok(superseded), Ok(rejected) ->
+          case args.has(a, "json") {
+            True -> Ok(show_list(approved, a))
+            False -> {
+              let lines = list.map(approved, fn(x) { artifact.alias(x) <> "  " <> x.title })
+              let others = case list.length(superseded), list.length(rejected) {
+                0, 0 -> []
+                s, r -> [
+                  "also "
+                  <> int.to_string(s)
+                  <> " superseded and "
+                  <> int.to_string(r)
+                  <> " rejected; see canon history",
+                ]
+              }
+              Ok(string.join(
+                list.flatten([
+                  [
+                    "approved canon of "
+                    <> project.name
+                    <> ": "
+                    <> int.to_string(list.length(approved))
+                    <> " "
+                    <> plural(list.length(approved), "artifact"),
+                  ],
+                  lines,
+                  others,
+                ]),
+                "\n",
+              ))
+            }
+          }
+        Error(f), _, _ | _, Error(f), _ | _, _, Error(f) -> Error(f)
+      }
+    }
+  }
+}
+
+/// Every canon decision with its reason and actor, and every refused
+/// change with why, oldest first (FR-CAN-005, FR-CAN-006).
+fn canon_history(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.canon_history(db, project, args.flag_or(a, "artifact", "")) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case args.has(a, "json"), found {
+        True, _ -> Ok(json.to_string(json.JArray(list.map(found, service.canon_decision_json))))
+        False, [] -> Ok("no canon decisions yet")
+        False, _ ->
+          Ok(string.join(
+            list.map(found, fn(d) {
+              let outcome = case d.refusal {
+                Some(why) -> "  REFUSED: " <> why
+                None -> ""
+              }
+              let reason = case d.reason {
+                "" -> ""
+                r -> "  \"" <> r <> "\""
+              }
+              int.to_string(d.seq)
+              <> "  "
+              <> d.occurred_at
+              <> "  "
+              <> d.actor
+              <> "  "
+              <> d.alias
+              <> " "
+              <> d.title
+              <> ": "
+              <> d.from
+              <> " -> "
+              <> d.to
+              <> reason
+              <> outcome
+            }),
+            "\n",
+          ))
+      }
   }
 }

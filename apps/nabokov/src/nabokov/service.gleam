@@ -2659,3 +2659,36 @@ pub fn statement_evidence_lines(db: Connection, project: Project, s: Statement) 
   use names <- then(statement_names(db, project, s))
   Ok(list.map(names.evidence, fn(e) { e.0 <> " " <> e.2 }))
 }
+
+// Canon view and decision history (N8.4; FR-CAN-006) ---------------------------
+
+/// Canon decisions and refused canon changes, oldest first; of one
+/// artifact when `reference` is not "".
+pub fn canon_history(db: Connection, project: Project, reference: String) -> Result(List(store.CanonDecision), Failure) {
+  use artifact_id <- then(case string.trim(reference) {
+    "" -> Ok("")
+    r -> find(db, project, r) |> then(fn(a) { Ok(a.id) })
+  })
+  case store.canon_history(db, project.id, artifact_id) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+pub fn canon_decision_json(d: store.CanonDecision) -> json.Json {
+  json.JObject([
+    #("seq", json.JInt(d.seq)),
+    #("occurred_at", json.JString(d.occurred_at)),
+    #("actor", json.JString(d.actor)),
+    #("artifact", json.JString(d.alias)),
+    #("artifact_id", json.JString(d.artifact_id)),
+    #("title", json.JString(d.title)),
+    #("from", json.JString(d.from)),
+    #("to", json.JString(d.to)),
+    #("reason", json.JString(d.reason)),
+    #("refused", case d.refusal {
+      Some(why) -> json.JString(why)
+      None -> json.JNull
+    }),
+  ])
+}

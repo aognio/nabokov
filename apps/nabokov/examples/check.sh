@@ -71,6 +71,15 @@ check "filter with no match" "$("$n" list --canon approved)" "no artifacts"
 check "filter by kind and tag" "$("$n" list --kind scene_draft --tag theme:loss | grep -o 'SCN-[0-9]*')" "SCN-000001"
 check "search with a filter" "$("$n" search rain --tag theme:loss)" "no artifacts"
 check "bad filter value refused" "$(code "$n" list --canon maybe)" 2
+# Canon view and decision history (N8.4; FR-CAN-006). SCN-000001 was
+# refused approval for an agent, proposed, approved, then put back.
+check "canon view with nothing approved" "$("$n" canon | head -1)" "approved canon of Demo: 0 artifacts"
+check "canon view takes no --canon" "$(code "$n" canon --canon rejected)" 2
+check "canon history lists every decision" "$("$n" canon history | wc -l | tr -d ' ')" 4
+check "canon history shows the refusal" "$("$n" canon history | head -1 | grep -o 'agent:researcher.*REFUSED: only the author can mark an artifact approved' | cut -c1-16)" "agent:researcher"
+check "canon history keeps the reason" "$("$n" canon history | sed -n 3p | grep -o 'candidate -> approved  "keep"')" 'candidate -> approved  "keep"'
+check "canon history of one artifact" "$("$n" canon history --artifact 2)" "no canon decisions yet"
+check "canon history json" "$("$n" canon history --json | grep -o '"refused":null' | wc -l | tr -d ' ')" 3
 # Revisions (N2.4). SCN-000002 was captured from stdin, then revised.
 check "history lists every revision" "$("$n" history 2 | grep -c '^rev ')" "2"
 check "history names the actor" "$("$n" history 2 | sed -n 2p | awk '{print $4}')" "author"

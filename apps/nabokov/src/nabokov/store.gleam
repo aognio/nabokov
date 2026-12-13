@@ -3181,3 +3181,67 @@ fn cited_of(db: Connection, statement_id: String) -> Result(List(statement.Cited
       })
   }
 }
+
+// Canon decision history (N8.4) -------------------------------------------------
+
+/// One canon decision, or one refused canon change, as its event recorded
+/// it (FR-CAN-005, FR-CAN-006).
+pub type CanonDecision {
+  CanonDecision(
+    seq: Int,
+    occurred_at: String,
+    actor: String,
+    artifact_id: String,
+    /// The artifact's alias and title now.
+    alias: String,
+    title: String,
+    from: String,
+    to: String,
+    reason: String,
+    /// Why the change was refused; None for a decision that was made.
+    refusal: Option(String),
+  )
+}
+
+/// Canon decisions and refusals of a project, oldest first; only one
+/// artifact's when `artifact_id` is not "".
+pub fn canon_history(db: Connection, project_id: String, artifact_id: String) -> Result(List(CanonDecision), String) {
+  let #(only, params) = case artifact_id {
+    "" -> #("", [Text(project_id)])
+    id -> #(" AND e.aggregate_id = ?", [Text(project_id), Text(id)])
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT e.seq, e.occurred_at, e.actor, e.aggregate_id, a.kind, a.number, a.title,"
+        <> " coalesce(json_extract(e.payload, '$.from'), ''), coalesce(json_extract(e.payload, '$.to'), ''),"
+        <> " coalesce(json_extract(e.payload, '$.reason'), ''), json_extract(e.payload, '$.refusal')"
+        <> " FROM domain_events e JOIN artifacts a ON a.id = e.aggregate_id"
+        <> " WHERE e.project_id = ? AND e.event_type IN ('CanonDecisionRecorded', 'CanonChangeRefused')"
+        <> only
+        <> " ORDER BY e.seq",
+      params,
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [
+            Int(seq),
+            Text(at),
+            Text(actor),
+            Text(id),
+            kind,
+            number,
+            Text(title),
+            Text(from),
+            Text(to),
+            Text(reason),
+            refusal,
+          ] -> Ok(CanonDecision(seq, at, actor, id, subject(kind, number), title, from, to, reason, optional_text(refusal)))
+          _ -> Error("unexpected row in canon history")
+        }
+      })
+  }
+}

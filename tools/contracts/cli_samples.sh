@@ -22,6 +22,7 @@ q span add 1 --from SRC-000002 --message 1
 q composition create --title "Chapter one" --form chapter
 # Context sections: each kind lands in its own part of the package.
 q canon 1 approved --reason "the book's start"
+"$n" canon 2 approved --reason "agents may not" --as agent:researcher >/dev/null 2>&1 || true
 q add --kind character_insight --title "Vera" --content "Vera counts things when she is afraid."
 q add --kind creative_constraint --title "No dates" --content "Never name the year."
 q add --kind authorial_decision --title "One night" --content "The ferry chapter covers one night."
@@ -75,6 +76,8 @@ j relation_get relation get REL-000001
 j relation_list relation list --all
 j statement_get statement get STM-000001
 j statement_list statement list --all
+j canon canon
+j canon_history canon history
 j context_build context build --objective "Write the ferry scene" --from 2
 # A tight budget, so that omissions are filled too.
 j context_build@tight context build --objective "Write the ferry scene" --from 2 --max-tokens 420

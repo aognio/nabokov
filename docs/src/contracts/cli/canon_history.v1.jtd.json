@@ -1,0 +1,63 @@
+{
+  "metadata": {
+    "description": "`canon history [--artifact REF] --json`: every canon decision and refused change, oldest first (FR-CAN-005, FR-CAN-006)"
+  },
+  "definitions": {
+    "decision": {
+      "properties": {
+        "seq": {
+          "type": "int32",
+          "metadata": {
+            "description": "the event's place in the log"
+          }
+        },
+        "occurred_at": {
+          "type": "timestamp"
+        },
+        "actor": {
+          "type": "string",
+          "metadata": {
+            "description": "author, or agent:NAME"
+          }
+        },
+        "artifact": {
+          "type": "string",
+          "metadata": {
+            "description": "alias, IDE-000001"
+          }
+        },
+        "artifact_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string",
+          "metadata": {
+            "description": "canon status before"
+          }
+        },
+        "to": {
+          "type": "string",
+          "metadata": {
+            "description": "canon status asked for"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "refused": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "why the change was refused; null when it was recorded"
+          }
+        }
+      }
+    }
+  },
+  "elements": {
+    "ref": "decision"
+  }
+}
