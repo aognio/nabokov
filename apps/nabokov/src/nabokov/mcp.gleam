@@ -38,6 +38,8 @@ import nabokov_core/filter.{Filter}
 import nabokov_core/json as nabokov_json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link}
+import nabokov_core/relationship
+import nabokov_core/statement
 import nabokov_core/source
 import nabokov_core/span.{type Span}
 
@@ -396,6 +398,103 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
       ),
     ),
     ToolSpec(
+      name: "relationship_create",
+      description: "Record a relationship between two entities of the codex, such as \"Marek is loyal to Ilse\", in one world, with an optional period and evidence. The world says where it holds: real, fictional, reader (what the reader knows), belief:CHR-000001 (what that character or person believes) or possible:NAME. Left out, it is real when both entities are real, else fictional. To replace a relationship, give supersedes; nothing is deleted.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("subject", string_schema("The entity it starts from: alias (CHR-000001), number or id.")),
+          #("predicate", string_schema("What links them, in words: \"is loyal to\". Stored as is_loyal_to.")),
+          #("object", string_schema("The other entity: alias, number or id.")),
+          #("mutual", boolean_schema("True when it holds both ways. Default false.")),
+          #("world", string_schema("real, fictional, reader, belief:ENTITY or possible:NAME.")),
+          #("status", enum_schema("How sure it is. Default: unverified.", epistemic_codes())),
+          #("valid_from", string_schema("When it starts, as a fuzzy date: 2017, 2017-11, ~2017, 2016..2018, before 2018.")),
+          #("valid_to", string_schema("When it ends, as a fuzzy date.")),
+          #("context", string_schema("A short note on the circumstances.")),
+          #("evidence", string_array_schema("Artifacts (NOT-000184) or sources (SRC-000032) that back it.")),
+          #("confidence", integer_schema("Whole percent, 0 to 100.")),
+          #("supersedes", string_schema("The relationship this one replaces (REL-000001).")),
+        ],
+        ["project", "subject", "predicate", "object"],
+      ),
+    ),
+    ToolSpec(
+      name: "relationship_get",
+      description: "Get one relationship with its entities, world, period, status and evidence.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("The relationship's alias (REL-000001), number or id.")),
+        ],
+        ["project", "reference"],
+      ),
+    ),
+    ToolSpec(
+      name: "relationship_list",
+      description: "List current relationships, optionally of one entity, in one world or holding at one time. Superseded ones are left out unless include_superseded is true.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("entity", string_schema("Only relationships this entity is in, as subject or object.")),
+          #("world", string_schema("Only this world: real, fictional, reader, belief:ENTITY or possible:NAME.")),
+          #("at", string_schema("Only those that can hold at this time, a fuzzy date.")),
+          #("include_superseded", boolean_schema("Keep superseded relationships too. Default false.")),
+        ],
+        ["project"],
+      ),
+    ),
+    ToolSpec(
+      name: "statement_create",
+      description: "Assert a fact about an entity in one world: a subject, a predicate and either an object entity or a plain value, such as EVT-000003 took_place_in \"a private room\". Set negated to say that it does not hold there, so a claim true in the fiction and false in a character's beliefs is two statements. Evidence is marked as supporting or contradicting it. To replace a statement, give supersedes; nothing is deleted.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("subject", string_schema("The entity it is about: alias (CHR-000001), number or id.")),
+          #("predicate", string_schema("What is said, in words: \"took place in\". Stored as took_place_in.")),
+          #("object", string_schema("An entity as the object. Give object or value, not both.")),
+          #("value", string_schema("A plain value as the object, up to 500 characters.")),
+          #("negated", boolean_schema("True when the statement says this does not hold. Default false.")),
+          #("world", string_schema("real, fictional, reader, belief:ENTITY or possible:NAME.")),
+          #("status", enum_schema("How sure it is. Default: unverified.", epistemic_codes())),
+          #("valid_from", string_schema("When it starts to hold, as a fuzzy date.")),
+          #("valid_to", string_schema("When it stops holding, as a fuzzy date.")),
+          #("context", string_schema("A short note on the circumstances.")),
+          #("supports", string_array_schema("Artifacts or sources that support it.")),
+          #("contradicts", string_array_schema("Artifacts or sources that contradict it.")),
+          #("confidence", integer_schema("Whole percent, 0 to 100.")),
+          #("supersedes", string_schema("The statement this one replaces (STM-000001).")),
+        ],
+        ["project", "subject", "predicate"],
+      ),
+    ),
+    ToolSpec(
+      name: "statement_get",
+      description: "Get one statement with its entities, world, period, status and evidence for and against.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("reference", string_schema("The statement's alias (STM-000001), number or id.")),
+        ],
+        ["project", "reference"],
+      ),
+    ),
+    ToolSpec(
+      name: "statement_search",
+      description: "Find current statements: words in the predicate, value or context, and optionally one entity, one world or one time. With no query it lists them. Superseded ones are left out unless include_superseded is true.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("query", string_schema("Words to find in the predicate, value or context.")),
+          #("entity", string_schema("Only statements about this entity, as subject or object.")),
+          #("world", string_schema("Only this world: real, fictional, reader, belief:ENTITY or possible:NAME.")),
+          #("at", string_schema("Only those that can hold at this time, a fuzzy date.")),
+          #("include_superseded", boolean_schema("Keep superseded statements too. Default false.")),
+        ],
+        ["project"],
+      ),
+    ),
+    ToolSpec(
       name: "context_build",
       description: "Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for, and every omission is listed with its reason. Returns the package as Markdown text and as JSON.",
       input_schema: object_schema(
@@ -575,6 +674,14 @@ pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json
     "entity_create" -> with_project(db, arguments, fn(project) { entity_create(db, session, project, arguments) })
     "entity_mention" ->
       with_project(db, arguments, fn(project) { entity_mention(db, session, project, arguments) })
+    "relationship_create" ->
+      with_project(db, arguments, fn(project) { relationship_create(db, session, project, arguments) })
+    "relationship_get" -> with_project(db, arguments, fn(project) { relationship_get(db, project, arguments) })
+    "relationship_list" -> with_project(db, arguments, fn(project) { relationship_list(db, project, arguments) })
+    "statement_create" ->
+      with_project(db, arguments, fn(project) { statement_create(db, session, project, arguments) })
+    "statement_get" -> with_project(db, arguments, fn(project) { statement_get(db, project, arguments) })
+    "statement_search" -> with_project(db, arguments, fn(project) { statement_search(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -1345,6 +1452,154 @@ fn entity_mention(db: Connection, session: Session, project: Project, arguments:
 fn entity_result(db: Connection, project: Project, headline: String, e: entity.Entity) -> ToolOutcome {
   use view <- done(service.entity_view(db, project, e))
   structured(headline, glust_json.Object([#("entity", json_bridge.to_glue(view))]))
+}
+
+// Relationships and statements (N8.2a) -----------------------------------------
+
+fn text_or_empty(arguments: Json, name: String) -> Result(String, String) {
+  optional_string(arguments, name) |> result.map(fn(v) { option.unwrap(v, "") })
+}
+
+fn percent_text(arguments: Json) -> Result(String, String) {
+  optional_int(arguments, "confidence") |> result.map(fn(v) { option.unwrap(option.map(v, int.to_string), "") })
+}
+
+fn relationship_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use subject <- argument(required_string(arguments, "subject"))
+  use predicate <- argument(required_string(arguments, "predicate"))
+  use object <- argument(required_string(arguments, "object"))
+  use mutual <- argument(optional_bool(arguments, "mutual"))
+  use world <- argument(text_or_empty(arguments, "world"))
+  use status <- argument(text_or_empty(arguments, "status"))
+  use from <- argument(text_or_empty(arguments, "valid_from"))
+  use to <- argument(text_or_empty(arguments, "valid_to"))
+  use context <- argument(text_or_empty(arguments, "context"))
+  use evidence <- argument(string_list(arguments, "evidence", Ok))
+  use confidence <- argument(percent_text(arguments))
+  use supersedes <- argument(text_or_empty(arguments, "supersedes"))
+  let ask =
+    service.RelationshipAsk(
+      subject: subject,
+      predicate: predicate,
+      object: object,
+      direction: case mutual {
+        Some(True) -> "mutual"
+        _ -> ""
+      },
+      context: context,
+      valid_from: from,
+      valid_to: to,
+      world: world,
+      status: status,
+      evidence: evidence,
+      confidence: confidence,
+      supersedes: supersedes,
+    )
+  use made <- done(service.record_relationship(db, project, ask, service.context(actor(session))))
+  relationship_result(db, project, "recorded", made)
+}
+
+fn relationship_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "reference"))
+  use found <- done(service.find_relationship(db, project, reference))
+  relationship_result(db, project, "", found)
+}
+
+fn relationship_result(db: Connection, project: Project, verb: String, r: relationship.Relationship) -> ToolOutcome {
+  use view <- done(service.relationship_view(db, project, r))
+  use line <- done(service.relationship_line(db, project, r))
+  let text = case verb {
+    "" -> line
+    _ -> verb <> " " <> line
+  }
+  structured(text, glust_json.Object([#("relationship", json_bridge.to_glue(view))]))
+}
+
+fn relationship_list(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use entity_ref <- argument(text_or_empty(arguments, "entity"))
+  use world <- argument(text_or_empty(arguments, "world"))
+  use at <- argument(text_or_empty(arguments, "at"))
+  use all <- argument(optional_bool(arguments, "include_superseded"))
+  use found <- done(
+    service.list_relationships(db, project, service.RelationshipQuery(entity_ref, world, at, all == Some(True))),
+  )
+  use views <- done(list.try_map(found, fn(r) { service.relationship_view(db, project, r) }))
+  use lines <- done(list.try_map(found, fn(r) { service.relationship_line(db, project, r) }))
+  let text = case lines {
+    [] -> "no relationships"
+    _ -> string.join(lines, "\n")
+  }
+  structured(text, glust_json.Object([#("relationships", json_bridge.to_glue(nabokov_json.JArray(views)))]))
+}
+
+fn statement_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+  use subject <- argument(required_string(arguments, "subject"))
+  use predicate <- argument(required_string(arguments, "predicate"))
+  use object <- argument(text_or_empty(arguments, "object"))
+  use value <- argument(text_or_empty(arguments, "value"))
+  use negated <- argument(optional_bool(arguments, "negated"))
+  use world <- argument(text_or_empty(arguments, "world"))
+  use status <- argument(text_or_empty(arguments, "status"))
+  use from <- argument(text_or_empty(arguments, "valid_from"))
+  use to <- argument(text_or_empty(arguments, "valid_to"))
+  use context <- argument(text_or_empty(arguments, "context"))
+  use supports <- argument(string_list(arguments, "supports", Ok))
+  use contradicts <- argument(string_list(arguments, "contradicts", Ok))
+  use confidence <- argument(percent_text(arguments))
+  use supersedes <- argument(text_or_empty(arguments, "supersedes"))
+  let ask =
+    service.StatementAsk(
+      subject: subject,
+      predicate: predicate,
+      object: object,
+      value: value,
+      negated: negated == Some(True),
+      world: world,
+      context: context,
+      valid_from: from,
+      valid_to: to,
+      status: status,
+      supports: supports,
+      contradicts: contradicts,
+      confidence: confidence,
+      supersedes: supersedes,
+    )
+  use made <- done(service.record_statement(db, project, ask, service.context(actor(session))))
+  statement_result(db, project, "asserted", made)
+}
+
+fn statement_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use reference <- argument(required_string(arguments, "reference"))
+  use found <- done(service.find_statement(db, project, reference))
+  statement_result(db, project, "", found)
+}
+
+fn statement_result(db: Connection, project: Project, verb: String, st: statement.Statement) -> ToolOutcome {
+  use view <- done(service.statement_view(db, project, st))
+  use line <- done(service.statement_line(db, project, st))
+  let text = case verb {
+    "" -> line
+    _ -> verb <> " " <> line
+  }
+  structured(text, glust_json.Object([#("statement", json_bridge.to_glue(view))]))
+}
+
+fn statement_search(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use query <- argument(text_or_empty(arguments, "query"))
+  use entity_ref <- argument(text_or_empty(arguments, "entity"))
+  use world <- argument(text_or_empty(arguments, "world"))
+  use at <- argument(text_or_empty(arguments, "at"))
+  use all <- argument(optional_bool(arguments, "include_superseded"))
+  use found <- done(
+    service.list_statements(db, project, service.StatementQuery(entity_ref, world, at, query, all == Some(True))),
+  )
+  use views <- done(list.try_map(found, fn(st) { service.statement_view(db, project, st) }))
+  use lines <- done(list.try_map(found, fn(st) { service.statement_line(db, project, st) }))
+  let text = case lines {
+    [] -> "no statements"
+    _ -> string.join(lines, "\n")
+  }
+  structured(text, glust_json.Object([#("statements", json_bridge.to_glue(nabokov_json.JArray(views)))]))
 }
 
 fn required_string(arguments: Json, name: String) -> Result(String, String) {
