@@ -287,6 +287,53 @@ fn entity_alias(e) -> String {
   entity.alias(e)
 }
 
+pub fn codex_browses_entities_test() {
+  let db = sample()
+  let ctx = service.context(kinds.Author)
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(real) =
+    service.create_entity(db, project, service.EntityAsk("person", "Ilse Weber", "real", [], "", None), ctx)
+  let assert Ok(_) =
+    service.create_entity(
+      db,
+      project,
+      service.EntityAsk("character", "Ilse <W>", "fictional", [], "a keeper's daughter", Some(entity.alias(real))),
+      ctx,
+    )
+  let assert Ok(_) = service.create_entity(db, project, service.EntityAsk("location", "Grey Harbour", "fictional", [], "", None), ctx)
+  let assert Ok(_) = service.mention_entity(db, project, "CHR-000002", "SCN-000001", ctx)
+  let assert Ok(_) =
+    service.record_relationship(
+      db,
+      project,
+      service.RelationshipAsk(..service.empty_relationship_ask(), subject: "CHR-000002", predicate: "lives_in", object: "LOC-000003"),
+      ctx,
+    )
+  let assert web.CodexPage("Sea & Sky") = web.route("GET", "/projects/Sea%20%26%20Sky/codex")
+  let assert web.EntityPage("Sea & Sky", "CHR-000002") = web.route("GET", "/projects/Sea%20%26%20Sky/codex/CHR-000002")
+  let codex = "/projects/Sea%20%26%20Sky/codex"
+  let assert #(200, all) = get(db, codex, "")
+  let assert True = string.contains(all, "3 entities.")
+  let assert True = string.contains(all, "<a href=\"/projects/Sea%20%26%20Sky/codex/CHR-000002\">CHR-000002</a></td><td>character</td><td>Ilse &lt;W&gt;</td><td>fictional</td>")
+  let assert #(200, places) = get(db, codex, "kind=location")
+  let assert True = string.contains(places, "1 entity.")
+  let assert #(200, found) = get(db, codex, "q=ilse&kind=person")
+  let assert True = string.contains(found, "1 entity.")
+  let assert True = string.contains(found, "Ilse Weber")
+  let assert #(400, _) = get(db, codex, "kind=dragon")
+  let assert #(200, page) = get(db, codex <> "/CHR-000002", "")
+  let assert True = string.contains(page, "<h1>Ilse &lt;W&gt; <small>CHR-000002</small></h1>")
+  let assert True = string.contains(page, "<dt>Based on</dt><dd><a href=\"/projects/Sea%20%26%20Sky/codex/PER-000001\">PER-000001</a> Ilse Weber</dd>")
+  let assert True = string.contains(page, "<dt>Notes</dt><dd>a keeper&#39;s daughter</dd>")
+  let assert True = string.contains(page, "/artifacts/SCN-000001\">SCN-000001</a> Dusk")
+  let assert True = string.contains(page, "<h2>Relationships</h2>")
+  let assert True = string.contains(page, "lives_in LOC-000003 Grey Harbour")
+  let assert True = string.contains(page, "/timeline?entity=CHR-000002\">On the timeline</a>")
+  let assert #(404, _) = get(db, codex <> "/CHR-000009", "")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
 pub fn context_inspector_test() {
   let db = sample()
   let assert #(200, empty) = get(db, "/projects/Sea%20%26%20Sky/context", "")

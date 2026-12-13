@@ -48,6 +48,8 @@ pub type Route {
   ContextPage(project: String)
   CanonPage(project: String)
   TimelinePage(project: String)
+  CodexPage(project: String)
+  EntityPage(project: String, reference: String)
   CompositionPage(project: String, reference: String)
   NotFound
   MethodNotAllowed
@@ -80,6 +82,8 @@ pub fn route(method: String, path: String) -> Route {
         Ok(["projects", name, "context"]) -> ContextPage(name)
         Ok(["projects", name, "canon"]) -> CanonPage(name)
         Ok(["projects", name, "timeline"]) -> TimelinePage(name)
+        Ok(["projects", name, "codex"]) -> CodexPage(name)
+        Ok(["projects", name, "codex", reference]) -> EntityPage(name, reference)
         Ok(["projects", name, "compositions", reference]) -> CompositionPage(name, reference)
         Ok(_) -> NotFound
       }
@@ -191,6 +195,39 @@ pub fn handle_with(db: Connection, writes: Writes, request: Request) -> Response
         Ok(project) ->
           case service.list_compositions(db, project) {
             Ok(found) -> glust_http.html(200, compositions_page(project, found))
+            Error(failure) -> failure_page(failure)
+          }
+      }
+    CodexPage(name) ->
+      case service.find_project(db, name), url.parse_query(request.query) {
+        Error(failure), _ -> failure_page(failure)
+        _, Error(Nil) -> error_page(400, "The query has a broken %-escape.")
+        Ok(project), Ok(query) -> {
+          let kind = string.trim(result.unwrap(first(query, "kind"), ""))
+          let words = string.trim(result.unwrap(first(query, "q"), ""))
+          let found = case words {
+            "" ->
+              service.list_entities(db, project, kind)
+              |> result.map(fn(all) { list.map(all, fn(e) { #(e, "") }) })
+            _ ->
+              service.list_entities(db, project, kind)
+              |> result.then(fn(_) { service.search_entities(db, project, words) })
+              |> result.map(fn(hits) {
+                list.filter(hits, fn(hit) { kind == "" || entity.kind_code({ hit.0 }.kind) == kind })
+              })
+          }
+          case found {
+            Ok(shown) -> glust_http.html(200, codex_page(project, kind, words, shown))
+            Error(failure) -> failure_page(failure)
+          }
+        }
+      }
+    EntityPage(name, reference) ->
+      case service.find_project(db, name) {
+        Error(failure) -> failure_page(failure)
+        Ok(project) ->
+          case entity_detail(db, project, reference) {
+            Ok(page) -> glust_http.html(200, page)
             Error(failure) -> failure_page(failure)
           }
       }
@@ -725,7 +762,9 @@ pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String
       <> project_href(project.name)
       <> "/canon\">Canon</a> · <a href=\""
       <> project_href(project.name)
-      <> "/timeline\">Timeline</a></p>"
+      <> "/timeline\">Timeline</a> · <a href=\""
+      <> project_href(project.name)
+      <> "/codex\">Codex</a></p>"
       <> controls(project, choices)
       <> body
       <> home_link(),
@@ -1440,6 +1479,155 @@ pub fn timeline_page(
       <> ", earliest first.</p>"
       <> rows,
   )
+}
+
+/// The codex: the project's entities, of one kind or matching some words
+/// (FR-WEB-002, spec 31.5). A search hit shows the name that matched.
+pub fn codex_page(project: Project, kind: String, words: String, shown: List(#(Entity, String))) -> String {
+  let form =
+    "<form method=\"get\" action=\""
+    <> project_href(project.name)
+    <> "/codex\"><p><input name=\"q\" aria-label=\"Name\" placeholder=\"Name or alias\" value=\""
+    <> url.escape_html(words)
+    <> "\"> "
+    <> choice("kind", "Kind", ["", ..list.map(entity.all_kinds(), entity.kind_code)], kind)
+    <> " <button>Show</button></p></form>"
+  let rows = case shown {
+    [] -> "<p>No entities here yet.</p>"
+    _ ->
+      "<table><tr><th>Ref</th><th>Kind</th><th>Name</th><th>World</th><th>Also</th></tr>"
+      <> string.concat(
+        list.map(shown, fn(pair) {
+          let #(e, matched) = pair
+          let also = case matched {
+            "" -> list.map(e.names, fn(n) { n.value }) |> string.join(", ")
+            m if m == e.name -> list.map(e.names, fn(n) { n.value }) |> string.join(", ")
+            m -> "matched: " <> m
+          }
+          "<tr><td><a href=\""
+          <> entity_href(project.name, e)
+          <> "\">"
+          <> entity.alias(e)
+          <> "</a></td><td>"
+          <> entity.kind_code(e.kind)
+          <> "</td><td>"
+          <> url.escape_html(e.name)
+          <> "</td><td>"
+          <> entity.reality_code(e.reality)
+          <> "</td><td>"
+          <> url.escape_html(also)
+          <> "</td></tr>"
+        }),
+      )
+      <> "</table>"
+  }
+  layout(
+    project.name <> " codex",
+    back_to(project)
+      <> "<h1>Codex</h1>"
+      <> form
+      <> "<p>"
+      <> case list.length(shown) {
+        1 -> "1 entity"
+        n -> int.to_string(n) <> " entities"
+      }
+      <> ".</p>"
+      <> rows,
+  )
+}
+
+fn entity_detail(db: Connection, project: Project, reference: String) -> Result(String, Failure) {
+  use e <- result.try(service.find_entity(db, project, reference))
+  use mentions <- result.try(service.mentions_of(db, project, e))
+  use base <- result.try(case e.based_on {
+    option.None -> Ok(option.None)
+    Some(id) -> service.find_entity(db, project, id) |> result.map(Some)
+  })
+  use relations <- result.try(
+    service.list_relationships(db, project, service.RelationshipQuery(entity.alias(e), "", "", False))
+    |> result.then(fn(found) { list.try_map(found, fn(r) { service.relationship_line(db, project, r) }) }),
+  )
+  use statements <- result.try(
+    service.list_statements(db, project, service.StatementQuery(entity.alias(e), "", "", "", False))
+    |> result.then(fn(found) { list.try_map(found, fn(st) { service.statement_line(db, project, st) }) }),
+  )
+  Ok(entity_page(project, e, base, mentions, relations, statements))
+}
+
+/// One entity: its names, what it is based on, where it is mentioned, and
+/// its current relationships and statements, each as one line.
+pub fn entity_page(
+  project: Project,
+  e: Entity,
+  base: option.Option(Entity),
+  mentions: List(#(Artifact, String)),
+  relations: List(String),
+  statements: List(String),
+) -> String {
+  let facts =
+    "<dl><dt>Kind</dt><dd>"
+    <> entity.kind_code(e.kind)
+    <> "</dd><dt>World</dt><dd>"
+    <> entity.reality_code(e.reality)
+    <> "</dd>"
+    <> case base {
+      Some(b) ->
+        "<dt>Based on</dt><dd><a href=\""
+        <> entity_href(project.name, b)
+        <> "\">"
+        <> entity.alias(b)
+        <> "</a> "
+        <> url.escape_html(b.name)
+        <> "</dd>"
+      option.None -> ""
+    }
+    <> case e.notes {
+      "" -> ""
+      n -> "<dt>Notes</dt><dd>" <> url.escape_html(n) <> "</dd>"
+    }
+    <> "</dl>"
+  let names =
+    section("Other names", e.names, fn(n) {
+      url.escape_html(n.value) <> " <small>" <> string.replace(entity.name_kind_code(n.kind), "_", " ") <> "</small>"
+    })
+  let mentioned =
+    section("Mentioned in", mentions, fn(pair) {
+      let #(a, via) = pair
+      "<a href=\""
+      <> artifact_href(project.name, a)
+      <> "\">"
+      <> artifact.alias(a)
+      <> "</a> "
+      <> url.escape_html(a.title)
+      <> " <small>("
+      <> url.escape_html(via)
+      <> ")</small>"
+    })
+  let line = fn(l) { "<code>" <> url.escape_html(l) <> "</code>" }
+  layout(
+    e.name <> " - " <> project.name,
+    "<p><a href=\""
+      <> project_href(project.name)
+      <> "/codex\">Codex</a></p><h1>"
+      <> url.escape_html(e.name)
+      <> " <small>"
+      <> entity.alias(e)
+      <> "</small></h1>"
+      <> facts
+      <> names
+      <> mentioned
+      <> section("Relationships", relations, line)
+      <> section("Statements", statements, line)
+      <> "<p><a href=\""
+      <> project_href(project.name)
+      <> "/timeline?entity="
+      <> entity.alias(e)
+      <> "\">On the timeline</a></p>",
+  )
+}
+
+fn entity_href(project: String, e: Entity) -> String {
+  project_href(project) <> "/codex/" <> entity.alias(e)
 }
 
 fn back_to(project: Project) -> String {
