@@ -133,9 +133,11 @@ private and autobiographical artifacts and lists what it left out.
 
 From the spec (§19, §29.5, §33), for later milestones:
 
-- Remote access to the web pages, only with explicit configuration and
-  authentication (M3). The local pages, including the two that change the
-  repository, are built (`nabokov serve`, above).
+- Remote access to the web pages, only with explicit configuration and a
+  sign-in by a one-time link sent to the author (M3). The design is written
+  and chosen by the owner: [Remote access and sign-in](remote-access.md).
+  The local pages, including the ones that change the repository, are
+  built (`nabokov serve`, above).
 - Enforcing a policy's budget when an action runs (N10.4). The levels and
   the scoped, revocable policies themselves are built (N10.3); see
   [Agent autonomy](autonomy.md).

@@ -117,4 +117,5 @@ move from an out-of-date page, and that `doctor --replay` passes afterwards.
 
 Other changes from the browser (editing artifact text, tags, links, adding to a
 composition, the privacy permission) and remote access. Those are later stories; remote access needs
-real authentication first (see the security model).
+a sign-in first, by a one-time link sent to the author. Its design is in
+[Remote access and sign-in](../design/remote-access.md).

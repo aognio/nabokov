@@ -27,6 +27,7 @@
 - [Security model](design/security.md)
 - [Agent autonomy](design/autonomy.md)
 - [AI providers](design/providers.md)
+- [Remote access and sign-in](design/remote-access.md)
 - [Architecture decisions](adr/README.md)
   - [ADR 0001: Domain logic in Gleam, Rust only for adapters](adr/0001-gleam-domain-rust-adapters.md)
   - [ADR 0002: A core library with a thin app](adr/0002-core-library-and-thin-app.md)
