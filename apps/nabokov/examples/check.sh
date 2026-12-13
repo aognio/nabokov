@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 19"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 20"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "35"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "37"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 19"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 20"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 16 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 17 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -1166,10 +1166,64 @@ check "contradictions as JSON" "$("$n" contradictions --entity EVT-000003 --json
 check "listing changes nothing" "$("$n" events --json "${ctr[@]}" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" \
   "$("$n" contradictions "${ctr[@]}" >/dev/null; "$n" events --json "${ctr[@]}" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')"
 
+# Feedback on suggestions (N10.6, FR-AUT-004): the author says what became of
+# what an AI tool suggested, with the context; a revoke stops its runs.
+fbk=(--db "$tmp/fbk.db" --project Tide)
+"$n" init --db "$tmp/fbk.db" >/dev/null; "$n" project create Tide --db "$tmp/fbk.db" >/dev/null
+"$n" add --kind idea --title "Ferry" --content "The ferry." "${fbk[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Dock" --content "The dock." "${fbk[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "My father's boat" --content "Private." "${fbk[@]}" >/dev/null
+"$n" action propose reclassify --target 1 --motivation "reads like a scene" --as agent:helper "${fbk[@]}" >/dev/null
+"$n" action propose link --target 1 --target 2 --motivation "same ferry" --as agent:helper "${fbk[@]}" >/dev/null
+"$n" action propose annotate --target 2 --motivation "tag it" "${fbk[@]}" >/dev/null
+check "no feedback yet" "$("$n" feedback list "${fbk[@]}")" "no feedback"
+"$n" proposal accept 1 --reason "yes" "${fbk[@]}" >/dev/null
+"$n" proposal decline 2 --reason "a coincidence" "${fbk[@]}" >/dev/null
+"$n" proposal accept 3 --reason "mine" "${fbk[@]}" >/dev/null
+check "accepting and declining an agent's proposal is feedback" "$("$n" feedback list "${fbk[@]}")" \
+  "FBK-000001  accepted  PRP-000001 reclassify by agent:helper: yes
+FBK-000002  rejected  PRP-000002 link by agent:helper: a coincidence"
+check "a modification is recorded with its note" "$("$n" feedback give PRP-000001 modified --note "kept the idea, changed the kind" "${fbk[@]}" | head -1)" \
+  "FBK-000003  modified  PRP-000001 reclassify by agent:helper: kept the idea, changed the kind"
+check "it keeps the context" "$("$n" feedback get 3 "${fbk[@]}" | tail -1)" \
+  'context: {"targets":["IDE-000001"],"motivation":"reads like a scene","status":"accepted"}'
+check "accepting is the decision, not feedback" "$(code "$n" feedback give PRP-000001 accepted "${fbk[@]}")" 1
+check "a declined proposal cannot be corrected" "$(code "$n" feedback give PRP-000002 corrected --note x "${fbk[@]}")" 1
+check "the author's own proposal gets no feedback" "$(code "$n" feedback give PRP-000003 modified --note x "${fbk[@]}")" 1
+check "a correction needs a note" "$(code "$n" feedback give PRP-000001 corrected "${fbk[@]}")" 2
+check "only the author gives feedback" "$(code "$n" feedback give PRP-000001 corrected --note y --as agent:helper "${fbk[@]}")" 1
+"$n" run start reclassify --input '{"artifact":"1","kind":"scene_draft"}' --proposal 1 --as agent:helper "${fbk[@]}" >/dev/null
+check "a finished run is corrected" "$("$n" feedback give RUN-000001 corrected --note "the title was wrong" "${fbk[@]}" | head -1)" \
+  "FBK-000004  corrected RUN-000001 reclassify by agent:helper: the title was wrong"
+check "a run is not revoked" "$(code "$n" feedback give RUN-000001 revoked --note x "${fbk[@]}")" 1
+"$n" feedback give PRP-000001 revoked --note "I changed my mind" "${fbk[@]}" >/dev/null
+check "a revoke is given once" "$(code "$n" feedback give PRP-000001 revoked --note again "${fbk[@]}")" 1
+check "a revoked proposal authorizes no run" "$("$n" run start reclassify --input '{"artifact":"1","kind":"idea"}' --proposal 1 --as agent:helper "${fbk[@]}" 2>&1)" \
+  "nabokov: PRP-000001 was revoked by the author (FBK-000005): I changed my mind"
+check "an unknown kind is a usage error" "$(code "$n" feedback give PRP-000001 liked "${fbk[@]}")" 2
+check "feedback is listed by kind and by subject" "$("$n" feedback list --kind rejected "${fbk[@]}" | cut -c1-10; "$n" feedback list --about RUN-000001 "${fbk[@]}" | cut -c1-10)" \
+  "FBK-000002
+FBK-000004"
+check "feedback reads back as JSON" "$("$n" feedback get 3 --json "${fbk[@]}" | python3 -I -c 'import json,sys; f=json.load(sys.stdin); print(f["kind"], f["subject_alias"], f["suggested_by"], f["context"]["targets"])')" \
+  "modified PRP-000001 agent:helper ['IDE-000001']"
+check "each piece of feedback is an event" "$("$n" events --json "${fbk[@]}" | python3 -I -c 'import json,sys; print(sum(e["type"] == "FeedbackRecorded" for e in json.load(sys.stdin)))')" 5
+check "doctor checks feedback" "$("$n" doctor --db "$tmp/fbk.db" | grep -c '^ok    feedback')" 2
+check "replay rebuilds feedback" "$("$n" doctor --replay --db "$tmp/fbk.db" | grep -o '[0-9][0-9]* pieces of feedback')" "5 pieces of feedback"
+cp "$tmp/fbk.db" "$tmp/fbk-tampered.db"
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE feedback SET kind = \"accepted\" WHERE number = 2"); c.commit()' "$tmp/fbk-tampered.db"
+check "replay finds changed feedback" "$(code "$n" doctor --replay --db "$tmp/fbk-tampered.db")" 1
+"$n" privacy allow-agents --reason "for this check" "${fbk[@]}" >/dev/null
+"$n" action propose annotate --target 3 --motivation "tag the boat" --as agent:helper "${fbk[@]}" >/dev/null
+"$n" proposal accept 4 --reason "fine" "${fbk[@]}" >/dev/null
+"$n" export "$tmp/exp-fbk" "${fbk[@]}" >/dev/null
+check "export has the feedback" "$(wc -l < "$tmp/exp-fbk/feedback.jsonl" | tr -d ' ')" 6
+"$n" export "$tmp/exp-fbk-public" --exclude-private "${fbk[@]}" >/dev/null
+check "--exclude-private leaves out feedback on private material" "$(wc -l < "$tmp/exp-fbk-public/feedback.jsonl" | tr -d ' ')" 5
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1178,7 +1232,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

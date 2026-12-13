@@ -22,6 +22,7 @@ import nabokov_core/autonomy.{type Level, type Policy, type Verdict}
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
+import nabokov_core/feedback.{type Feedback}
 import jtd
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
@@ -1507,9 +1508,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.policies))
                 <> " policies, "
                 <> int.to_string(list.length(stored.runs))
-                <> " runs and "
+                <> " runs, "
                 <> int.to_string(list.length(stored.plans))
-                <> " plans)",
+                <> " plans and "
+                <> int.to_string(list.length(stored.feedback))
+                <> " pieces of feedback)",
               )
             differences ->
               store.Fault(
@@ -1548,6 +1551,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use policies <- result_try(store.list_policies(db, p.id))
       use runs <- result_try(store.list_runs(db, p.id, ""))
       use plans <- result_try(store.list_plans(db, p.id, ""))
+      use given <- result_try(store.list_feedback(db, p.id, "", ""))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
@@ -1557,6 +1561,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         list.map(policies, fn(x) { #(x.id, autonomy.snapshot(x)) }),
         list.map(runs, fn(x) { #(x.id, execution.snapshot(x)) }),
         list.map(plans, fn(x) { #(x.id, plan.snapshot(x)) }),
+        list.map(given, fn(x) { #(x.id, feedback.snapshot(x)) }),
       ))
     }),
   )
@@ -3427,8 +3432,13 @@ fn authorize_run(
     r ->
       find_proposal(db, project, r)
       |> then(fn(p) {
-        case p.status, p.action == action.id {
-          proposal.Accepted, True ->
+        case p.status, p.action == action.id, store.list_feedback(db, project.id, "revoked", p.id) {
+          _, _, Error(message) -> Error(Storage(message))
+          proposal.Accepted, True, Ok([revoked, ..]) ->
+            Error(Refused(
+              proposal.alias(p) <> " was revoked by the author (" <> feedback.alias(revoked) <> "): " <> revoked.note,
+            ))
+          proposal.Accepted, True, Ok([]) ->
             case list.find(targets, fn(t) { !list.contains(p.targets, t) }) {
               Error(Nil) -> Ok(Some(p))
               Ok(other) ->
@@ -3442,9 +3452,9 @@ fn authorize_run(
                   <> "; a run under a proposal touches only its targets",
                 ))
             }
-          proposal.Accepted, False ->
+          proposal.Accepted, False, _ ->
             Error(Refused(proposal.alias(p) <> " proposes " <> p.action <> ", not " <> action.id))
-          other, _ ->
+          other, _, _ ->
             Error(Refused(proposal.alias(p) <> " is " <> proposal.status_code(other) <> "; only an accepted proposal can be run"))
         }
       })
@@ -3937,7 +3947,181 @@ pub fn decide_proposal(
         True -> Error(Usage(message))
         False -> Error(Refused(message))
       }
-    Ok(#(next, evt)) -> store.save_proposal(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+    Ok(#(next, evt)) ->
+      case to, ctx.actor, p.created_by {
+        // Accepting or declining an AI tool's proposal is feedback on it
+        // (FR-AUT-004); a withdrawal or the author's own proposal is not.
+        proposal.Accepted, kinds.Author, by | proposal.Declined, kinds.Author, by if by != "author" -> {
+          let kind = case to {
+            proposal.Accepted -> feedback.Accepted
+            _ -> feedback.Rejected
+          }
+          let subject = proposal_subject(db, project, next)
+          store.save_proposal_with_feedback(db, next, evt, fn(number) {
+            feedback.record(ctx, project.id, number, subject, kind, reason, glust_uuid.v7(), glust_uuid.v7())
+          })
+          |> storage
+          |> then(fn(_) { Ok(next) })
+        }
+        _, _, _ -> store.save_proposal(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+      }
+  }
+}
+
+/// What feedback on a proposal keeps of it: its targets, why it was made
+/// and how it stands.
+fn proposal_subject(db: Connection, project: Project, p: Proposal) -> feedback.Subject {
+  feedback.Subject(
+    kind: "proposal",
+    id: p.id,
+    alias: proposal.alias(p),
+    action: p.action,
+    suggested_by: p.created_by,
+    context: json.JObject([
+      #("targets", json.JArray(list.map(proposal_targets(db, project, p), json.JString))),
+      #("motivation", json.JString(p.motivation)),
+      #("status", json.JString(proposal.status_code(p.status))),
+    ]),
+  )
+}
+
+/// What feedback on a run keeps of it: its targets, authority and outcome.
+fn run_subject(db: Connection, project: Project, r: Run) -> feedback.Subject {
+  feedback.Subject(
+    kind: "run",
+    id: r.id,
+    alias: execution.alias(r),
+    action: r.action,
+    suggested_by: r.created_by,
+    context: json.JObject([
+      #(
+        "targets",
+        json.JArray(
+          list.map(r.targets, fn(id) {
+            case store.get(db, project.id, ids.ByMachineId(id)) {
+              Ok(a) -> json.JString(artifact.alias(a))
+              Error(_) -> json.JString(id)
+            }
+          }),
+        ),
+      ),
+      #("authorized_by", json.JString(r.authorized_by)),
+      #("status", json.JString(execution.status_code(r.status))),
+      #("reason", json.JString(r.reason)),
+    ]),
+  )
+}
+
+/// Feedback the author gives on an AI tool's proposal or run (FR-AUT-004).
+/// Accepting or declining a proposal records accepted or rejected by
+/// itself, so those are given here only for runs.
+pub fn give_feedback(
+  db: Connection,
+  project: Project,
+  reference: String,
+  kind_code: String,
+  note: String,
+  ctx: Context,
+) -> Result(Feedback, Failure) {
+  use kind <- then(feedback.parse_kind(kind_code) |> usage_error)
+  let upper = string.uppercase(string.trim(reference))
+  use #(subject, targets) <- then(case string.starts_with(upper, "PRP"), string.starts_with(upper, "RUN") {
+    True, _ -> {
+      use p <- then(find_proposal(db, project, reference))
+      let shown = proposal.alias(p)
+      use _ <- then(case kind, p.status {
+        feedback.Accepted, _ | feedback.Rejected, _ ->
+          Error(Refused("accept or decline " <> shown <> " to record that; the decision is the feedback"))
+        _, proposal.Accepted -> Ok(Nil)
+        _, other ->
+          Error(Refused(
+            shown
+            <> " is "
+            <> proposal.status_code(other)
+            <> "; feedback that it was "
+            <> feedback.kind_code(kind)
+            <> " is for an accepted proposal",
+          ))
+      })
+      use _ <- then(case kind, store.list_feedback(db, project.id, "revoked", p.id) {
+        _, Error(message) -> Error(Storage(message))
+        feedback.Revoked, Ok([_, ..]) -> Error(Refused(shown <> " was revoked already"))
+        _, Ok(_) -> Ok(Nil)
+      })
+      Ok(#(proposal_subject(db, project, p), p.targets))
+    }
+    False, True -> {
+      use r <- then(find_run(db, project, reference))
+      let shown = execution.alias(r)
+      use _ <- then(case kind, r.finished_at {
+        feedback.Revoked, _ -> Error(Refused("revoked is for an accepted proposal, not a run"))
+        _, "" -> Error(Refused(shown <> " has not finished; give feedback once it has"))
+        _, _ -> Ok(Nil)
+      })
+      Ok(#(run_subject(db, project, r), r.targets))
+    }
+    False, False -> Error(Usage("feedback is on a proposal (PRP-000001) or a run (RUN-000001), not " <> reference))
+  })
+  use _ <- then(case subject.suggested_by {
+    "author" -> Error(Refused(subject.alias <> " is the author's own; feedback is on what AI tools suggest"))
+    _ -> Ok(Nil)
+  })
+  store.record_feedback(db, project.id, targets, fn(number) {
+    feedback.record(ctx, project.id, number, subject, kind, note, glust_uuid.v7(), glust_uuid.v7())
+  })
+  |> then_feedback
+}
+
+fn then_feedback(outcome: Result(Feedback, String)) -> Result(Feedback, Failure) {
+  case outcome {
+    Ok(f) -> Ok(f)
+    Error(message) ->
+      case string.starts_with(message, "only the author") {
+        True -> Error(Refused(message))
+        False ->
+          case string.contains(message, "needs a note") || string.contains(message, "longer than") {
+            True -> Error(Usage(message))
+            False -> Error(Storage(message))
+          }
+      }
+  }
+}
+
+pub fn find_feedback(db: Connection, project: Project, reference: String) -> Result(Feedback, Failure) {
+  use r <- then(feedback.parse_reference(reference) |> usage_error)
+  store.get_feedback(db, project.id, r) |> refused
+}
+
+/// A project's feedback; `kind` a code or "" for all; `about` a proposal
+/// or run reference, or "" for all.
+pub fn list_feedback(db: Connection, project: Project, kind: String, about: String) -> Result(List(Feedback), Failure) {
+  use wanted <- then(case string.trim(kind) {
+    "" -> Ok("")
+    code -> feedback.parse_kind(code) |> usage_error |> then(fn(k) { Ok(feedback.kind_code(k)) })
+  })
+  let upper = string.uppercase(string.trim(about))
+  use subject_id <- then(case upper, string.starts_with(upper, "RUN") {
+    "", _ -> Ok("")
+    _, True -> find_run(db, project, about) |> then(fn(r) { Ok(r.id) })
+    _, False -> find_proposal(db, project, about) |> then(fn(p) { Ok(p.id) })
+  })
+  store.list_feedback(db, project.id, wanted, subject_id) |> storage
+}
+
+/// One line: `FBK-000001  modified  PRP-000001 link by agent:helper: note`.
+pub fn feedback_line(f: Feedback) -> String {
+  feedback.alias(f)
+  <> "  "
+  <> string.pad_end(feedback.kind_code(f.kind), 9, " ")
+  <> " "
+  <> f.subject.alias
+  <> " "
+  <> f.subject.action
+  <> " by "
+  <> f.subject.suggested_by
+  <> case f.note {
+    "" -> ""
+    n -> ": " <> n
   }
 }
 

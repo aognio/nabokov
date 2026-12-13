@@ -26,6 +26,7 @@ pub fn migrations() -> List(Migration) {
     Migration(17, "autonomy policies", migration_0017),
     Migration(18, "execution records", migration_0018),
     Migration(19, "plans with approval gates", migration_0019),
+    Migration(20, "feedback on suggestions", migration_0020),
   ]
 }
 
@@ -548,4 +549,26 @@ CREATE TABLE plans (
   UNIQUE (project_id, number)
 );
 CREATE INDEX plans_status ON plans(project_id, status);
+"
+
+const migration_0020 = "
+ALTER TABLE counters ADD COLUMN last_feedback_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE feedback (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  subject_kind TEXT NOT NULL CHECK (subject_kind IN ('proposal', 'run')),
+  subject_id TEXT NOT NULL,
+  subject_alias TEXT NOT NULL,
+  action TEXT NOT NULL,
+  suggested_by TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('accepted', 'rejected', 'modified', 'corrected', 'revoked')),
+  note TEXT NOT NULL,
+  context TEXT NOT NULL CHECK (json_valid(context) AND json_type(context) = 'object'),
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  given_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX feedback_subject ON feedback(subject_id);
 "

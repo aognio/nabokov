@@ -24,6 +24,7 @@ import nabokov_core/autonomy.{type Level, type Policy}
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
+import nabokov_core/feedback.{type Feedback}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1512,6 +1513,20 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "feedback numbers within counter",
+      "SELECT count(*) FROM feedback f JOIN counters c ON c.project_id = f.project_id WHERE f.number > c.last_feedback_number",
+      "feedback above its project's counter",
+    ),
+    zero(
+      db,
+      "feedback matches events",
+      "SELECT (SELECT count(*) FROM feedback f WHERE (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = f.id) <> 1"
+        <> " OR NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = f.id AND e.event_type = 'FeedbackRecorded'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'FeedbackRecorded' AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.id = e.aggregate_id))",
+      "feedback without exactly one FeedbackRecorded event (or the other way round); feedback is never changed",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2310,6 +2325,15 @@ pub fn export_lines(
         <> " 'updated_at', p.updated_at)"
         <> " FROM plans p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
         <> " WHERE instr(p.targets, x.value) > 0) ORDER BY p.number",
+      )
+    "feedback.jsonl" ->
+      Ok(
+        "SELECT json_object('feedback_id', f.id, 'number', f.number, 'alias', printf('FBK-%06d', f.number),"
+        <> " 'subject_kind', f.subject_kind, 'subject_id', f.subject_id, 'subject_alias', f.subject_alias,"
+        <> " 'action', f.action, 'suggested_by', f.suggested_by, 'kind', f.kind, 'note', f.note,"
+        <> " 'context', json(f.context), 'given_by', f.given_by, 'created_at', f.created_at)"
+        <> " FROM feedback f WHERE f.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
+        <> " WHERE instr(f.targets, x.value) > 0) ORDER BY f.number",
       )
     "events.jsonl" ->
       Ok(
@@ -3671,8 +3695,33 @@ pub fn create_proposal(
 
 /// Save a decided proposal and its event.
 pub fn save_proposal(db: Connection, p: Proposal, evt: DomainEvent) -> Result(Nil, String) {
+  let result = glust_sqlite.transaction(db, fn(tx) { update_proposal(tx, p, evt) })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a proposal's decision and, in the same transaction, the feedback
+/// it gives (FR-AUT-004): accepting records accepted, declining rejected.
+pub fn save_proposal_with_feedback(
+  db: Connection,
+  p: Proposal,
+  evt: DomainEvent,
+  build: fn(Int) -> Result(#(Feedback, DomainEvent), String),
+) -> Result(Nil, String) {
   let result =
     glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(update_proposal(tx, p, evt))
+      insert_feedback(tx, p.project_id, p.targets, build) |> result_nil_sql
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn update_proposal(tx: Connection, p: Proposal, evt: DomainEvent) -> Result(Nil, glust_sqlite.SqlError) {
       use _ <- sql_then(
         glust_sqlite.execute(
           tx,
@@ -3691,11 +3740,6 @@ pub fn save_proposal(db: Connection, p: Proposal, evt: DomainEvent) -> Result(Ni
         ),
       )
       append(tx, evt) |> result_nil_sql
-    })
-  case result {
-    Ok(_) -> Ok(Nil)
-    Error(SqlError(message)) -> Error(message)
-  }
 }
 
 const proposal_columns = "id, project_id, number, action, targets, motivation, observations, benefit, cost, risks, authorization, status, reason, decided_by, revision, created_by, created_at, updated_at"
@@ -4351,6 +4395,140 @@ pub fn list_plans(db: Connection, project_id: String, status: String) -> Result(
     )
   {
     Ok(rows) -> list.try_map(rows, plan_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Feedback on suggestions (N10.6, FR-AUT-004) --------------------------------
+
+const feedback_columns = "id, project_id, number, subject_kind, subject_id, subject_alias, action, suggested_by, kind, note, context, given_by, created_at"
+
+fn insert_feedback(
+  tx: Connection,
+  project_id: String,
+  targets: List(String),
+  build: fn(Int) -> Result(#(Feedback, DomainEvent), String),
+) -> Result(Feedback, glust_sqlite.SqlError) {
+  case glust_sqlite.query(tx, "SELECT last_feedback_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+    Ok([[Int(last)]]) ->
+      case build(last + 1) {
+        Error(message) -> Error(SqlError(message))
+        Ok(#(f, evt)) -> {
+          use _ <- sql_then(
+            glust_sqlite.execute(tx, "UPDATE counters SET last_feedback_number = ? WHERE project_id = ?", [
+              Int(f.number),
+              Text(project_id),
+            ]),
+          )
+          use _ <- sql_then(
+            glust_sqlite.execute(
+              tx,
+              "INSERT INTO feedback (" <> feedback_columns <> ", targets) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              [
+                Text(f.id),
+                Text(f.project_id),
+                Int(f.number),
+                Text(f.subject.kind),
+                Text(f.subject.id),
+                Text(f.subject.alias),
+                Text(f.subject.action),
+                Text(f.subject.suggested_by),
+                Text(feedback.kind_code(f.kind)),
+                Text(f.note),
+                Text(json.to_string(f.subject.context)),
+                Text(f.given_by),
+                Text(f.created_at),
+                string_array(list.unique(targets)),
+              ],
+            ),
+          )
+          use _ <- sql_then(append(tx, evt))
+          Ok(f)
+        }
+      }
+    Ok(_) -> Error(SqlError("the project has no number counter"))
+    Error(e) -> Error(e)
+  }
+}
+
+/// Record feedback with the next number. `targets` are the machine ids of
+/// the artifacts the suggestion names, so a private export can leave the
+/// feedback out.
+pub fn record_feedback(
+  db: Connection,
+  project_id: String,
+  targets: List(String),
+  build: fn(Int) -> Result(#(Feedback, DomainEvent), String),
+) -> Result(Feedback, String) {
+  case glust_sqlite.transaction(db, fn(tx) { insert_feedback(tx, project_id, targets, build) }) {
+    Ok(f) -> Ok(f)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn feedback_of_row(row: List(Value)) -> Result(Feedback, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(subject_kind),
+      Text(subject_id),
+      Text(subject_alias),
+      Text(action),
+      Text(suggested_by),
+      Text(kind),
+      Text(note),
+      Text(context),
+      Text(given_by),
+      Text(created_at),
+    ] ->
+      case feedback.parse_kind(kind), json_bridge.parse(context) {
+        Ok(k), Ok(ctx) ->
+          Ok(feedback.Feedback(
+            id: id,
+            project_id: project_id,
+            number: number,
+            subject: feedback.Subject(subject_kind, subject_id, subject_alias, action, suggested_by, ctx),
+            kind: k,
+            note: note,
+            given_by: given_by,
+            created_at: created_at,
+          ))
+        _, _ -> Error("a stored piece of feedback is malformed")
+      }
+    _ -> Error("unexpected row in feedback")
+  }
+}
+
+pub fn get_feedback(db: Connection, project_id: String, reference: Reference) -> Result(Feedback, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), feedback.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> feedback_columns <> " FROM feedback WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      key,
+    ])
+  {
+    Ok([row]) -> feedback_of_row(row)
+    Ok(_) -> Error("no feedback " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's feedback in number order; `kind` and `subject_id` "" for all.
+pub fn list_feedback(db: Connection, project_id: String, kind: String, subject_id: String) -> Result(List(Feedback), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> feedback_columns <> " FROM feedback WHERE project_id = ?1 AND (?2 = '' OR kind = ?2)"
+        <> " AND (?3 = '' OR subject_id = ?3) ORDER BY number",
+      [Text(project_id), Text(kind), Text(subject_id)],
+    )
+  {
+    Ok(rows) -> list.try_map(rows, feedback_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }

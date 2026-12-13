@@ -30,6 +30,7 @@ import nabokov_core/privacy
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
+import nabokov_core/feedback.{type Feedback}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -122,6 +123,22 @@ fn run(a: Args) -> Result(String, Failure) {
     ["run", "resume", reference] ->
       with_project(a, fn(db, project) { service.resume_run(db, project, reference, context(a)) |> result.try(fn(r) { ran(r, a) }) })
     ["plan", "create"] -> with_project(a, fn(db, project) { create_plan(db, project, a) })
+    ["feedback", "give", reference, kind] ->
+      with_project(a, fn(db, project) {
+        service.give_feedback(db, project, reference, kind, args.flag_or(a, "note", ""), context(a))
+        |> result.map(fn(f) { show_feedback(f, a) })
+      })
+    ["feedback", "get", reference] ->
+      with_project(a, fn(db, project) { service.find_feedback(db, project, reference) |> result.map(fn(f) { show_feedback(f, a) }) })
+    ["feedback", "list"] ->
+      with_project(a, fn(db, project) {
+        use found <- result.try(service.list_feedback(db, project, args.flag_or(a, "kind", ""), args.flag_or(a, "about", "")))
+        case args.has(a, "json"), found {
+          True, _ -> Ok(json.to_string(json.JArray(list.map(found, feedback.snapshot))))
+          False, [] -> Ok("no feedback")
+          False, _ -> Ok(string.join(list.map(found, service.feedback_line), "\n"))
+        }
+      })
     ["plan", "list"] -> with_project(a, fn(db, project) { list_plans(db, project, a) })
     ["plan", "get", reference] ->
       with_project(a, fn(db, project) {
@@ -492,6 +509,12 @@ Commands:
       has not approved; exits 1 when the plan fails
   plan approve PLN --step N   open a gate (the author only); runs nothing
   plan list [--status S]   plan get PLN   plan cancel PLN --reason WHY
+  feedback give PRP|RUN KIND [--note TEXT]   what you did with an AI tool's
+      suggestion: modified, corrected or revoked (with a note) for an
+      accepted proposal; accepted, rejected, modified or corrected for a
+      finished run. Accepting or declining a proposal records it by itself;
+      a revoked proposal no longer runs
+  feedback list [--kind K] [--about PRP|RUN]   feedback get FBK
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2296,6 +2319,10 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " policies, "
     <> int.to_string(count("runs.jsonl"))
     <> " runs, "
+    <> int.to_string(count("plans.jsonl"))
+    <> " plans, "
+    <> int.to_string(count("feedback.jsonl"))
+    <> " pieces of feedback, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -3585,6 +3612,21 @@ fn plan_json(p: Plan) -> json.Json {
 }
 
 /// A plan that ran: its state, or exit 1 when it failed.
+fn show_feedback(f: Feedback, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(feedback.snapshot(f))
+    False ->
+      string.join(
+        [
+          service.feedback_line(f),
+          "given by " <> f.given_by <> " at " <> f.created_at,
+          "context: " <> json.to_string(f.subject.context),
+        ],
+        "\n",
+      )
+  }
+}
+
 fn planned(db: Connection, project: store.Project, p: Plan, a: Args) -> Result(String, Failure) {
   case p.status, args.has(a, "json") {
     plan.Failed, False -> Error(Refused(show_plan(db, project, p, a)))
