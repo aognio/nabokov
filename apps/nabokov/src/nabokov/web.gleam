@@ -44,6 +44,7 @@ pub type Route {
   SourcePage(project: String, reference: String)
   CompositionsPage(project: String)
   ContextPage(project: String)
+  CanonPage(project: String)
   CompositionPage(project: String, reference: String)
   NotFound
   MethodNotAllowed
@@ -74,6 +75,7 @@ pub fn route(method: String, path: String) -> Route {
         Ok(["projects", name, "sources", reference]) -> SourcePage(name, reference)
         Ok(["projects", name, "compositions"]) -> CompositionsPage(name)
         Ok(["projects", name, "context"]) -> ContextPage(name)
+        Ok(["projects", name, "canon"]) -> CanonPage(name)
         Ok(["projects", name, "compositions", reference]) -> CompositionPage(name, reference)
         Ok(_) -> NotFound
       }
@@ -186,6 +188,18 @@ pub fn handle_with(db: Connection, writes: Writes, request: Request) -> Response
           case service.list_compositions(db, project) {
             Ok(found) -> glust_http.html(200, compositions_page(project, found))
             Error(failure) -> failure_page(failure)
+          }
+      }
+    CanonPage(name) ->
+      case service.find_project(db, name) {
+        Error(failure) -> failure_page(failure)
+        Ok(project) ->
+          case
+            service.list_artifacts(db, project, filter.Filter(..filter.everything(), canon: Some(kinds.Approved))),
+            service.canon_history(db, project, "")
+          {
+            Ok(approved), Ok(decisions) -> glust_http.html(200, canon_page(project, approved, decisions))
+            Error(failure), _ | _, Error(failure) -> failure_page(failure)
           }
       }
     ContextPage(name) ->
@@ -687,7 +701,9 @@ pub fn project_page(project: Project, choices: Browse, shown: Listing) -> String
       <> project_href(project.name)
       <> "/compositions\">Compositions</a> · <a href=\""
       <> project_href(project.name)
-      <> "/context\">Context inspector</a></p>"
+      <> "/context\">Context inspector</a> · <a href=\""
+      <> project_href(project.name)
+      <> "/canon\">Canon</a></p>"
       <> controls(project, choices)
       <> body
       <> home_link(),
@@ -1284,6 +1300,53 @@ pub fn context_page(project: Project, ask: service.ContextAsk, built: option.Opt
     }
   }
   layout(project.name <> " context", back_to(project) <> "<h1>Context inspector</h1>" <> form <> result)
+}
+
+/// The approved canon, then every canon decision and refused change, oldest
+/// first, with who made it and why (FR-CAN-006).
+pub fn canon_page(project: Project, approved: List(Artifact), decisions: List(store.CanonDecision)) -> String {
+  let canon = case approved {
+    [] -> "<p>No approved material yet.</p>"
+    _ -> "<p>" <> plural(list.length(approved), "approved artifact") <> ".</p>" <> artifact_table(project, approved)
+  }
+  let history = case decisions {
+    [] -> "<p>No canon decisions yet.</p>"
+    _ ->
+      "<table><tr><th>When</th><th>Who</th><th>Artifact</th><th>Change</th><th>Reason</th></tr>"
+      <> string.concat(
+        list.map(decisions, fn(d) {
+          let outcome = case d.refusal {
+            Some(why) -> "<br><small>Refused: " <> url.escape_html(why) <> "</small>"
+            option.None -> ""
+          }
+          "<tr><td>"
+          <> url.escape_html(string.slice(d.occurred_at, 0, 16) |> string.replace("T", " "))
+          <> "</td><td>"
+          <> url.escape_html(d.actor)
+          <> "</td><td><a href=\""
+          <> project_href(project.name)
+          <> "/artifacts/"
+          <> d.alias
+          <> "\">"
+          <> d.alias
+          <> "</a> "
+          <> url.escape_html(d.title)
+          <> "</td><td>"
+          <> url.escape_html(d.from)
+          <> " → "
+          <> url.escape_html(d.to)
+          <> outcome
+          <> "</td><td>"
+          <> url.escape_html(d.reason)
+          <> "</td></tr>"
+        }),
+      )
+      <> "</table>"
+  }
+  layout(
+    project.name <> " canon",
+    back_to(project) <> "<h1>Canon</h1>" <> canon <> "<h2>Decisions</h2>" <> history,
+  )
 }
 
 fn back_to(project: Project) -> String {

@@ -209,6 +209,30 @@ pub fn compositions_read_in_order_test() {
   Nil
 }
 
+pub fn canon_page_shows_approved_and_decisions_test() {
+  let db = sample()
+  let assert web.CanonPage("Sea & Sky") = web.route("GET", "/projects/Sea%20%26%20Sky/canon")
+  let assert #(200, empty) = get(db, "/projects/Sea%20%26%20Sky/canon", "")
+  let assert True = string.contains(empty, "No approved material yet.")
+  let assert True = string.contains(empty, "No canon decisions yet.")
+  let assert Ok(project) = service.find_project(db, "Sea & Sky")
+  let assert Ok(dusk) = service.find(db, project, "SCN-000001")
+  let assert Error(_) =
+    service.change_canon(db, dusk, kinds.Approved, "<agents> may not", service.context(kinds.Agent("researcher")))
+  let assert Ok(_) = service.change_canon(db, dusk, kinds.Approved, "the opening", service.context(kinds.Author))
+  let assert #(200, page) = get(db, "/projects/Sea%20%26%20Sky/canon", "")
+  let assert True = string.contains(page, "1 approved artifact.")
+  let assert True = string.contains(page, "&lt;agents&gt; may not")
+  let assert True = string.contains(page, "<small>Refused: only the author can mark an artifact approved</small>")
+  let assert True = string.contains(page, "<td>author</td>")
+  let assert True = string.contains(page, "not_applicable → approved</td><td>the opening</td>")
+  let assert #(200, project_page) = get(db, "/projects/Sea%20%26%20Sky", "")
+  let assert True = string.contains(project_page, "/projects/Sea%20%26%20Sky/canon\">Canon</a>")
+  let assert #(404, _) = get(db, "/projects/Nope/canon", "")
+  let _ = glust_sqlite.close(db)
+  Nil
+}
+
 pub fn context_inspector_test() {
   let db = sample()
   let assert #(200, empty) = get(db, "/projects/Sea%20%26%20Sky/context", "")
