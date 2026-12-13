@@ -2,7 +2,7 @@
 
 Glust compiles Gleam to Rust. This page says what works for Nabokov, how
 Gleam maps to Rust, what does not work yet, and the risks. It is checked
-against the suite run of 2026-12-12 (Glust at patch 0116, see
+against the suite run of 2026-12-13 (Glust at patch 0117, see
 [Glust patches](patches.md)).
 
 ## Summary
@@ -81,7 +81,7 @@ tools/glust-compat/run.sh strings    # one case
 All cases share one Cargo target folder outside the repository
 (`$GLUST_COMPAT_TARGET`, default `/tmp/glust-compat-target`).
 
-Result on 2026-12-12, with patches 0001 to 0116: **125 of 125 pass**.
+Result on 2026-12-13, with patches 0001 to 0117: **125 of 125 pass**.
 
 | Case | Covers |
 |---|---|
@@ -213,12 +213,13 @@ Result on 2026-12-12, with patches 0001 to 0116: **125 of 125 pass**.
 
 ## Known gaps
 
-These are refused, or differ from Gleam, at patch 0116. Nabokov uses none
+These are refused, or differ from Gleam, at patch 0117. Nabokov uses none
 of them.
 
 | Gap | What happens |
 |---|---|
 | Bit array segments whose bit size is not a whole number of bytes or is held in a variable (such as `size(12)` or `int-size(n)`), 16-bit floats, float literals in patterns, `utf16_codepoint` and `utf32_codepoint` in patterns, and `native` | Glust stops with "not supported yet". Integer segments of 8 to 64 bits, big or little, signed or not, work since patch 0071; `utf8_codepoint` and a constant `bytes-size(n)` in patterns since patch 0107; in patterns, `bytes-size` held in an earlier variable, or `+ - *` of variables and numbers, since patch 0111; `float` segments of 64 and 32 bits since patch 0112; `utf16` and `utf32` strings and code points, and `utf16`/`utf32` string literals in patterns, since patch 0113. A 32-bit float that does not fit stops the program with a Rust panic, where Erlang raises `badarg` |
+| Tuples of more than 12 elements | Glust stops with "tuples of more than 12 elements are not supported yet" since patch 0117; Gleam has no such limit. Rust compares and prints tuples of up to 12 fields. Nest a tuple or use a record |
 | `echo` on a bare type parameter | Inside a generic function, a value whose type is only `a` prints as `//rust(..)`, because the function gets no way to print it |
 | When a float is written with an exponent | Glust follows Erlang's `io_lib_format:fwrite_g` from memory (patch 0076). The exponent forms match a Gleam compiler snapshot; the switch point (`1000.0` is `1.0e3`, `1024.0` stays) is not checked against a real Erlang |
 | `dict.group`, `list.shuffle`, `list.sample`, `int.random`, `float.random` | Not in Glust's stdlib yet. The random ones need a random source, and Glust adds no crate without its owner |

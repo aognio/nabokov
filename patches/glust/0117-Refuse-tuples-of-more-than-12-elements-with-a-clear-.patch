@@ -1,0 +1,120 @@
+From 2e63b6afb35d3e3ce78921321096805b8e36c34e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 13:22:46 +0000
+Subject: [PATCH] Refuse tuples of more than 12 elements with a clear message
+
+Rust implements Debug, PartialEq and the other traits the generated code
+needs only for tuples of up to 12 fields. A 13-tuple passed Glust and then
+failed in rustc (E0369, E0277) with Rust's types in the message. Glust now
+stops at the tuple's type, expression or constant, names the limit, and
+suggests a nested tuple or a record. Found by Nabokov N11.4 (G0.103).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/tests/glust_test.rs | 37 ++++++++++++++++++++++++++++
+ crates/glust-codegen/src/typed.rs    | 20 +++++++++++++++
+ 2 files changed, 57 insertions(+)
+
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index f120566..0972dd7 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -209,6 +209,43 @@ fn an_int_overflow_stops_a_release_build_too() {
+     assert!(stderr.contains("overflow"), "{stderr}");
+ }
+ 
++/// Rust gives tuples `Debug` and `PartialEq` only up to 12 fields. A
++/// 13-tuple used to pass Glust and fail in rustc with E0369 and Rust's
++/// types; Glust must refuse it in Gleam's terms. A 12-tuple still works.
++#[test]
++fn a_tuple_over_twelve_elements_is_refused_with_a_message() {
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    let source = |n: usize| {
++        let types = vec!["Int"; n].join(", ");
++        let values = (1..=n).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
++        format!(
++            "import gleam/io\n\nfn make() -> #({types}) {{\n  #({values})\n}}\n\n\
++             pub fn main() {{\n  case make() == make() {{\n    True -> io.println(\"same\")\n    \
++             False -> io.println(\"different\")\n  }}\n}}\n"
++        )
++    };
++    let build = || {
++        Command::new(env!("CARGO_BIN_EXE_glust"))
++            .args(["build", "--path"])
++            .arg(&project)
++            .env("CARGO_TARGET_DIR", work.path().join("target"))
++            .env("GLUST_BUILD_DIR", work.path().join("build"))
++            .output()
++            .expect("run glust")
++    };
++    std::fs::write(project.join("src/testing.gleam"), source(13)).unwrap();
++    let output = build();
++    let stderr = String::from_utf8_lossy(&output.stderr);
++    assert!(!output.status.success(), "{stderr}");
++    assert!(stderr.contains("tuples of more than 12 elements are not supported yet (this one has 13)"), "{stderr}");
++    assert!(!stderr.contains("E0369"), "{stderr}");
++    std::fs::write(project.join("src/testing.gleam"), source(12)).unwrap();
++    let output = build();
++    let stderr = String::from_utf8_lossy(&output.stderr);
++    assert!(output.status.success(), "{stderr}");
++}
++
+ /// Gleam on Erlang has no infinite Float: `1.0e308 *. 10.0` raises
+ /// `badarith`. Rust gives `inf`, and the program used to print "inf" and
+ /// carry on. It must stop instead.
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 67f7c55..3cebce2 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -1643,6 +1643,7 @@ fn expr_code(
+             }
+         }
+         TypedExpr::Tuple { elements, .. } => {
++            check_tuple_size(elements.len())?;
+             let items = elements
+                 .iter()
+                 .map(|e| owned_expr(e, generics, ctx))
+@@ -4286,6 +4287,7 @@ fn constant_to_rust_as(
+             Ok(format!("{} {{ {} }}", info.path, named.join(", ")))
+         }
+         Constant::Tuple { elements, .. } => {
++            check_tuple_size(elements.len())?;
+             let items = elements
+                 .iter()
+                 .map(|element| constant_to_rust(element, ctx))
+@@ -4670,6 +4672,7 @@ fn rust_type(
+             TypeVar::Link { type_ } => rust_type(type_, generics, as_param, current_module, ctx),
+         },
+         Type::Tuple { elements, .. } => {
++            check_tuple_size(elements.len())?;
+             let items = elements
+                 .iter()
+                 .map(|a| rust_type(a, generics, false, current_module, ctx))
+@@ -4679,6 +4682,23 @@ fn rust_type(
+     }
+ }
+ 
++/// The most fields a Gleam tuple may have here. Rust implements `Debug`,
++/// `PartialEq` and the other traits the generated code needs only for
++/// tuples of up to 12 fields, so a bigger one used to pass Glust and fail
++/// in rustc (E0277, E0369) with Rust's types in the message.
++const MAX_TUPLE_SIZE: usize = 12;
++
++fn check_tuple_size(size: usize) -> Result<()> {
++    if size > MAX_TUPLE_SIZE {
++        bail!(
++            "tuples of more than {MAX_TUPLE_SIZE} elements are not supported yet (this one has \
++             {size}): Rust compares and prints tuples of up to {MAX_TUPLE_SIZE}. Put some of the \
++             elements in a nested tuple or a record"
++        );
++    }
++    Ok(())
++}
++
+ /// Render a `Type` using a pre-computed generic map (custom type definitions
+ /// and constants), without allocating new generic letters.
+ /// Map every unbound type variable in `ty` that has no name yet to `()`.
+-- 
+2.43.0
+
