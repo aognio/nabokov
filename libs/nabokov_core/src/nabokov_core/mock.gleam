@@ -199,3 +199,76 @@ fn vector(t: String) -> List(Float) {
     int.to_float(sum) /. 1009.0
   })
 }
+
+/// Rules written as JSON, so a script can drive the mock without code:
+/// a list of objects, each with `when` (text to look for in the last user
+/// message; "" or absent matches every request) and one of `text` (a plain
+/// reply), `data` (a structured reply) or `fail` (one of invalid,
+/// unauthorized, rate_limited, refused, unavailable, bad_reply, cancelled,
+/// with an optional `message`).
+pub fn rules_from_json(value: Json) -> Result(List(Rule), String) {
+  case value {
+    JArray(items) ->
+      list.index_map(items, fn(item, i) { #(item, i + 1) })
+      |> list.try_map(fn(pair) {
+        case rule_from_json(pair.0) {
+          Ok(rule) -> Ok(rule)
+          Error(why) -> Error("mock rule " <> int.to_string(pair.1) <> ": " <> why)
+        }
+      })
+    _ -> Error("mock rules are a JSON list of objects")
+  }
+}
+
+fn rule_from_json(item: Json) -> Result(Rule, String) {
+  case item {
+    JObject(fields) -> {
+      let when = case list.key_find(fields, "when") {
+        Ok(JString(w)) -> Ok(w)
+        Error(Nil) -> Ok("")
+        Ok(_) -> Error("`when` is text")
+      }
+      let message = case list.key_find(fields, "message") {
+        Ok(JString(m)) -> m
+        _ -> "scripted failure"
+      }
+      let answer = case
+        list.key_find(fields, "text"),
+        list.key_find(fields, "data"),
+        list.key_find(fields, "fail")
+      {
+        Ok(JString(t)), Error(Nil), Error(Nil) -> Ok(Say(Text(t)))
+        Error(Nil), Ok(d), Error(Nil) -> Ok(Say(Data(d)))
+        Error(Nil), Error(Nil), Ok(JString(code)) -> failure_of(code, message) |> result_map(Fail)
+        Ok(_), Error(Nil), Error(Nil) -> Error("`text` is text")
+        _, _, _ -> Error("give exactly one of text, data or fail")
+      }
+      case when, answer {
+        Ok(w), Ok(a) -> Ok(Rule(w, a))
+        Error(e), _ -> Error(e)
+        _, Error(e) -> Error(e)
+      }
+    }
+    _ -> Error("a rule is an object")
+  }
+}
+
+fn result_map(r: Result(a, String), f: fn(a) -> b) -> Result(b, String) {
+  case r {
+    Ok(v) -> Ok(f(v))
+    Error(e) -> Error(e)
+  }
+}
+
+fn failure_of(code: String, message: String) -> Result(Failure, String) {
+  case code {
+    "invalid" -> Ok(provider.Invalid(message))
+    "unauthorized" -> Ok(provider.Unauthorized(message))
+    "rate_limited" -> Ok(provider.RateLimited(message))
+    "refused" -> Ok(provider.Refused(message))
+    "unavailable" -> Ok(provider.Unavailable(message))
+    "bad_reply" -> Ok(provider.BadReply(message))
+    "cancelled" -> Ok(provider.Cancelled)
+    _ -> Error("no failure " <> code)
+  }
+}

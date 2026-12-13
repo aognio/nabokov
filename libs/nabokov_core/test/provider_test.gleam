@@ -144,3 +144,24 @@ pub fn failures_come_through_test() {
     run(rules, Request(..ask("x"), messages: []))
   let assert JInt(0) = mock.example(JObject([#("type", JString("uint8"))]))
 }
+
+pub fn rules_can_be_written_as_json_test() {
+  let assert Ok(rules) =
+    mock.rules_from_json(
+      JArray([
+        JObject([#("when", JString("busy")), #("fail", JString("rate_limited")), #("message", JString("slow down"))]),
+        JObject([#("when", JString("ideas")), #("data", JObject([#("n", JInt(2))]))]),
+        JObject([#("text", JString("anything else"))]),
+      ]),
+    )
+  let assert Error(provider.RateLimited("slow down")) = mock.complete(rules, ask("are you busy?"))
+  let assert Ok(reply) = mock.complete(rules, ask("the ideas please"))
+  let assert Data(JObject([#("n", JInt(2))])) = reply.content
+  let assert Ok(other) = mock.complete(rules, ask("hello"))
+  let assert Text("anything else") = other.content
+  let assert Error("mock rule 1: give exactly one of text, data or fail") =
+    mock.rules_from_json(JArray([JObject([#("text", JString("a")), #("fail", JString("refused"))])]))
+  let assert Error("mock rule 1: no failure late") =
+    mock.rules_from_json(JArray([JObject([#("fail", JString("late"))])]))
+  let assert Error("mock rules are a JSON list of objects") = mock.rules_from_json(JObject([]))
+}
