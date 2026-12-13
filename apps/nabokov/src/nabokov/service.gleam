@@ -20,6 +20,8 @@ import nabokov_core/act
 import nabokov_core/author
 import nabokov_core/autonomy.{type Level, type Policy, type Verdict}
 import nabokov_core/proposal.{type Proposal}
+import nabokov_core/execution.{type Run}
+import jtd
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
 import nabokov_core/context
@@ -1499,9 +1501,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.author_items))
                 <> " author items, "
                 <> int.to_string(list.length(stored.proposals))
-                <> " proposals and "
+                <> " proposals, "
                 <> int.to_string(list.length(stored.policies))
-                <> " policies)",
+                <> " policies and "
+                <> int.to_string(list.length(stored.runs))
+                <> " runs)",
               )
             differences ->
               store.Fault(
@@ -1538,6 +1542,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use items <- result_try(store.list_author_items(db, p.id, None, True))
       use proposals <- result_try(store.list_proposals(db, p.id, None))
       use policies <- result_try(store.list_policies(db, p.id))
+      use runs <- result_try(store.list_runs(db, p.id, ""))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
@@ -1545,6 +1550,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         list.map(items, fn(i) { #(i.id, author.snapshot(i)) }),
         list.map(proposals, fn(x) { #(x.id, proposal.snapshot(x)) }),
         list.map(policies, fn(x) { #(x.id, autonomy.snapshot(x)) }),
+        list.map(runs, fn(x) { #(x.id, execution.snapshot(x)) }),
       ))
     }),
   )
@@ -1555,6 +1561,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     author_items: list.flat_map(parts, fn(p) { p.3 }),
     proposals: list.flat_map(parts, fn(p) { p.4 }),
     policies: list.flat_map(parts, fn(p) { p.5 }),
+    runs: list.flat_map(parts, fn(p) { p.6 }),
   ))
 }
 
@@ -3304,6 +3311,389 @@ pub fn policy_bounds(p: Policy) -> String {
   )
 }
 
+// Execution records (N10.4) --------------------------------------------------
+
+/// The limits a run is started with; `None` takes the default.
+pub type RunLimits {
+  RunLimits(max_steps: Option(Int), max_seconds: Option(Int), max_tokens: Option(Int))
+}
+
+/// The input fields that name an artifact.
+const artifact_fields = ["artifact", "from", "to"]
+
+/// Check one input against the action's input schema (JTD), and turn the
+/// artifacts it names into their aliases. Returns the input and the ids.
+fn plan_input(
+  db: Connection,
+  project: Project,
+  action: act.Action,
+  schema: jtd.Schema,
+  n: Int,
+  input: json.Json,
+) -> Result(#(json.Json, List(String)), Failure) {
+  let where = "input " <> int.to_string(n)
+  use _ <- then(case jtd.validate(schema, json_bridge.to_glue(input)) {
+    [] -> Ok(Nil)
+    [first, ..] ->
+      Error(Usage(where <> ": " <> schema_problem(first) <> "; see nabokov action show " <> action.id))
+  })
+  let assert json.JObject(fields) = input
+  use _ <- then(case action.id, list.key_find(fields, "details") {
+    "annotate", Ok(_) -> Error(Usage(where <> ": a run adds tags; set details with nabokov set"))
+    _, _ -> Ok(Nil)
+  })
+  use _ <- then(case action.id, list.key_find(fields, "kind") {
+    "reclassify", Ok(json.JString(code)) ->
+      case kinds.parse_kind(code) {
+        Ok(_) -> Ok(Nil)
+        Error(message) -> Error(Usage(where <> ": " <> message))
+      }
+    _, _ -> Ok(Nil)
+  })
+  use resolved <- then(
+    list.try_map(fields, fn(f) {
+      case list.contains(artifact_fields, f.0), f.1 {
+        True, json.JString(reference) ->
+          case find(db, project, reference) {
+            Ok(a) -> Ok(#(#(f.0, json.JString(artifact.alias(a))), [a.id]))
+            Error(failure) -> Error(Refused(where <> ": " <> failure_message(failure)))
+          }
+        _, _ -> Ok(#(f, []))
+      }
+    }),
+  )
+  Ok(#(json.JObject(list.map(resolved, fn(r) { r.0 })), list.flat_map(resolved, fn(r) { r.1 })))
+}
+
+/// A JTD validation error in words: a missing input, one the action does
+/// not take, or one of the wrong type.
+fn schema_problem(e: jtd.ValidationError) -> String {
+  let field = fn(path: String) {
+    case list.last(string.split(path, "/")) {
+      Ok(name) -> name
+      Error(Nil) -> path
+    }
+  }
+  case e.instance_path, string.starts_with(e.schema_path, "/properties/") {
+    "", True -> field(e.schema_path) <> " is missing"
+    "", False -> "the input is not an object"
+    path, _ ->
+      case e.schema_path {
+        "" | "/optionalProperties" | "/properties" -> field(path) <> " is not an input of this action"
+        _ -> string.drop_start(path, 1) <> " has the wrong type"
+      }
+  }
+}
+
+/// Who may start this run, and on what authority (FR-ACT-003, FR-ACT-004).
+/// The author may run anything. An agent is held to the project's level:
+/// what any actor may run, what a policy covers, or what the author
+/// accepted in a proposal.
+fn authorize_run(
+  db: Connection,
+  project: Project,
+  action: act.Action,
+  targets: List(String),
+  proposal_ref: String,
+  ctx: Context,
+) -> Result(#(String, String), Failure) {
+  use carried <- then(case string.trim(proposal_ref) {
+    "" -> Ok(None)
+    r ->
+      find_proposal(db, project, r)
+      |> then(fn(p) {
+        case p.status, p.action == action.id {
+          proposal.Accepted, True ->
+            case list.find(targets, fn(t) { !list.contains(p.targets, t) }) {
+              Error(Nil) -> Ok(Some(p))
+              Ok(other) ->
+                Error(Refused(
+                  proposal.alias(p)
+                  <> " does not name "
+                  <> case find(db, project, other) {
+                    Ok(a) -> artifact.alias(a)
+                    Error(_) -> other
+                  }
+                  <> "; a run under a proposal touches only its targets",
+                ))
+            }
+          proposal.Accepted, False ->
+            Error(Refused(proposal.alias(p) <> " proposes " <> p.action <> ", not " <> action.id))
+          other, _ ->
+            Error(Refused(proposal.alias(p) <> " is " <> proposal.status_code(other) <> "; only an accepted proposal can be run"))
+        }
+      })
+  })
+  case ctx.actor, carried {
+    kinds.Author, Some(p) -> Ok(#(proposal.alias(p), p.id))
+    kinds.Author, None -> Ok(#("author", ""))
+    _, _ -> {
+      use found <- then(list.try_map(targets, fn(id) { find(db, project, id) }))
+      use private <- then(private_ids(db, project))
+      use level <- then(autonomy_level(db, project))
+      use policies <- then(list_policies(db, project))
+      let verdict =
+        autonomy.check(
+          level,
+          policies,
+          autonomy.Request(
+            actor: ctx.actor,
+            action: action,
+            kinds: list.unique(list.map(found, fn(a) { kinds.kind_code(a.kind) })),
+            private: list.any(found, fn(a) { list.contains(private, a.id) }),
+            provider: "",
+            tokens: 0,
+            depth: 1,
+            now: ctx.now,
+          ),
+        )
+      case verdict, carried, level {
+        autonomy.Blocked(why), _, _ -> Error(Refused(why))
+        _, _, autonomy.Advisory ->
+          Error(Refused("the project is advisory: AI tools may propose actions, not run them"))
+        autonomy.Allowed(why), None, _ ->
+          Ok(#(
+            case string.split_once(why, " covers it") {
+              Ok(#(policy, "")) -> policy
+              _ -> "any_actor"
+            },
+            "",
+          ))
+        _, Some(p), _ -> Ok(#(proposal.alias(p), p.id))
+        autonomy.NeedsApproval(why), None, _ -> Error(Refused(why))
+      }
+    }
+  }
+}
+
+/// Plan a run of a catalog action, one step per input, and carry it out
+/// at once unless `hold` (FR-ACT-005). Every input is checked, and every
+/// artifact found, before anything runs.
+pub fn start_run(
+  db: Connection,
+  project: Project,
+  action_name: String,
+  inputs: List(json.Json),
+  proposal_ref: String,
+  limits: RunLimits,
+  hold: Bool,
+  ctx: Context,
+) -> Result(Run, Failure) {
+  use action <- then(act.find(action_name) |> usage_error)
+  use schema <- then(case jtd.parse(json_bridge.to_glue(act.input_schema(action))) {
+    Ok(s) -> Ok(s)
+    Error(message) -> Error(Storage("the input schema of " <> action.id <> " is not valid JTD: " <> message))
+  })
+  use planned <- then(
+    list.index_map(inputs, fn(input, i) { #(i + 1, input) })
+    |> list.try_map(fn(pair) {
+      case pair.1 {
+        json.JObject(_) -> plan_input(db, project, action, schema, pair.0, pair.1)
+        _ -> Error(Usage("input " <> int.to_string(pair.0) <> " is not a JSON object"))
+      }
+    }),
+  )
+  let targets = list.unique(list.flat_map(planned, fn(p) { p.1 }))
+  use #(authorized_by, proposal_id) <- then(authorize_run(db, project, action, targets, proposal_ref, ctx))
+  let defaults = execution.default_limits(list.length(inputs))
+  let l =
+    execution.Limits(
+      max_steps: option.unwrap(limits.max_steps, defaults.max_steps),
+      max_seconds: option.unwrap(limits.max_seconds, defaults.max_seconds),
+      max_tokens: option.unwrap(limits.max_tokens, defaults.max_tokens),
+    )
+  let run_id = glust_uuid.v7()
+  let ctx = Context(..ctx, correlation_id: run_id)
+  let plan = fn(number) {
+    execution.start(
+      ctx,
+      project.id,
+      number,
+      action.id,
+      list.map(planned, fn(p) { p.0 }),
+      targets,
+      authorized_by,
+      proposal_id,
+      l,
+      hold,
+      run_id,
+      glust_uuid.v7(),
+    )
+  }
+  use _ <- then(case plan(1) {
+    Ok(_) -> Ok(Nil)
+    Error(message) -> Error(run_failure(message))
+  })
+  use r <- then(store.create_run(db, project.id, plan) |> storage)
+  case hold {
+    True -> Ok(r)
+    False -> drive(db, project, r, ctx)
+  }
+}
+
+fn run_failure(message: String) -> Failure {
+  case string.starts_with(message, "only the author") || string.contains(message, " already") || string.contains(message, ", not ") {
+    True -> Refused(message)
+    False -> Usage(message)
+  }
+}
+
+pub fn find_run(db: Connection, project: Project, reference: String) -> Result(Run, Failure) {
+  use r <- then(execution.parse_reference(reference) |> usage_error)
+  store.get_run(db, project.id, r) |> refused
+}
+
+pub fn list_runs(db: Connection, project: Project, status: String) -> Result(List(Run), Failure) {
+  use code <- then(case string.trim(status) {
+    "" -> Ok("")
+    s -> execution.parse_status(s) |> usage_error |> then(fn(x) { Ok(execution.status_code(x)) })
+  })
+  store.list_runs(db, project.id, code) |> storage
+}
+
+/// A waiting run starts running now, and is carried out.
+pub fn resume_run(db: Connection, project: Project, reference: String, ctx: Context) -> Result(Run, Failure) {
+  use r <- then(find_run(db, project, reference))
+  let ctx = Context(..ctx, correlation_id: r.id)
+  case execution.resume(ctx, r, glust_uuid.v7()) {
+    Error(message) -> Error(run_failure(message))
+    Ok(#(next, evt)) -> {
+      use _ <- then(store.save_run(db, next, evt) |> storage)
+      drive(db, project, next, ctx)
+    }
+  }
+}
+
+/// Cancel a run that has not finished. Steps that ran stay, each undoable.
+pub fn cancel_run(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Run, Failure) {
+  use r <- then(find_run(db, project, reference))
+  case execution.cancel(Context(..ctx, correlation_id: r.id), r, reason, glust_uuid.v7()) {
+    Error(message) -> Error(run_failure(message))
+    Ok(#(next, evt)) -> store.save_run(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+  }
+}
+
+/// Carry out a running run step by step until it is done, a limit stops
+/// it, a step fails or someone cancels it. The run is read again before
+/// each step, so a cancel from another process stops it there.
+fn drive(db: Connection, project: Project, r: Run, ctx: Context) -> Result(Run, Failure) {
+  use current <- then(store.get_run(db, project.id, ids.ByMachineId(r.id)) |> storage)
+  let ctx = Context(..ctx, now: glust_time.now_rfc3339())
+  let elapsed = case glust_time.from_rfc3339(current.running_since) {
+    Ok(since) -> glust_time.now_ms() - since
+    Error(Nil) -> 0
+  }
+  case current.status {
+    execution.Running ->
+      case execution.next(current, elapsed, 0) {
+        Error(message) -> Error(Refused(message))
+        Ok(execution.Done) -> end_run(db, current, execution.Succeeded, "", ctx)
+        Ok(execution.Stop(why)) -> end_run(db, current, execution.Stopped, why, ctx)
+        Ok(execution.Go(number, input)) -> {
+          let outcome = perform(db, project, current.action, input, ctx)
+          let #(ok, summary) = case outcome {
+            Ok(done) -> #(True, done)
+            Error(failure) -> #(False, failure_message(failure))
+          }
+          case execution.record(ctx, current, ok, summary, 0, glust_uuid.v7()) {
+            Error(message) -> Error(Refused(message))
+            Ok(#(next, evt)) -> {
+              use _ <- then(store.save_run(db, next, evt) |> storage)
+              case ok {
+                True -> drive(db, project, next, ctx)
+                False -> end_run(db, next, execution.Failed, "step " <> int.to_string(number) <> " failed: " <> summary, ctx)
+              }
+            }
+          }
+        }
+      }
+    _ -> Ok(current)
+  }
+}
+
+fn end_run(db: Connection, r: Run, to: execution.Status, why: String, ctx: Context) -> Result(Run, Failure) {
+  case execution.finish(ctx, r, to, why, glust_uuid.v7()) {
+    Error(message) -> Error(Refused(message))
+    Ok(#(next, evt)) -> store.save_run(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+  }
+}
+
+fn text_field(fields: List(#(String, json.Json)), name: String) -> String {
+  case list.key_find(fields, name) {
+    Ok(json.JString(t)) -> t
+    _ -> ""
+  }
+}
+
+/// One step: the action on one input, through the same use cases the
+/// commands use, so every rule and event is the same.
+fn perform(db: Connection, project: Project, action: String, input: json.Json, ctx: Context) -> Result(String, Failure) {
+  let fields = case input {
+    json.JObject(f) -> f
+    _ -> []
+  }
+  let field = fn(name) { text_field(fields, name) }
+  case action {
+    "annotate" -> {
+      let raw = case list.key_find(fields, "tags") {
+        Ok(json.JArray(items)) ->
+          list.filter_map(items, fn(i) {
+            case i {
+              json.JString(t) -> Ok(t)
+              _ -> Error(Nil)
+            }
+          })
+        _ -> []
+      }
+      use a <- then(find(db, project, field("artifact")))
+      use tags <- then(list.try_map(raw, artifact.parse_tag) |> usage_error)
+      use _ <- then(update(db, a, Changes(None, None, None, tags, []), ctx))
+      Ok("tagged " <> artifact.alias(a) <> " with " <> string.join(raw, ", "))
+    }
+    "link" | "contradict" -> {
+      let type_code = case action {
+        "contradict" -> "contradicts"
+        _ -> field("type")
+      }
+      use from <- then(find(db, project, field("from")))
+      use t <- then(link.parse_type(type_code) |> usage_error)
+      use to <- then(find(db, project, field("to")))
+      use _ <- then(link(db, from, t, to, field("note"), kinds.Unverified, ctx))
+      Ok("linked " <> artifact.alias(from) <> " " <> type_code <> " " <> artifact.alias(to))
+    }
+    "reclassify" -> {
+      use a <- then(find(db, project, field("artifact")))
+      use k <- then(kinds.parse_kind(field("kind")) |> usage_error)
+      use changed <- then(update(db, a, Changes(None, None, Some(k), [], []), ctx))
+      Ok("reclassified " <> artifact.alias(a) <> " as " <> field("kind") <> " (now " <> artifact.alias(changed) <> ")")
+    }
+    "promote_to_canon" -> {
+      use a <- then(find(db, project, field("artifact")))
+      use _ <- then(change_canon(db, a, kinds.Approved, field("reason"), ctx))
+      Ok("approved " <> artifact.alias(a) <> " as canon")
+    }
+    other -> Error(Usage(other <> " does not run as a run yet"))
+  }
+}
+
+/// One line for a run, for lists.
+pub fn run_line(r: Run) -> String {
+  string.join(
+    [
+      execution.alias(r),
+      string.pad_end(execution.status_code(r.status), 9, " "),
+      string.pad_end(r.action, 16, " "),
+      string.pad_end(execution.progress(execution.steps_done(r), execution.planned(r)), 12, " "),
+      case r.reason {
+        "" -> ""
+        why -> "  " <> why
+      },
+    ],
+    " ",
+  )
+  |> string.trim_end
+}
+
 /// Find a proposal by `PRP-000001`, `1` or its id.
 pub fn find_proposal(db: Connection, project: Project, reference: String) -> Result(Proposal, Failure) {
   case proposal.parse_reference(reference) {
@@ -3447,7 +3837,9 @@ pub fn proposal_text(db: Connection, project: Project, p: Proposal) -> String {
             [proposal.status_code(st) <> " by " <> p.decided_by <> " at " <> p.updated_at],
             one("reason", p.reason),
             case st {
-              proposal.Accepted -> ["nothing has run: actions do not run from proposals yet (N10.4)"]
+              proposal.Accepted -> [
+                "it runs when started: nabokov run start " <> p.action <> " --proposal " <> proposal.alias(p),
+              ]
               _ -> []
             },
           ])

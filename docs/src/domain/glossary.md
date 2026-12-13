@@ -133,7 +133,7 @@ only place Rust code is written by hand.
 **Proposal.** An action an agent (or the author) suggests without running
 it: the action, its targets, why, what was observed, the benefit, cost and
 risks. It stays pending until the author accepts or declines it, or its
-proposer withdraws it. Accepting does not run it yet. Alias `PRP-000001`.
+proposer withdraws it. Accepting does not run it; a run does. Alias `PRP-000001`.
 
 **Policy.** The author's scoped, revocable permission for AI tools to run
 one action at the delegated level, within bounds: artifact kinds, provider,
@@ -146,6 +146,11 @@ as `artifacts`.
 
 **Replay.** Rebuilding projections from events to check that they agree
 (`nabokov doctor --replay`).
+
+**Run.** An execution record: one catalog action carried out step by step,
+one step per input, under limits on steps, seconds and tokens. It can be
+held, resumed and cancelled, and keeps what each step did. Alias
+`RUN-000001`.
 
 **Revision.** One saved version of an artifact's title and text. Revisions
 are never changed; restoring an old one adds a new revision.

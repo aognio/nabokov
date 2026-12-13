@@ -28,6 +28,7 @@ DIR/
   author.jsonl         the author's confirmed preferences, intentions and constraints
   proposals.jsonl      action proposals and how the author decided them
   policies.jsonl       the author's autonomy policies, revoked ones included
+  runs.jsonl           runs of catalog actions and their steps
   events.jsonl         the append-only log of every change
 ```
 
@@ -175,6 +176,20 @@ never), `private`, `max_depth`, `reason`, `revoked` (the reason, or `null`
 while it holds), `revoked_by`, `revision`, `created_by`, `created_at`,
 `updated_at`. The project's autonomy level is not a file: it is the newest
 `AutonomyLevelChanged` event, and `approval` when there is none.
+
+## runs.jsonl
+
+Ordered by number. One line for each run of a catalog action. Fields:
+`run_id`, `number`, `alias` (such as `RUN-000001`), `action`, `inputs` (one
+input object per planned step), `targets` (machine ids of the artifacts
+named), `created_by`, `authorized_by` (`author`, `any_actor`, a policy or an
+accepted proposal), `proposal_id` (`null` for none), `max_steps`,
+`max_seconds`, `max_tokens`, `status` (`waiting`, `running`, `succeeded`,
+`failed`, `stopped` or `cancelled`), `steps` (each with `number`, `ok`,
+`summary`, `tokens`, `at`), `tokens_used`, `reason`, `running_since` and
+`finished_at` (`null` until then), `revision`, `created_at`, `updated_at`.
+With `--exclude-private`, a run that names private material is left out, as
+the artifact is.
 
 ## events.jsonl
 

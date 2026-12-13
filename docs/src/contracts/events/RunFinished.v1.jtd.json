@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "description": "A run ended: it succeeded, failed, was stopped by a limit or was cancelled."
+  },
+  "properties": {
+    "run_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "status": {
+      "enum": [
+        "cancelled",
+        "failed",
+        "stopped",
+        "succeeded"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "empty when it succeeded"
+      }
+    },
+    "finished_at": {
+      "type": "string"
+    },
+    "steps_done": {
+      "type": "int32"
+    },
+    "tokens_used": {
+      "type": "int32"
+    }
+  }
+}

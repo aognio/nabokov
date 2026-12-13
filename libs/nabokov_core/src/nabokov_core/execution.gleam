@@ -117,6 +117,8 @@ pub type Run {
     /// One input object per planned step, as the action's input schema
     /// describes it.
     inputs: List(Json),
+    /// Machine ids of the artifacts the inputs name.
+    targets: List(String),
     created_by: String,
     /// What let the actor run it: `author`, `any_actor`, a proposal's or a
     /// policy's alias.
@@ -175,6 +177,7 @@ pub fn start(
   number: Int,
   action: String,
   inputs: List(Json),
+  targets: List(String),
   authorized_by: String,
   proposal_id: String,
   limits: Limits,
@@ -214,6 +217,7 @@ pub fn start(
       number: number,
       action: action,
       inputs: inputs,
+      targets: list.unique(targets),
       created_by: kinds.actor_code(ctx.actor),
       authorized_by: authorized_by,
       proposal_id: proposal_id,
@@ -276,13 +280,24 @@ pub type Next {
   Stop(reason: String)
 }
 
+/// "2 of 3 steps", or "0 of 1 step" for a run of one step.
+pub fn progress(done: Int, total: Int) -> String {
+  int.to_string(done)
+  <> " of "
+  <> int.to_string(total)
+  <> case total {
+    1 -> " step"
+    _ -> " steps"
+  }
+}
+
 /// Before each step: is there one left, and do the limits allow it?
 /// `elapsed_ms` counts from `running_since`; `estimate` is what the next
 /// step would spend, in tokens.
 pub fn next(r: Run, elapsed_ms: Int, estimate: Int) -> Result(Next, String) {
   let done = steps_done(r)
   let total = planned(r)
-  let after = " after " <> int.to_string(done) <> " of " <> int.to_string(total) <> " steps"
+  let after = " after " <> progress(done, total)
   case r.status {
     Running ->
       case list.drop(r.inputs, done) {
@@ -401,10 +416,8 @@ pub fn cancel(ctx: Context, r: Run, reason: String, event_id: String) -> Result(
     "cancelled by "
       <> kinds.actor_code(ctx.actor)
       <> " after "
-      <> int.to_string(steps_done(r))
-      <> " of "
-      <> int.to_string(planned(r))
-      <> " steps: "
+      <> progress(steps_done(r), planned(r))
+      <> ": "
       <> why,
     event_id,
   )
@@ -450,6 +463,7 @@ pub fn snapshot(r: Run) -> Json {
     #("alias", JString(alias(r))),
     #("action", JString(r.action)),
     #("inputs", JArray(r.inputs)),
+    #("targets", JArray(list.map(r.targets, JString))),
     #("created_by", JString(r.created_by)),
     #("authorized_by", JString(r.authorized_by)),
     #("proposal_id", or_null(r.proposal_id)),

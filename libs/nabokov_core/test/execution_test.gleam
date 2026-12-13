@@ -23,7 +23,7 @@ fn input(n: String) {
 
 fn started(limits, hold) {
   let assert Ok(#(r, e)) =
-    execution.start(agent("helper"), "p1", 1, "annotate", [input("1"), input("2"), input("3")], "any_actor", "", limits, hold, "r1", "e1")
+    execution.start(agent("helper"), "p1", 1, "annotate", [input("1"), input("2"), input("3")], ["a1", "a2", "a3"], "any_actor", "", limits, hold, "r1", "e1")
   #(r, e)
 }
 
@@ -39,25 +39,25 @@ fn step(r, tokens) {
 
 pub fn start_checks_action_inputs_and_limits_test() {
   let assert Ok(#(r, e)) =
-    execution.start(author(), "p1", 3, "link", [JObject([])], "author", "", execution.default_limits(1), False, "r1", "e1")
+    execution.start(author(), "p1", 3, "link", [JObject([]) ], [], "author", "", execution.default_limits(1), False, "r1", "e1")
   assert execution.alias(r) == "RUN-000003"
   assert r.status == Running
   assert r.running_since == now
   assert e.event_type == "RunStarted"
   let assert Error(m) =
-    execution.start(author(), "p1", 1, "summarize", [JObject([])], "author", "", execution.default_limits(1), False, "r", "e")
+    execution.start(author(), "p1", 1, "summarize", [JObject([]) ], [], "author", "", execution.default_limits(1), False, "r", "e")
   assert string.contains(m, "does not run as a run yet")
   let assert Error(_) =
-    execution.start(author(), "p1", 1, "link", [], "author", "", execution.default_limits(1), False, "r", "e")
+    execution.start(author(), "p1", 1, "link", [ ], [], "author", "", execution.default_limits(1), False, "r", "e")
   let assert Error(_) =
-    execution.start(author(), "p1", 1, "link", [JString("x")], "author", "", execution.default_limits(1), False, "r", "e")
+    execution.start(author(), "p1", 1, "link", [JString("x") ], [], "author", "", execution.default_limits(1), False, "r", "e")
   let assert Error(m) =
-    execution.start(author(), "p1", 1, "link", [JObject([])], "author", "", Limits(1, 0, 0), False, "r", "e")
+    execution.start(author(), "p1", 1, "link", [JObject([]) ], [], "author", "", Limits(1, 0, 0), False, "r", "e")
   assert string.contains(m, "time limit")
   let assert Error(_) =
-    execution.start(author(), "p1", 1, "link", [JObject([])], "author", "", Limits(101, 60, 0), False, "r", "e")
+    execution.start(author(), "p1", 1, "link", [JObject([]) ], [], "author", "", Limits(101, 60, 0), False, "r", "e")
   let assert Error(_) =
-    execution.start(author(), "p1", 1, "link", [JObject([])], "author", "", Limits(1, 60, -1), False, "r", "e")
+    execution.start(author(), "p1", 1, "link", [JObject([]) ], [], "author", "", Limits(1, 60, -1), False, "r", "e")
   assert execution.default_limits(3) == Limits(3, 60, 0)
 }
 

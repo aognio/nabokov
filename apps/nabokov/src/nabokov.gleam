@@ -28,6 +28,7 @@ import nabokov_core/author
 import nabokov_core/autonomy.{type Policy}
 import nabokov_core/privacy
 import nabokov_core/proposal.{type Proposal}
+import nabokov_core/execution.{type Run}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -112,6 +113,17 @@ fn run(a: Args) -> Result(String, Failure) {
     ["autonomy", "check", name] -> with_project(a, fn(db, project) { check_autonomy(db, project, name, a) })
     ["policy", "grant", name] -> with_project(a, fn(db, project) { grant_policy(db, project, name, a) })
     ["policy", "list"] -> with_project(a, fn(db, project) { list_policies(db, project, a) })
+    ["run", "start", name] -> with_project(a, fn(db, project) { start_run(db, project, name, a) })
+    ["run", "list"] -> with_project(a, fn(db, project) { list_runs(db, project, a) })
+    ["run", "get", reference] ->
+      with_project(a, fn(db, project) { service.find_run(db, project, reference) |> result.map(fn(r) { show_run(r, a) }) })
+    ["run", "resume", reference] ->
+      with_project(a, fn(db, project) { service.resume_run(db, project, reference, context(a)) |> result.try(fn(r) { ran(r, a) }) })
+    ["run", "cancel", reference] ->
+      with_project(a, fn(db, project) {
+        service.cancel_run(db, project, reference, args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(r) { show_run(r, a) })
+      })
     ["policy", "get", reference] ->
       with_project(a, fn(db, project) {
         case service.find_policy(db, project, reference) {
@@ -440,6 +452,12 @@ Commands:
       [--until DATE] [--private] [--max-depth N] --reason WHY
       let AI tools run one action alone at the delegated level (the author only)
   policy list   policy get POL   policy revoke POL --reason WHY
+  run start ACTION --input JSON [--input JSON]... [--proposal PRP]
+      [--max-steps N] [--max-seconds N] [--max-tokens N] [--hold]
+      carry out an action once per input, within limits, as a recorded run;
+      exits 1 when a step fails or a limit stops it
+  run list [--status S]   run get RUN   run resume RUN
+  run cancel RUN --reason WHY   the author or whoever started it
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2242,6 +2260,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " proposals, "
     <> int.to_string(count("policies.jsonl"))
     <> " policies, "
+    <> int.to_string(count("runs.jsonl"))
+    <> " runs, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -3092,7 +3112,15 @@ fn decide_proposal(
       case args.has(a, "json"), to {
         True, _ -> Ok(json.to_string(service.proposal_json(db, project, p)))
         False, proposal.Accepted ->
-          Ok("accepted " <> proposal.alias(p) <> "; nothing has run: actions do not run from proposals yet")
+          Ok(
+            "accepted "
+            <> proposal.alias(p)
+            <> "; nothing has run yet: nabokov run start "
+            <> p.action
+            <> " --proposal "
+            <> proposal.alias(p)
+            <> " runs it",
+          )
         False, _ -> Ok(proposal.status_code(to) <> " " <> proposal.alias(p))
       }
   }
@@ -3287,6 +3315,124 @@ fn show_policy(p: Policy, a: Args) -> String {
         ),
         "\n",
       )
+  }
+}
+
+// Execution records (N10.4) --------------------------------------------------
+
+fn optional_whole(a: Args, name: String) -> Result(Option(Int), String) {
+  case args.flag(a, name) {
+    Error(Nil) -> Ok(None)
+    Ok(_) -> whole(a, name, 0) |> result.map(Some)
+  }
+}
+
+fn start_run(db: Connection, project: store.Project, name: String, a: Args) -> Result(String, Failure) {
+  use inputs <- usage_then(
+    list.index_map(args.all(a, "input"), fn(text, i) {
+      json_bridge.parse(text) |> result.map_error(fn(e) { "--input " <> int.to_string(i + 1) <> " is not JSON: " <> e })
+    })
+    |> result.all,
+  )
+  use steps <- usage_then(optional_whole(a, "max-steps"))
+  use seconds <- usage_then(optional_whole(a, "max-seconds"))
+  use tokens <- usage_then(optional_whole(a, "max-tokens"))
+  use r <- result.try(service.start_run(
+    db,
+    project,
+    name,
+    inputs,
+    args.flag_or(a, "proposal", ""),
+    service.RunLimits(steps, seconds, tokens),
+    args.has(a, "hold"),
+    context(a),
+  ))
+  ran(r, a)
+}
+
+/// A run that ran: its record, or exit 1 when a step failed or a limit
+/// stopped it (the record is kept either way).
+fn ran(r: Run, a: Args) -> Result(String, Failure) {
+  case r.status {
+    execution.Failed | execution.Stopped ->
+      case args.has(a, "json") {
+        True -> Ok(show_run(r, a))
+        False -> Error(Refused(show_run(r, a)))
+      }
+    _ -> Ok(show_run(r, a))
+  }
+}
+
+fn run_json(r: Run) -> json.Json {
+  let assert json.JObject(fields) = execution.snapshot(r)
+  json.JObject(
+    list.append(fields, [
+      #("planned", json.JInt(execution.planned(r))),
+      #("steps_done", json.JInt(execution.steps_done(r))),
+    ]),
+  )
+}
+
+fn show_run(r: Run, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(run_json(r))
+    False ->
+      string.join(
+        list.flatten([
+          [
+            execution.alias(r)
+            <> " "
+            <> r.action
+            <> ": "
+            <> execution.status_code(r.status)
+            <> ", "
+            <> execution.progress(execution.steps_done(r), execution.planned(r))
+            <> ", "
+            <> int.to_string(r.tokens_used)
+            <> " tokens"
+            <> case r.reason {
+              "" -> ""
+              why -> "; " <> why
+            },
+            "started by "
+              <> r.created_by
+              <> " ("
+              <> r.authorized_by
+              <> "); limits: "
+              <> int.to_string(r.limits.max_steps)
+              <> " "
+              <> plural(r.limits.max_steps, "step")
+              <> ", "
+              <> int.to_string(r.limits.max_seconds)
+              <> " "
+              <> plural(r.limits.max_seconds, "second")
+              <> ", "
+              <> int.to_string(r.limits.max_tokens)
+              <> " tokens",
+          ],
+          list.map(r.steps, fn(s) {
+            "  "
+            <> int.to_string(s.number)
+            <> " "
+            <> case s.ok {
+              True -> "ok    "
+              False -> "FAILED"
+            }
+            <> " "
+            <> s.summary
+          }),
+        ]),
+        "\n",
+      )
+  }
+}
+
+fn list_runs(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  use found <- result.try(service.list_runs(db, project, args.flag_or(a, "status", "")))
+  case args.has(a, "json"), found {
+    True, _ -> Ok(json.to_string(json.JArray(list.map(found, run_json))))
+    False, [] -> Ok("no runs")
+    False, _ -> Ok(string.join(list.map(found, service.run_line), "\n"))
   }
 }
 

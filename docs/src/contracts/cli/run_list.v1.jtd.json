@@ -1,0 +1,176 @@
+{
+  "metadata": {
+    "description": "`run list --json`: runs in number order, filtered by `--status`"
+  },
+  "definitions": {
+    "step": {
+      "properties": {
+        "number": {
+          "type": "int32",
+          "metadata": {
+            "description": "1 for the first step"
+          }
+        },
+        "ok": {
+          "type": "boolean",
+          "metadata": {
+            "description": "whether the step did its work"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "metadata": {
+            "description": "what the step did, or why it failed"
+          }
+        },
+        "tokens": {
+          "type": "int32",
+          "metadata": {
+            "description": "what the step spent; 0 for a local action"
+          }
+        },
+        "at": {
+          "type": "string",
+          "metadata": {
+            "description": "when it was recorded (RFC 3339)"
+          }
+        }
+      }
+    },
+    "run": {
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "int32"
+        },
+        "alias": {
+          "type": "string",
+          "metadata": {
+            "description": "RUN-000001"
+          }
+        },
+        "action": {
+          "type": "string",
+          "metadata": {
+            "description": "the catalog id of the action it carries out, such as annotate"
+          }
+        },
+        "inputs": {
+          "elements": {},
+          "metadata": {
+            "description": "one input object per planned step, with artifacts named by alias"
+          }
+        },
+        "targets": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "description": "machine ids of the artifacts the inputs name"
+          }
+        },
+        "created_by": {
+          "type": "string",
+          "metadata": {
+            "description": "who started it, such as author or agent:helper"
+          }
+        },
+        "authorized_by": {
+          "type": "string",
+          "metadata": {
+            "description": "author, any_actor, a policy alias or an accepted proposal alias"
+          }
+        },
+        "proposal_id": {
+          "type": "string",
+          "metadata": {
+            "description": "the accepted proposal it carries out; null for none"
+          },
+          "nullable": true
+        },
+        "max_steps": {
+          "type": "int32",
+          "metadata": {
+            "description": "1 to 100"
+          }
+        },
+        "max_seconds": {
+          "type": "int32",
+          "metadata": {
+            "description": "1 to 3600, counted from when it started running"
+          }
+        },
+        "max_tokens": {
+          "type": "int32",
+          "metadata": {
+            "description": "the token budget; 0 for a local action"
+          }
+        },
+        "status": {
+          "enum": [
+            "cancelled",
+            "failed",
+            "running",
+            "stopped",
+            "succeeded",
+            "waiting"
+          ]
+        },
+        "steps": {
+          "elements": {
+            "ref": "step"
+          },
+          "metadata": {
+            "description": "the steps recorded so far, in order"
+          }
+        },
+        "tokens_used": {
+          "type": "int32"
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why it stopped, failed or was cancelled; empty otherwise"
+          }
+        },
+        "running_since": {
+          "type": "string",
+          "metadata": {
+            "description": "when it started or resumed running; null while waiting"
+          },
+          "nullable": true
+        },
+        "finished_at": {
+          "type": "string",
+          "metadata": {
+            "description": "null while waiting or running"
+          },
+          "nullable": true
+        },
+        "revision": {
+          "type": "int32"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "planned": {
+          "type": "int32",
+          "metadata": {
+            "description": "how many steps were planned, one per input"
+          }
+        },
+        "steps_done": {
+          "type": "int32"
+        }
+      }
+    }
+  },
+  "elements": {
+    "ref": "run"
+  }
+}

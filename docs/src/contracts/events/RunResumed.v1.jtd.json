@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "description": "A held run started running."
+  },
+  "properties": {
+    "run_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "status": {
+      "enum": [
+        "running"
+      ]
+    },
+    "running_since": {
+      "type": "string"
+    }
+  }
+}

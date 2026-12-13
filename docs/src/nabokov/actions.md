@@ -81,8 +81,8 @@ An agent does not run an action it may not run alone. It proposes it
 (FR-ACT-002): the action, the artifacts it would act on, why, what it
 observed, the benefit, the cost and the risks. The proposal waits in the
 author's inbox until the author accepts or declines it, with a reason for a
-decline; whoever proposed it may withdraw it. Accepting runs nothing yet:
-running accepted actions comes with execution records (N10.4).
+decline; whoever proposed it may withdraw it. Accepting runs nothing by
+itself: a run carries it out (below).
 
 ```sh
 nabokov action propose suggest_connection --target SCN-000003 --target NOT-000012 \
@@ -102,8 +102,45 @@ The inbox (FR-DEL-001) groups what is pending: suggestions, research
 opportunities, inconsistencies and pending approvals, then the canon
 candidates and what was decided recently.
 
+## Runs
+
+A run (FR-ACT-005) carries out one catalog action, one step per input, and
+keeps a record of each step: what it did or why it failed, and the tokens it
+spent. Five local actions run this way today: `annotate` (tags), `link`,
+`contradict`, `reclassify` and `promote_to_canon`.
+
+```sh
+nabokov run start annotate --input '{"artifact":"1","tags":["theme:sea"]}' \
+  --input '{"artifact":"SCN-000002","tags":["place:dock"]}'
+nabokov run start reclassify --input '{"artifact":"1","kind":"scene_draft"}' \
+  --proposal PRP-000001 --as agent:helper
+nabokov run start link --input '{"from":"1","type":"references","to":"2"}' --hold
+nabokov run resume RUN-000003
+nabokov run cancel RUN-000003 --reason "not now"
+nabokov run list --status stopped
+nabokov run get RUN-000001
+```
+
+- Every input is checked against the action's input schema (the same JTD
+  schema `action show` prints), and every artifact is found, before any
+  step runs.
+- Limits: `--max-steps` (1 to 100, default one per input), `--max-seconds`
+  (1 to 3600, default 60, counted from when the run starts running) and
+  `--max-tokens` (default 0, since these actions are local). A limit stops
+  the run between steps; its status is then `stopped`, with the reason.
+- A step that fails ends the run as `failed`; the steps before it stay done
+  and are listed. A run is not undone as a whole.
+- `--hold` plans the run and leaves it `waiting` until `run resume`. The
+  author, or whoever started it, may cancel a run that has not finished.
+- An agent runs only what its project's autonomy level lets it: what any
+  actor may run, what a policy covers, or an accepted proposal named with
+  `--proposal`, and then only on the proposal's own targets. At the advisory
+  level an agent runs nothing.
+
 ## Not built yet
 
-- Execution records with budgets and cancel (N10.4), and plans with approval
-  gates (N10.5).
-- Running an accepted proposal. Today the author runs it by hand.
+- Plans with approval gates (N10.5).
+- Runs of actions that call a model, such as `summarize`; they still go
+  through their own commands.
+- Runs over MCP. Today an AI tool proposes and the author, or a run started
+  from the command line, carries it out.

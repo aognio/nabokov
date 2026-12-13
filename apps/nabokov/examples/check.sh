@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 17"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 18"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "31"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "33"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 17"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 18"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 14 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 15 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -956,7 +956,7 @@ check "a decline needs a reason" "$(code "$n" proposal decline 1 "${prp[@]}")" 2
 check "the author declines with a reason" "$("$n" proposal decline 1 --reason "not related" "${prp[@]}")" "declined PRP-000001"
 check "another agent cannot withdraw it" "$(code "$n" proposal withdraw 2 --as agent:other "${prp[@]}")" 1
 check "the proposer withdraws its own" "$("$n" proposal withdraw 2 --as agent:helper "${prp[@]}")" "withdrawn PRP-000002"
-check "accepting runs nothing" "$("$n" proposal accept 3 "${prp[@]}")" "accepted PRP-000003; nothing has run: actions do not run from proposals yet"
+check "accepting runs nothing" "$("$n" proposal accept 3 "${prp[@]}" | cut -d: -f1)" "accepted PRP-000003; nothing has run yet"
 check "a decided proposal stays decided" "$(code "$n" proposal accept 1 "${prp[@]}")" 1
 check "the inbox keeps the decisions" "$("$n" inbox "${prp[@]}" | grep -A3 '^Decided recently' | awk 'NR>1 {print $1, $2}' | tr '\n' ';')" \
   "PRP-000003 accepted;PRP-000002 withdrawn;PRP-000001 declined;"
@@ -1020,10 +1020,68 @@ check "replay finds a widened policy" "$(code "$n" doctor --replay --db "$tmp/po
 check "export has the policies" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["action"], r[0]["revoked"], r[0]["private"])' "$tmp/exp-pol/policies.jsonl")" \
   "2 summarize enough summaries False"
 
+# Execution records (N10.4, FR-ACT-005): a run carries out a catalog
+# action step by step, under step, time and token limits, and can be
+# held, resumed and cancelled.
+run=(--db "$tmp/run.db" --project Tide)
+"$n" init --db "$tmp/run.db" >/dev/null; "$n" project create Tide --db "$tmp/run.db" >/dev/null
+"$n" add --kind idea --title "Ferry" --content "The ferry leaves at dawn." "${run[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Dock" --content "At the dock in 1953." "${run[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "My father's boat" --content "Private." "${run[@]}" >/dev/null
+check "the author runs an action, one step per input" "$("$n" run start annotate --input '{"artifact":"1","tags":["theme:sea"]}' --input '{"artifact":"2","tags":["place:dock"]}' "${run[@]}" | head -1)" \
+  "RUN-000001 annotate: succeeded, 2 of 2 steps, 0 tokens"
+check "the run did the work" "$("$n" get 2 "${run[@]}" | grep -c 'place:dock')" 1
+check "every input is checked before anything runs" "$(code "$n" run start annotate --input '{"artifact":"1","tags":["a:b"]}' --input '{"artifact":"1","tag":["a:b"]}' "${run[@]}")" 2
+check "the input schema speaks plainly" "$("$n" run start link --input '{"from":"1","to":"2"}' "${run[@]}" 2>&1 | head -1)" \
+  "nabokov: input 1: type is missing; see nabokov action show link"
+check "an unknown artifact stops the run before it starts" "$(code "$n" run start link --input '{"from":"1","type":"references","to":"9"}' "${run[@]}")" 1
+check "an unknown kind stops the run before it starts" "$(code "$n" run start reclassify --input '{"artifact":"1","kind":"nope"}' "${run[@]}")" 2
+check "a model action is not runnable yet" "$("$n" run start summarize --input '{"artifact":"1"}' "${run[@]}" 2>&1 | head -1 | cut -d';' -f1)" \
+  "nabokov: summarize does not run as a run yet"
+check "the step limit stops a run" "$("$n" run start annotate --input '{"artifact":"1","tags":["x:a"]}' --input '{"artifact":"2","tags":["x:b"]}' --max-steps 1 "${run[@]}" 2>&1 | head -1)" \
+  "nabokov: RUN-000002 annotate: stopped, 1 of 2 steps, 0 tokens; the step limit of 1 was reached after 1 of 2 steps"
+check "a failed step fails the run" "$("$n" run start link --input '{"from":"1","type":"references","to":"2"}' --input '{"from":"1","type":"references","to":"2"}' "${run[@]}" 2>&1 | head -1 | cut -d';' -f1)" \
+  "nabokov: RUN-000003 link: failed, 2 of 2 steps, 0 tokens"
+check "a held run waits" "$("$n" run start annotate --input '{"artifact":"1","tags":["y:a"]}' --hold "${run[@]}" | head -1)" "RUN-000004 annotate: waiting, 0 of 1 step, 0 tokens"
+check "a cancel needs a reason" "$(code "$n" run cancel 4 "${run[@]}")" 2
+check "another agent cannot cancel it" "$(code "$n" run cancel 4 --reason x --as agent:other "${run[@]}")" 1
+check "the author cancels a held run" "$("$n" run cancel 4 --reason "changed my mind" "${run[@]}" | head -1)" \
+  "RUN-000004 annotate: cancelled, 0 of 1 step, 0 tokens; cancelled by author after 0 of 1 step: changed my mind"
+check "a cancelled run cannot resume" "$(code "$n" run resume 4 "${run[@]}")" 1
+"$n" run start annotate --input '{"artifact":"2","tags":["z:a"]}' --hold "${run[@]}" >/dev/null
+check "a held run resumes" "$("$n" run resume 5 "${run[@]}" | head -1)" "RUN-000005 annotate: succeeded, 1 of 1 step, 0 tokens"
+check "an agent runs what any actor may" "$("$n" run start link --input '{"from":"2","type":"references","to":"1"}' --as agent:helper "${run[@]}" | sed -n 2p | cut -d';' -f1)" \
+  "started by agent:helper (any_actor)"
+check "an agent cannot run what is the author's" "$(code "$n" run start promote_to_canon --input '{"artifact":"2","reason":"x"}' --as agent:helper "${run[@]}")" 1
+"$n" action propose reclassify --target 1 --motivation "it reads like a scene" --as agent:helper "${run[@]}" >/dev/null
+check "a pending proposal does not run" "$(code "$n" run start reclassify --input '{"artifact":"1","kind":"scene_draft"}' --proposal 1 --as agent:helper "${run[@]}")" 1
+"$n" proposal accept 1 "${run[@]}" >/dev/null
+check "a run under a proposal touches only its targets" "$(code "$n" run start reclassify --input '{"artifact":"2","kind":"idea"}' --proposal 1 --as agent:helper "${run[@]}")" 1
+check "an accepted proposal runs" "$("$n" run start reclassify --input '{"artifact":"1","kind":"scene_draft"}' --proposal 1 --as agent:helper "${run[@]}" | sed -n 2p | cut -d';' -f1)" \
+  "started by agent:helper (PRP-000001)"
+"$n" run start annotate --input '{"artifact":"3","tags":["family"]}' "${run[@]}" >/dev/null
+"$n" autonomy set advisory --reason "reading only" "${run[@]}" >/dev/null
+check "advisory: an agent may not run" "$(code "$n" run start annotate --input '{"artifact":"2","tags":["q:a"]}' --as agent:helper "${run[@]}")" 1
+check "runs are listed by status" "$("$n" run list --status cancelled "${run[@]}" | awk '{print $1}')" "RUN-000004"
+check "a run reads back as JSON" "$("$n" run get 1 --json "${run[@]}" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["status"], r["steps_done"], r["planned"], r["inputs"][1]["artifact"])')" \
+  "succeeded 2 2 SCN-000002"
+check "each change is an event" "$("$n" events --json "${run[@]}" | python3 -I -c 'import json,sys; print(sorted({e["type"] for e in json.load(sys.stdin) if e["type"].startswith("Run")}))')" \
+  "['RunFinished', 'RunResumed', 'RunStarted', 'RunStepRecorded']"
+check "doctor checks runs" "$("$n" doctor --db "$tmp/run.db" | grep -c '^ok    run')" 2
+check "replay rebuilds runs" "$("$n" doctor --replay --db "$tmp/run.db" | grep -o '[0-9][0-9]* runs')" "8 runs"
+cp "$tmp/run.db" "$tmp/run-tampered.db"
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE runs SET steps = json_array() WHERE number = 1"); c.commit()' "$tmp/run-tampered.db"
+check "doctor finds a run whose steps were cut" "$(code "$n" doctor --db "$tmp/run-tampered.db")" 1
+"$n" export "$tmp/exp-run" "${run[@]}" >/dev/null
+check "export has the runs" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["action"], r[0]["status"])' "$tmp/exp-run/runs.jsonl")" \
+  "8 annotate succeeded"
+"$n" export "$tmp/exp-run-public" --exclude-private "${run[@]}" >/dev/null
+check "--exclude-private leaves out runs on private material" "$(wc -l < "$tmp/exp-run-public/runs.jsonl" | tr -d ' ')" 7
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1032,7 +1090,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

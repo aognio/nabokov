@@ -8,7 +8,8 @@
 //// ArtifactLinked, ArtifactUnlinked (links). `material` does the same for
 //// sources, conversations, spans and compositions, and `codex` for the
 //// author model's items (recorded, changed, removed), action proposals
-//// (created, decided), autonomy policies (granted, revoked) and
+//// (created, decided), autonomy policies (granted, revoked), execution
+//// records (started, resumed, steps, finished) and
 //// entities (EntityCreated, EntityNamesChanged), relationships and
 //// statements (created, changed, superseded). Other events do not change
 //// these records and are skipped.
@@ -398,6 +399,7 @@ pub type Codex {
     author_items: List(#(String, List(#(String, Json)))),
     proposals: List(#(String, List(#(String, Json)))),
     policies: List(#(String, List(#(String, Json)))),
+    runs: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -412,6 +414,7 @@ pub type StoredCodex {
     author_items: List(#(String, Json)),
     proposals: List(#(String, Json)),
     policies: List(#(String, Json)),
+    runs: List(#(String, Json)),
   )
 }
 
@@ -568,7 +571,8 @@ pub fn codex(events: List(Logged)) -> Codex {
   let author_items = records(events, "author item", "AuthorItemRecorded", ["AuthorItemChanged", "AuthorItemRemoved"])
   let proposals = records(events, "proposal", "ProposalCreated", ["ProposalDecided"])
   let policies = records(events, "policy", "PolicyGranted", ["PolicyRevoked"])
-  let groups = [entities, relationships, statements, author_items, proposals, policies]
+  let runs = records(events, "run", "RunStarted", ["RunResumed", "RunStepRecorded", "RunFinished"])
+  let groups = [entities, relationships, statements, author_items, proposals, policies, runs]
   Codex(
     entities: present(entities),
     relationships: present(relationships),
@@ -576,6 +580,7 @@ pub fn codex(events: List(Logged)) -> Codex {
     author_items: present(author_items),
     proposals: present(proposals),
     policies: present(policies),
+    runs: present(runs),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -649,6 +654,25 @@ fn apply_record(
             #("decided_by", "decided_by"),
             #("revision", "revision"),
           ])
+        "RunResumed" ->
+          set_from(f, e.payload, [#("status", "status"), #("running_since", "running_since"), #("revision", "revision")])
+        "RunStepRecorded" ->
+          case get(e.payload, "step"), get_list(f, "steps") {
+            Ok(step), Ok(steps) ->
+              set_from(set(f, "steps", JArray(list.append(steps, [step]))), e.payload, [
+                #("tokens_used", "tokens_used"),
+                #("revision", "revision"),
+              ])
+            _, _ -> Error("no step, or no steps to add it to")
+          }
+        "RunFinished" ->
+          set_from(f, e.payload, [
+            #("status", "status"),
+            #("reason", "reason"),
+            #("finished_at", "finished_at"),
+            #("tokens_used", "tokens_used"),
+            #("revision", "revision"),
+          ])
         "PolicyRevoked" ->
           set_from(f, e.payload, [#("revoked", "reason"), #("revoked_by", "revoked_by"), #("revision", "revision")])
         "RelationshipSuperseded" | "StatementSuperseded" ->
@@ -675,6 +699,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("author item", state.author_items, stored.author_items),
     compare_records("proposal", state.proposals, stored.proposals),
     compare_records("policy", state.policies, stored.policies),
+    compare_records("run", state.runs, stored.runs),
   ])
 }
 

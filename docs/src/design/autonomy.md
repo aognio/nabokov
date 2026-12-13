@@ -1,8 +1,8 @@
 # Agent autonomy
 
 Status: partly built. The four levels of the spec (§19) and scoped,
-revocable policies are built (N10.3). Running actions under a policy comes
-with execution records (N10.4).
+revocable policies are built (N10.3), and so are runs: execution records
+with step, time and token limits and cancel (N10.4).
 
 ## The levels in the spec
 
@@ -98,20 +98,33 @@ Changing the level, granting and revoking are events
 --replay` rebuilds the policies from the log and reports any row that was
 widened behind its back.
 
+## Runs (N10.4)
+
+A run carries out one action, one step per input, and records each step.
+The author may run any runnable action. An agent may run one only when
+the level lets it: what any actor may run, what a policy covers (the run
+then names the policy in `authorized_by`), or an accepted proposal named
+with `--proposal`, and then only on that proposal's targets. At the
+advisory level an agent runs nothing; at manual it cannot reach the tools
+at all. Limits on steps, seconds and tokens stop a run between steps, and
+the author or whoever started it can cancel it. Each change is an event
+(`RunStarted`, `RunResumed`, `RunStepRecorded`, `RunFinished`), so `doctor
+--replay` rebuilds the runs too. See [the act model](../nabokov/actions.md#runs).
+
 ## What is not built
 
 - No per-agent settings: a level and its policies apply to every MCP client
   of the project alike.
-- Policies decide what an agent may run, but nothing runs actions yet: the
-  actions that spend tokens (summarize, research and the like) wait for an
-  AI provider, and running an accepted or covered action with its budget
-  counted comes with execution records (N10.4).
-- No plans that wait for approval. Single actions can be proposed and wait
-  in the author's inbox (N10.2), but accepting one does not run it yet.
+- Only local actions run as runs. The actions that spend tokens
+  (summarize, research and the like) wait for an AI provider; the runner
+  already counts a token budget for them.
+- Runs start from the command line only, not over MCP.
+- No plans that wait for approval (N10.5). A single action can be proposed,
+  accepted and then run.
 
 These belong to the Act Model (spec §18) and milestone M5, epic N10 in the
 backlog: action definitions, proposals, plans, the four levels with their
 scopes, and execution records. The action definitions (N10.1), proposals
-(N10.2) and the levels with policies (N10.3) are built:
+(N10.2), the levels with policies (N10.3) and runs (N10.4) are built:
 `nabokov action list` shows each action with who may run it, what it costs
 and whether it runs today; see [the act model](../nabokov/actions.md).

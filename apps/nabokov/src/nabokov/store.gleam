@@ -22,6 +22,7 @@ import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/autonomy.{type Level, type Policy}
 import nabokov_core/proposal.{type Proposal}
+import nabokov_core/execution.{type Run}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1475,6 +1476,25 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "run numbers within counter",
+      "SELECT count(*) FROM runs r JOIN counters c ON c.project_id = r.project_id WHERE r.number > c.last_run_number",
+      "runs above their project's counter",
+    ),
+    zero(
+      db,
+      "runs match events",
+      "SELECT (SELECT count(*) FROM runs r WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = r.id AND e.event_type = 'RunStarted'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'RunStarted' AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM runs r WHERE r.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = r.id"
+        <> " AND e.event_type IN ('RunResumed', 'RunStepRecorded', 'RunFinished')))"
+        <> " + (SELECT count(*) FROM runs r WHERE json_array_length(r.steps) <> (SELECT count(*) FROM domain_events e"
+        <> " WHERE e.aggregate_id = r.id AND e.event_type = 'RunStepRecorded'))"
+        <> " + (SELECT count(*) FROM runs r WHERE (r.status IN ('waiting', 'running')) <> (r.finished_at IS NULL))"
+        <> " + (SELECT count(*) FROM runs r WHERE json_array_length(r.steps) > json_array_length(r.inputs))",
+      "runs without their RunStarted event (or the other way round), whose revision or steps differ from their events, finished without a time (or the other way round), or with more steps than inputs",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2253,6 +2273,17 @@ pub fn export_lines(
         <> " 'max_depth', p.max_depth, 'reason', p.reason, 'revoked', p.revoked, 'revoked_by', p.revoked_by,"
         <> " 'revision', p.revision, 'created_by', p.created_by, 'created_at', p.created_at, 'updated_at', p.updated_at)"
         <> " FROM policies p WHERE p.project_id = ?1 AND ?2 = ?2 AND ?3 = ?3 ORDER BY p.number",
+      )
+    "runs.jsonl" ->
+      Ok(
+        "SELECT json_object('run_id', r.id, 'number', r.number, 'alias', printf('RUN-%06d', r.number),"
+        <> " 'action', r.action, 'inputs', json(r.inputs), 'targets', json(r.targets), 'created_by', r.created_by,"
+        <> " 'authorized_by', r.authorized_by, 'proposal_id', r.proposal_id, 'max_steps', r.max_steps,"
+        <> " 'max_seconds', r.max_seconds, 'max_tokens', r.max_tokens, 'status', r.status, 'steps', json(r.steps),"
+        <> " 'tokens_used', r.tokens_used, 'reason', r.reason, 'running_since', r.running_since,"
+        <> " 'finished_at', r.finished_at, 'revision', r.revision, 'created_at', r.created_at, 'updated_at', r.updated_at)"
+        <> " FROM runs r WHERE r.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
+        <> " WHERE instr(r.targets, x.value) > 0) ORDER BY r.number",
       )
     "events.jsonl" ->
       Ok(
@@ -3923,6 +3954,213 @@ pub fn list_policies(db: Connection, project_id: String) -> Result(List(Policy),
     ])
   {
     Ok(rows) -> list.try_map(rows, policy_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Execution records (N10.4) --------------------------------------------------
+
+const run_columns = "id, project_id, number, action, inputs, targets, created_by, authorized_by, proposal_id, max_steps, max_seconds, max_tokens, status, steps, tokens_used, reason, running_since, finished_at, revision, created_at, updated_at"
+
+fn steps_value(r: Run) -> Value {
+  Text(json.to_string(json.JArray(list.map(r.steps, execution.step_json))))
+}
+
+/// Record a run with the project's next number, and its RunStarted event.
+pub fn create_run(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Run, DomainEvent), String),
+) -> Result(Run, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_run_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(r, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_run_number = ? WHERE project_id = ?", [
+                  Int(r.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO runs (" <> run_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(r.id),
+                    Text(r.project_id),
+                    Int(r.number),
+                    Text(r.action),
+                    Text(json.to_string(json.JArray(r.inputs))),
+                    string_array(r.targets),
+                    Text(r.created_by),
+                    Text(r.authorized_by),
+                    empty_as_null(r.proposal_id),
+                    Int(r.limits.max_steps),
+                    Int(r.limits.max_seconds),
+                    Int(r.limits.max_tokens),
+                    Text(execution.status_code(r.status)),
+                    steps_value(r),
+                    Int(r.tokens_used),
+                    Text(r.reason),
+                    empty_as_null(r.running_since),
+                    empty_as_null(r.finished_at),
+                    Int(r.revision),
+                    Text(r.created_at),
+                    Text(r.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(append(tx, evt))
+              Ok(r)
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(r) -> Ok(r)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a run's new state and the event that changed it.
+pub fn save_run(db: Connection, r: Run, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE runs SET status = ?, steps = ?, tokens_used = ?, reason = ?, running_since = ?, finished_at = ?,"
+            <> " revision = ?, updated_at = ? WHERE id = ?",
+          [
+            Text(execution.status_code(r.status)),
+            steps_value(r),
+            Int(r.tokens_used),
+            Text(r.reason),
+            empty_as_null(r.running_since),
+            empty_as_null(r.finished_at),
+            Int(r.revision),
+            Text(r.updated_at),
+            Text(r.id),
+          ],
+        ),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn step_of(value: json.Json) -> Result(execution.Step, Nil) {
+  case value {
+    json.JObject(fields) ->
+      case
+        list.key_find(fields, "number"),
+        list.key_find(fields, "ok"),
+        list.key_find(fields, "summary"),
+        list.key_find(fields, "tokens"),
+        list.key_find(fields, "at")
+      {
+        Ok(json.JInt(n)), Ok(json.JBool(ok)), Ok(json.JString(summary)), Ok(json.JInt(tokens)), Ok(json.JString(at)) ->
+          Ok(execution.Step(number: n, ok: ok, summary: summary, tokens: tokens, at: at))
+        _, _, _, _, _ -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+fn run_of_row(row: List(Value)) -> Result(Run, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(action),
+      Text(inputs),
+      Text(targets),
+      Text(created_by),
+      Text(authorized_by),
+      proposal_id,
+      Int(max_steps),
+      Int(max_seconds),
+      Int(max_tokens),
+      Text(status),
+      Text(steps),
+      Int(tokens_used),
+      Text(reason),
+      running_since,
+      finished_at,
+      Int(revision),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case json_bridge.parse(inputs), json_bridge.parse(steps), execution.parse_status(status), parse_strings(targets) {
+        Ok(json.JArray(ins)), Ok(json.JArray(st)), Ok(s), Ok(tg) ->
+          case list.try_map(st, step_of) {
+            Ok(done) ->
+              Ok(execution.Run(
+                id: id,
+                project_id: project_id,
+                number: number,
+                action: action,
+                inputs: ins,
+                targets: tg,
+                created_by: created_by,
+                authorized_by: authorized_by,
+                proposal_id: text_or_empty_value(proposal_id),
+                limits: execution.Limits(max_steps, max_seconds, max_tokens),
+                status: s,
+                steps: done,
+                tokens_used: tokens_used,
+                reason: reason,
+                running_since: text_or_empty_value(running_since),
+                finished_at: text_or_empty_value(finished_at),
+                revision: revision,
+                created_at: created_at,
+                updated_at: updated_at,
+              ))
+            Error(_) -> Error("a stored run has malformed steps")
+          }
+        _, _, _, _ -> Error("a stored run is malformed")
+      }
+    _ -> Error("unexpected row in runs")
+  }
+}
+
+pub fn get_run(db: Connection, project_id: String, reference: Reference) -> Result(Run, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), execution.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> run_columns <> " FROM runs WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      key,
+    ])
+  {
+    Ok([row]) -> run_of_row(row)
+    Ok(_) -> Error("no run " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's runs in number order; `status` "" for all.
+pub fn list_runs(db: Connection, project_id: String, status: String) -> Result(List(Run), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> run_columns <> " FROM runs WHERE project_id = ?1 AND (?2 = '' OR status = ?2) ORDER BY number",
+      [Text(project_id), Text(status)],
+    )
+  {
+    Ok(rows) -> list.try_map(rows, run_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }

@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 17. The migrations, in order:
+Schema version 18. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -33,6 +33,7 @@ Schema version 17. The migrations, in order:
 | 15 | author model |
 | 16 | action proposals |
 | 17 | autonomy policies |
+| 18 | execution records |
 
 ## Tables
 
@@ -64,7 +65,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -556,6 +557,38 @@ CREATE TABLE policies (
   UNIQUE (project_id, number)
 );
 CREATE INDEX policies_action ON policies(project_id, action);
+```
+
+### `runs`
+
+Execution records (FR-ACT-005): a run carries out one catalog `action`, one step per entry in `inputs` (JSON list of input objects, artifacts named by alias), on the artifacts in `targets`. `authorized_by` says on what authority it runs: author, any_actor, a policy alias or an accepted proposal (`proposal_id`). Limits: `max_steps`, `max_seconds` from `running_since`, and `max_tokens`. `steps` (JSON list) holds what each step did; `reason` says why it stopped, failed or was cancelled.
+
+```sql
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  inputs TEXT NOT NULL CHECK (json_valid(inputs) AND json_type(inputs) = 'array' AND json_array_length(inputs) BETWEEN 1 AND 100),
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  created_by TEXT NOT NULL,
+  authorized_by TEXT NOT NULL,
+  proposal_id TEXT,
+  max_steps INTEGER NOT NULL CHECK (max_steps BETWEEN 1 AND 100),
+  max_seconds INTEGER NOT NULL CHECK (max_seconds BETWEEN 1 AND 3600),
+  max_tokens INTEGER NOT NULL CHECK (max_tokens >= 0),
+  status TEXT NOT NULL CHECK (status IN ('waiting', 'running', 'succeeded', 'failed', 'stopped', 'cancelled')),
+  steps TEXT NOT NULL CHECK (json_valid(steps) AND json_type(steps) = 'array'),
+  tokens_used INTEGER NOT NULL CHECK (tokens_used >= 0),
+  reason TEXT NOT NULL,
+  running_since TEXT,
+  finished_at TEXT,
+  revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX runs_status ON runs(project_id, status);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

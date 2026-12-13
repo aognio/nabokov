@@ -380,6 +380,18 @@ nabokov autonomy check summarize --target SCN-000002 --as agent:helper
 nabokov policy revoke POL-000001 --reason "enough summaries"
 ```
 
+A run carries out one action, one step per input, under limits on steps,
+seconds and tokens, and records what each step did. An agent runs only what
+the level lets it, or an accepted proposal on its own targets. See
+[the act model](../../docs/src/nabokov/actions.md#runs).
+
+```sh
+nabokov run start annotate --input '{"artifact":"1","tags":["theme:sea"]}' --input '{"artifact":"2","tags":["place:dock"]}'
+nabokov run start reclassify --input '{"artifact":"1","kind":"scene_draft"}' --proposal PRP-000001 --as agent:helper
+nabokov run list
+nabokov run cancel RUN-000003 --reason "not now"
+```
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how

@@ -1,0 +1,58 @@
+{
+  "metadata": {
+    "description": "A run recorded one step, done or failed."
+  },
+  "definitions": {
+    "step": {
+      "properties": {
+        "number": {
+          "type": "int32",
+          "metadata": {
+            "description": "1 for the first step"
+          }
+        },
+        "ok": {
+          "type": "boolean",
+          "metadata": {
+            "description": "whether the step did its work"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "metadata": {
+            "description": "what the step did, or why it failed"
+          }
+        },
+        "tokens": {
+          "type": "int32",
+          "metadata": {
+            "description": "what the step spent; 0 for a local action"
+          }
+        },
+        "at": {
+          "type": "string",
+          "metadata": {
+            "description": "when it was recorded (RFC 3339)"
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "run_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "step": {
+      "ref": "step"
+    },
+    "tokens_used": {
+      "type": "int32",
+      "metadata": {
+        "description": "the run's total so far"
+      }
+    }
+  }
+}

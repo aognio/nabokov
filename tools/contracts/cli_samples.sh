@@ -67,6 +67,10 @@ q autonomy set delegated --reason "trying policies"
 q policy grant summarize --kind scene_draft --provider mock --max-tokens 2000 --until 2099-12-31 --reason "drafts only"
 q policy grant summarize --max-tokens 500 --private --max-depth 2 --reason "a wider test"
 q policy revoke POL-000002 --reason "too wide"
+# Runs: one done, one held and cancelled.
+q run start annotate --input '{"artifact":"1","tags":["theme:sea"]}' --input '{"artifact":"2","tags":["place:dock"]}'
+q run start annotate --input '{"artifact":"2","tags":["mood:quiet"]}' --hold
+q run cancel RUN-000002 --reason "not now"
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -105,6 +109,10 @@ j autonomy_check@blocked autonomy check promote_to_canon --target 1 --as agent:h
 j policy_get policy get POL-000001
 j policy_get@revoked policy get POL-000002
 j policy_list policy list
+j run_get run get RUN-000001
+j run_get@cancelled run get RUN-000002
+j run_get@started run start link --input '{"from":"1","type":"references","to":"2"}' --as agent:helper
+j run_list run list
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

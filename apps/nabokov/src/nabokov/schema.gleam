@@ -24,6 +24,7 @@ pub fn migrations() -> List(Migration) {
     Migration(15, "author model", migration_0015),
     Migration(16, "action proposals", migration_0016),
     Migration(17, "autonomy policies", migration_0017),
+    Migration(18, "execution records", migration_0018),
   ]
 }
 
@@ -496,4 +497,33 @@ CREATE TABLE policies (
   UNIQUE (project_id, number)
 );
 CREATE INDEX policies_action ON policies(project_id, action);
+"
+
+const migration_0018 = "
+ALTER TABLE counters ADD COLUMN last_run_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  inputs TEXT NOT NULL CHECK (json_valid(inputs) AND json_type(inputs) = 'array' AND json_array_length(inputs) BETWEEN 1 AND 100),
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  created_by TEXT NOT NULL,
+  authorized_by TEXT NOT NULL,
+  proposal_id TEXT,
+  max_steps INTEGER NOT NULL CHECK (max_steps BETWEEN 1 AND 100),
+  max_seconds INTEGER NOT NULL CHECK (max_seconds BETWEEN 1 AND 3600),
+  max_tokens INTEGER NOT NULL CHECK (max_tokens >= 0),
+  status TEXT NOT NULL CHECK (status IN ('waiting', 'running', 'succeeded', 'failed', 'stopped', 'cancelled')),
+  steps TEXT NOT NULL CHECK (json_valid(steps) AND json_type(steps) = 'array'),
+  tokens_used INTEGER NOT NULL CHECK (tokens_used >= 0),
+  reason TEXT NOT NULL,
+  running_since TEXT,
+  finished_at TEXT,
+  revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX runs_status ON runs(project_id, status);
 "
