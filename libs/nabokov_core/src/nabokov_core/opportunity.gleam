@@ -49,6 +49,9 @@ pub type Mechanism {
   SharedReference
   SharedTheme
   OverlappingDates
+  /// A subscription (N11.6, FR-DEL-004) asked to hear about new material
+  /// like this: the author's declared interest counts as evidence.
+  Watched
 }
 
 pub fn mechanism_code(m: Mechanism) -> String {
@@ -57,6 +60,7 @@ pub fn mechanism_code(m: Mechanism) -> String {
     SharedReference -> "shared_reference"
     SharedTheme -> "shared_theme"
     OverlappingDates -> "overlapping_dates"
+    Watched -> "watched"
   }
 }
 
@@ -66,6 +70,7 @@ pub fn parse_mechanism(code: String) -> Result(Mechanism, String) {
     "shared_reference" -> Ok(SharedReference)
     "shared_theme" -> Ok(SharedTheme)
     "overlapping_dates" -> Ok(OverlappingDates)
+    "watched" -> Ok(Watched)
     _ -> Error("unknown discovery mechanism: " <> code)
   }
 }
@@ -73,7 +78,7 @@ pub fn parse_mechanism(code: String) -> Result(Mechanism, String) {
 pub fn weight(m: Mechanism) -> Int {
   case m {
     SharedEntity | SharedReference -> 2
-    SharedTheme | OverlappingDates -> 1
+    SharedTheme | OverlappingDates | Watched -> 1
   }
 }
 
@@ -329,6 +334,26 @@ fn bounded(all: List(#(String, FuzzyDate)), dimension: String) -> List(FuzzyDate
   })
 }
 
+/// What two artifacts share, by the same rules as `discover`, for one pair
+/// (the subscription runtime compares new material with what it watches).
+pub fn compare(a: Facts, b: Facts) -> List(Basis) {
+  let theirs = list.map(keyed(b), fn(x) { mechanism_code(x.mechanism) <> "\n" <> x.key })
+  let shared =
+    keyed(a)
+    |> list.filter(fn(x) { list.contains(theirs, mechanism_code(x.mechanism) <> "\n" <> x.key) })
+    |> list.unique
+  list.append(sort_bases(shared), overlapping_dates(a, b))
+}
+
+/// A found pair from its bases; `Error` when they score under `min_score`.
+pub fn found_from(a: Facts, b: Facts, bases: List(Basis)) -> Result(Found, Nil) {
+  let score = int.sum(list.map(bases, fn(x) { weight(x.mechanism) }))
+  case score >= min_score {
+    True -> Ok(Found(side(a), side(b), bases, score))
+    False -> Error(Nil)
+  }
+}
+
 // Recording and review --------------------------------------------------------
 
 /// Record what discovery found as an open opportunity.
@@ -370,11 +395,16 @@ pub fn record(
 }
 
 fn explain(found: Found) -> String {
+  let #(watched, shared) = list.partition(found.bases, fn(b) { b.mechanism == Watched })
+  let what = case shared {
+    [] -> " were paired"
+    _ -> " share " <> join_words(list.map(shared, describe_basis))
+  }
   found.first.alias
     <> " and "
     <> found.second.alias
-    <> " share "
-    <> join_words(list.map(found.bases, describe_basis))
+    <> what
+    <> string.concat(list.map(watched, fn(b) { "; " <> b.label }))
 }
 
 fn describe_basis(b: Basis) -> String {
@@ -383,6 +413,7 @@ fn describe_basis(b: Basis) -> String {
     SharedReference -> "the source " <> b.label
     SharedTheme -> b.label
     OverlappingDates -> b.label <> ", which overlap"
+    Watched -> b.label
   }
 }
 
@@ -399,7 +430,15 @@ fn has(bases: List(Basis), m: Mechanism) -> Bool {
 }
 
 fn benefit(bases: List(Basis)) -> String {
-  case has(bases, SharedEntity), has(bases, SharedReference) {
+  case has(bases, Watched), has(bases, SharedEntity), has(bases, SharedReference) {
+    True, _, _ ->
+      "new material arrived of the kind the author asked to watch for; it may support, change or contradict the earlier piece"
+    False, e, r -> benefit_shared(e, r)
+  }
+}
+
+fn benefit_shared(entity: Bool, reference: Bool) -> String {
+  case entity, reference {
     True, _ ->
       "they may show the same person, place or thing from two sides; linking them lets a context package bring both"
     False, True ->
