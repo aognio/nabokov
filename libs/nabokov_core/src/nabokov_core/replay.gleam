@@ -19,7 +19,8 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/string
-import nabokov_core/json.{type Json, JArray, JNull, JObject, JString}
+import nabokov_core/json.{type Json, JArray, JInt, JNull, JObject, JString}
+import nabokov_core/plan
 
 /// One logged event, as the app reads it.
 pub type Logged {
@@ -218,6 +219,29 @@ fn set_from(
   })
 }
 
+/// Change step `n` of a plan's `steps`.
+fn with_step(
+  fields: List(#(String, Json)),
+  n: Int,
+  change: fn(List(#(String, Json))) -> Result(List(#(String, Json)), String),
+) -> Result(List(#(String, Json)), String) {
+  case get_list(fields, "steps") {
+    Error(Nil) -> Error("no steps")
+    Ok(steps) ->
+      case list.any(steps, fn(s) { get(s, "number") == Ok(JInt(n)) }) {
+        False -> Error("no step " <> int.to_string(n))
+        True ->
+          list.try_map(steps, fn(s) {
+            case s, get(s, "number") == Ok(JInt(n)) {
+              JObject(step), True -> result_map(change(step), JObject)
+              _, _ -> Ok(s)
+            }
+          })
+          |> result_map(fn(steps) { set(fields, "steps", JArray(steps)) })
+      }
+  }
+}
+
 fn set(fields: List(#(String, Json)), key: String, value: Json) -> List(#(String, Json)) {
   case list.any(fields, fn(f) { f.0 == key }) {
     True ->
@@ -400,6 +424,7 @@ pub type Codex {
     proposals: List(#(String, List(#(String, Json)))),
     policies: List(#(String, List(#(String, Json)))),
     runs: List(#(String, List(#(String, Json)))),
+    plans: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -415,6 +440,7 @@ pub type StoredCodex {
     proposals: List(#(String, Json)),
     policies: List(#(String, Json)),
     runs: List(#(String, Json)),
+    plans: List(#(String, Json)),
   )
 }
 
@@ -572,7 +598,8 @@ pub fn codex(events: List(Logged)) -> Codex {
   let proposals = records(events, "proposal", "ProposalCreated", ["ProposalDecided"])
   let policies = records(events, "policy", "PolicyGranted", ["PolicyRevoked"])
   let runs = records(events, "run", "RunStarted", ["RunResumed", "RunStepRecorded", "RunFinished"])
-  let groups = [entities, relationships, statements, author_items, proposals, policies, runs]
+  let plans = records(events, "plan", "PlanCreated", ["PlanGateApproved", "PlanWaiting", "PlanStepFinished", "PlanFinished"])
+  let groups = [entities, relationships, statements, author_items, proposals, policies, runs, plans]
   Codex(
     entities: present(entities),
     relationships: present(relationships),
@@ -581,6 +608,7 @@ pub fn codex(events: List(Logged)) -> Codex {
     proposals: present(proposals),
     policies: present(policies),
     runs: present(runs),
+    plans: present(plans),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -673,6 +701,43 @@ fn apply_record(
             #("tokens_used", "tokens_used"),
             #("revision", "revision"),
           ])
+        "PlanGateApproved" ->
+          case get(e.payload, "step"), get(e.payload, "approved_by") {
+            Ok(JInt(n)), Ok(by) ->
+              with_step(f, n, fn(step) { Ok(set(step, "approved_by", by)) })
+              |> result_then(set_from(_, e.payload, [#("status", "status"), #("revision", "revision")]))
+            _, _ -> Error("no step or approved_by")
+          }
+        "PlanWaiting" -> set_from(set(f, "status", JString("waiting")), e.payload, [#("revision", "revision")])
+        "PlanStepFinished" ->
+          case get(e.payload, "step") {
+            Ok(JInt(n)) ->
+              with_step(f, n, fn(step) {
+                set_from(step, e.payload, [#("run_id", "run_id"), #("status", "status"), #("reason", "reason")])
+              })
+              |> result_then(fn(f) { set_from(set(f, "status", JString("open")), e.payload, [#("revision", "revision")]) })
+            _ -> Error("no step")
+          }
+        "PlanFinished" ->
+          case get(e.payload, "skipped") {
+            Ok(JArray(skipped)) ->
+              list.try_fold(skipped, f, fn(acc, n) {
+                case n {
+                  JInt(n) ->
+                    with_step(acc, n, fn(step) {
+                      Ok(set(set(step, "status", JString("skipped")), "reason", JString(plan.cancelled_step)))
+                    })
+                  _ -> Error("a skipped step is not a number")
+                }
+              })
+              |> result_then(set_from(_, e.payload, [
+                #("status", "status"),
+                #("reason", "reason"),
+                #("finished_at", "finished_at"),
+                #("revision", "revision"),
+              ]))
+            _ -> Error("no skipped steps")
+          }
         "PolicyRevoked" ->
           set_from(f, e.payload, [#("revoked", "reason"), #("revoked_by", "revoked_by"), #("revision", "revision")])
         "RelationshipSuperseded" | "StatementSuperseded" ->
@@ -700,6 +765,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("proposal", state.proposals, stored.proposals),
     compare_records("policy", state.policies, stored.policies),
     compare_records("run", state.runs, stored.runs),
+    compare_records("plan", state.plans, stored.plans),
   ])
 }
 

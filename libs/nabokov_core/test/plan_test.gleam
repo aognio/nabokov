@@ -141,6 +141,8 @@ pub fn cancel_skips_pending_steps_test() {
   assert p.status == Cancelled
   assert p.reason == "cancelled by agent:helper: wrong artifact"
   assert list.all(p.steps, fn(s) { s.status == Skipped })
+  assert json.to_string(e.payload) |> string.contains("\"skipped\":[1,2]")
+  assert list.map(p.steps, fn(s) { plan.step_from_json(plan.step_json(s)) }) == list.map(p.steps, Ok)
   let assert Error(m) = plan.may_run(author(), p)
   assert string.contains(m, "cancelled already")
   let assert Error(m) = plan.may_run(agent("other"), two_step())

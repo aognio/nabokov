@@ -459,7 +459,7 @@ pub fn cancel(ctx: Context, p: Plan, reason: String, event_id: String) -> Result
   let steps =
     list.map(p.steps, fn(s) {
       case s.status {
-        Pending -> PlanStep(..s, status: Skipped, reason: "the plan was cancelled")
+        Pending -> PlanStep(..s, status: Skipped, reason: cancelled_step)
         _ -> s
       }
     })
@@ -475,6 +475,14 @@ fn end(
   event_id: String,
 ) -> Result(#(Plan, DomainEvent), String) {
   let next = Plan(..bump(p, ctx), status: to, reason: why, steps: steps, finished_at: ctx.now)
+  // The steps a cancel skipped, so replay can skip them too.
+  let skipped =
+    list.filter_map(list.zip(p.steps, steps), fn(pair) {
+      case pair.0.status, pair.1.status {
+        Pending, Skipped -> Ok(JInt(pair.0.number))
+        _, _ -> Error(Nil)
+      }
+    })
   let payload =
     JObject([
       #("plan_id", JString(p.id)),
@@ -482,6 +490,7 @@ fn end(
       #("status", JString(status_code(to))),
       #("reason", JString(why)),
       #("finished_at", JString(ctx.now)),
+      #("skipped", JArray(skipped)),
     ])
   Ok(#(next, event.new(ctx, event_id, "PlanFinished", p.project_id, p.id, payload)))
 }
@@ -506,6 +515,9 @@ fn or_null(t: String) -> Json {
     _ -> JString(t)
   }
 }
+
+/// The reason a cancel gives the steps it skips.
+pub const cancelled_step = "the plan was cancelled"
 
 pub fn step_json(s: PlanStep) -> Json {
   JObject([
@@ -537,6 +549,69 @@ pub fn snapshot(p: Plan) -> Json {
     #("created_at", JString(p.created_at)),
     #("updated_at", JString(p.updated_at)),
   ])
+}
+
+fn ints(items: List(Json)) -> Result(List(Int), Nil) {
+  list.try_map(items, fn(i) {
+    case i {
+      JInt(n) -> Ok(n)
+      _ -> Error(Nil)
+    }
+  })
+}
+
+fn text_or_null(j: Json) -> Result(String, Nil) {
+  case j {
+    JString(t) -> Ok(t)
+    JNull -> Ok("")
+    _ -> Error(Nil)
+  }
+}
+
+/// Read back a step that `step_json` wrote.
+pub fn step_from_json(value: Json) -> Result(PlanStep, Nil) {
+  case value {
+    JObject(f) ->
+      case
+        list.key_find(f, "number"),
+        list.key_find(f, "action"),
+        list.key_find(f, "inputs"),
+        list.key_find(f, "after"),
+        list.key_find(f, "gate"),
+        list.key_find(f, "approved_by"),
+        list.key_find(f, "run_id"),
+        list.key_find(f, "status"),
+        list.key_find(f, "reason")
+      {
+        Ok(JInt(n)),
+          Ok(JString(action)),
+          Ok(JArray(inputs)),
+          Ok(JArray(after)),
+          Ok(JBool(gate)),
+          Ok(approved),
+          Ok(run),
+          Ok(JString(status)),
+          Ok(JString(reason))
+        ->
+          case ints(after), text_or_null(approved), text_or_null(run), parse_step_status(status) {
+            Ok(a), Ok(ap), Ok(r), Ok(st) ->
+              Ok(PlanStep(
+                number: n,
+                action: action,
+                inputs: inputs,
+                after: a,
+                gate: gate,
+                approved_by: ap,
+                run_id: r,
+                status: st,
+                reason: reason,
+              ))
+            _, _, _, _ -> Error(Nil)
+          }
+        _, _, _, _, _, _, _, _, _ -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
 }
 
 /// Accepts `7`, `000007`, `PLN-000007` (any case) or a machine id.
