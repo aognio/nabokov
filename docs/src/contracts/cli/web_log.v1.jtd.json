@@ -1,0 +1,38 @@
+{
+  "metadata": {
+    "description": "`web sessions --log --json`: the sign-in log, oldest first (at most the last 200 lines). It never holds a token."
+  },
+  "properties": {
+    "log": {
+      "elements": {
+        "properties": {
+          "number": {
+            "type": "int32"
+          },
+          "at": {
+            "type": "timestamp"
+          },
+          "what": {
+            "enum": [
+              "asked",
+              "started",
+              "ended"
+            ]
+          },
+          "channel": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "client": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1607,6 +1607,58 @@ check "dropping the index changes nothing else" "$("$n" meaning drop --model moc
 "$n" export "$tmp/exp-mn" "${mn[@]}" >/dev/null
 check "the index is not exported" "$(ls "$tmp/exp-mn" | grep -c embedding)" 0
 
+# Remote mode (N13.3, FR-WEB-005..008; design/remote-access.md): sign-in by
+# link through the test outbox, which writes links to a file and sends
+# nothing. curl plays the reverse proxy (Host and X-Forwarded-For) and the
+# browser (the cookie). Addresses are made up (example.org).
+rdb="$tmp/rm.db"; "$n" init --db "$rdb" >/dev/null; "$n" project create Harbour --db "$rdb" >/dev/null
+check "remote mode needs an author's address" "$(code "$n" serve --db "$rdb" --port 0 --public-url https://nabokov.example.org --sender outbox)" 2
+check "remote mode needs a sender" "$(code "$n" serve --db "$rdb" --port 0 --public-url https://nabokov.example.org --sign-in-to author@example.org)" 2
+check "remote mode has no real sender yet" "$(code "$n" serve --db "$rdb" --port 0 --public-url https://nabokov.example.org --sign-in-to author@example.org --sender sendmail)" 2
+check "remote mode needs https" "$(code "$n" serve --db "$rdb" --port 0 --public-url http://nabokov.example.org --sign-in-to author@example.org --sender outbox)" 2
+"$n" serve --db "$rdb" --port 0 --public-url https://nabokov.example.org --sign-in-to author@example.org --sender outbox --requests 17 >"$tmp/rm.out" 2>"$tmp/rm.err" & spid=$!
+for _ in $(seq 50); do grep -q '^trial sender' "$tmp/rm.out" && break; sleep 0.1; done
+port="$(sed -n 's|^serving https://nabokov.example.org/ through http://127.0.0.1:\([0-9]*\)/ (remote mode.*$|\1|p' "$tmp/rm.out")"
+check "remote mode prints both addresses" "$([ -n "$port" ] && echo yes)" yes
+check "remote mode says the outbox sends nothing" "$(sed -n 2p "$tmp/rm.out")" "trial sender: links are written to $rdb.outbox.txt and sent to no one"
+R="http://127.0.0.1:$port"
+rweb() { curl -s --max-time 5 -H "Host: nabokov.example.org" "$@"; }
+rstatus() { rweb -o /dev/null -w '%{http_code}' "$@"; }
+check "remote refuses another host" "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "$R/sign-in")" 403
+check "remote sends a page without a session to sign in" "$(rweb -o /dev/null -w '%{http_code} %{redirect_url}' "$R/projects/Harbour")" "303 $R/sign-in"
+check "remote refuses a change without a session" "$(rstatus --data "key=x&kind=constraint&text=t" "$R/projects/Harbour/author")" 403
+check "remote shows the sign-in page" "$(rweb "$R/sign-in" | grep -o 'Send me a link')" "Send me a link"
+same="If that address can sign in, a link is on its way. It works once, for 15 minutes."
+check "remote answers a stranger the same way" "$(rweb -H 'X-Forwarded-For: 198.51.100.7' --data-urlencode 'address=someone@example.org' "$R/sign-in" | grep -o "$same")" "$same"
+check "remote sends a stranger nothing" "$([ -e "$rdb.outbox.txt" ] && echo sent || echo nothing)" nothing
+check "remote answers the author the same way" "$(rweb --data-urlencode 'address=Author@example.org' "$R/sign-in" | grep -o "$same")" "$same"
+tok="$(grep -o 'https://nabokov.example.org/sign-in/confirm?token=[0-9a-f]*' "$rdb.outbox.txt" | tail -1 | sed 's/.*token=//')"
+check "remote writes one link to the outbox" "$(grep -c '^To: email:author@example.org$' "$rdb.outbox.txt") ${#tok}" "1 64"
+check "remote opening the link only shows a button" "$(rweb "$R/sign-in/confirm?token=$tok" | grep -o 'Sign in on this device')" "Sign in on this device"
+check "remote refuses a confirm from another site" "$(rstatus -H 'Origin: https://evil.example' --data "token=$tok" "$R/sign-in/confirm")" 403
+rweb -D "$tmp/rm.h" -o /dev/null -H 'Origin: https://nabokov.example.org' --data "token=$tok" "$R/sign-in/confirm"
+cookie="$(grep -io '__Host-nabokov_session=[0-9a-f]*' "$tmp/rm.h")"
+check "remote signs in with a guarded cookie" "$(head -1 "$tmp/rm.h" | tr -d '\r') $(grep -io 'set-cookie: __Host-nabokov_session=[0-9a-f]\{64\}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax' "$tmp/rm.h" | wc -l | tr -d ' ')" "HTTP/1.1 303 See Other 1"
+check "remote link works only once" "$(rweb --data "token=$tok" "$R/sign-in/confirm" | grep -o 'This link no longer works. Ask for a new one.')" "This link no longer works. Ask for a new one."
+check "remote shows pages with a session" "$(rstatus -H "Cookie: $cookie" "$R/projects/Harbour")" 200
+fkey="$(rweb -H "Cookie: $cookie" "$R/projects/Harbour/author" | grep -o 'name="key" value="[0-9a-f]*"' | head -1 | cut -d'"' -f4)"
+check "remote forms carry the session's form key" "${#fkey}" 64
+check "remote refuses a change with a wrong form key" "$(rstatus -H "Cookie: $cookie" --data "key=0000&kind=constraint&text=Bells+at+dawn" "$R/projects/Harbour/author")" 403
+check "remote makes a change with the form key" "$(rstatus -H "Cookie: $cookie" -H 'Origin: https://nabokov.example.org' --data "key=$fkey&kind=constraint&text=Bells+at+dawn" "$R/projects/Harbour/author")" 303
+check "remote sign-out page has a button" "$(rweb -H "Cookie: $cookie" "$R/sign-out" | grep -o 'Sign out of this device')" "Sign out of this device"
+check "remote signs out" "$(rweb -o /dev/null -w '%{http_code} %{redirect_url}' -H "Cookie: $cookie" --data "key=$fkey" "$R/sign-out")" "303 $R/sign-in"
+check "remote refuses a signed-out session" "$(rstatus -H "Cookie: $cookie" "$R/projects/Harbour")" 303
+wait "$spid"; check "remote stops after --requests" "$?" 0
+check "remote says nothing on stderr" "$(cat "$tmp/rm.err")" ""
+check "remote change is the author's" "$("$n" author list --project Harbour --db "$rdb" | grep -c 'Bells at dawn')" 1
+check "remote keeps no token, only hashes" "$(python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); t=sys.argv[2]; rows=[str(r) for tb in ("signin_links","signin_sessions","signin_log") for r in c.execute("select * from "+tb)]; print(sum(t in r for r in rows), sum(sys.argv[3] in r for r in rows))' "$rdb" "$tok" "${cookie#*=}")" "0 0"
+check "web sessions lists the session" "$("$n" web sessions --db "$rdb" | grep -o '^1  signed out  author@example.org  started ')" "1  signed out  author@example.org  started "
+check "web sessions --log keeps the asks" "$("$n" web sessions --log --json --db "$rdb" | python3 -I -c 'import json,sys; print(" ".join(e["what"]+":"+e["outcome"] for e in json.load(sys.stdin)["log"]))')" \
+  "asked:not allowed asked:sent by outbox started: ended:signed out on the web"
+check "web sign-out needs --all or --session" "$(code "$n" web sign-out --db "$rdb")" 2
+check "web sign-out --all with none open" "$("$n" web sign-out --all --db "$rdb")" "signed out 0 sessions"
+check "web sign-out of an unknown session" "$(code "$n" web sign-out --session 9 --db "$rdb")" 1
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()

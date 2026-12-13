@@ -103,7 +103,7 @@ failed and why). Adapters do the work, as for AI providers:
 
 | Sender | What it needs | Cost and setup | New code |
 |--------|---------------|----------------|----------|
-| `outbox` | Nothing: writes each message to a file next to the database. | None. For tests and local trials only; refused with `--public-url`. | Glue already exists (`glust_fs`). |
+| `outbox` | Nothing: writes each message to a file next to the database. | None. For tests and trials: the server says so when it starts, and only someone who can read the file can sign in. | Glue already exists (`glust_fs`). |
 | `sendmail` | A mail program on the server (`sendmail`, `msmtp` or Postfix) that the owner sets up to relay mail. | The owner's mail account or relay. | Running a program with text on its input; no new crate. |
 | Mail service API | An account with a mail service and its API key. | Usually a free tier, then paid. | An HTTP client (task G1.3, crate named by the owner). |
 | SMS or WhatsApp | An account with a messaging provider, a sending number and its API key. | Paid per message. | The same HTTP client. |
@@ -166,6 +166,16 @@ log never holds a token. `nabokov web sessions --log` shows it.
   `DATABASE.outbox.txt` and sends nothing. Senders are a short list of
   kinds, not records of functions, because Glust cannot yet keep a
   closure in a record.
+- **N13.3** (done): `serve --public-url URL --sign-in-to ADDRESS --sender
+  outbox` is remote mode: the sign-in, confirm and sign-out pages, the
+  session cookie and form key, the public host and origin checks, and the
+  ask limit by the last `X-Forwarded-For` address (this server listens on
+  127.0.0.1 only, so every request comes through the proxy or from this
+  computer). `web sessions [--log]` and `web sign-out --all | --session N`.
+  The addresses and the sender are given on the command line each time,
+  not stored, which is simpler and keeps them out of the database too.
+  With `--read-only`, signing in still works and the novel stays
+  unchanged.
 
 ## Open questions
 

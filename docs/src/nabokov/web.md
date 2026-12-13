@@ -113,9 +113,22 @@ the same afterwards, and once with the key, with a cookie jar as a browser
 would, checking each refusal, a new artifact from a selection, a move, a
 move from an out-of-date page, and that `doctor --replay` passes afterwards.
 
+## Remote mode
+
+`serve --public-url https://HOST --sign-in-to ADDRESS --sender outbox` puts
+every page behind a sign-in by a one-time link, for use behind a reverse
+proxy that ends TLS. Instead of the printed key, each browser signs in: it
+gets a session cookie (`__Host-nabokov_session`, Secure, HttpOnly,
+SameSite=Lax) and every form carries a key made from that session. A POST
+must come from the public origin, and every request must name the public
+host. The only sender so far is the outbox, which writes links to a file
+next to the database and sends nothing. The design, the threats and their
+answers are in [Remote access and sign-in](../design/remote-access.md);
+`check.sh` signs in through the outbox with curl and checks each refusal.
+
 ## Not built yet
 
 Other changes from the browser (editing artifact text, tags, links, adding to a
-composition, the privacy permission) and remote access. Those are later stories; remote access needs
-a sign-in first, by a one-time link sent to the author. Its design is in
-[Remote access and sign-in](../design/remote-access.md).
+composition, the privacy permission), and a sender that delivers sign-in
+links to a real address (it waits on the owner's choice of mail program or
+service).

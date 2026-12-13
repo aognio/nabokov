@@ -34,7 +34,7 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N6 Demo project and R1 release | M2 | 6 of 7 |
 | G1 Glust for networking (HTTP) | M3 | 1 of 3 |
 | N7 Web interface | M3 | done (6 of 6), local only; remote access waits on authentication |
-| N13 Remote access (sign-in by magic link) | M3 | design and the sign-in core with a test outbox done (2 of 6); pages next; a real sender waits on the owner |
+| N13 Remote access (sign-in by magic link) | M3 | design, the sign-in core and remote mode with a test outbox done (3 of 6); a real sender waits on the owner |
 | N8 Codex: entities, relationships, statements | M4 | 6 of 6 (entities with names and promoted tags; relationships with worlds, periods and evidence; statements with evidence for and against; the canon and its decision history; the timeline; the codex pages; MCP tools for entities, relationships and statements) |
 | N9 Author model | M4 | 3 of 3 (confirmed preferences, intentions and constraints; private material kept from AI tools unless the author allows it; a page to edit the model) |
 | N10 Act model and autonomy | M5 | 6 of 6 (the catalog of actions; proposals and the inbox; levels and policies; runs with limits and cancel; plans with approval gates; feedback and contradiction listing) |

@@ -542,3 +542,13 @@ pub fn author_model_page_test() {
   let _ = glust_sqlite.close(db)
   Nil
 }
+
+// Remote mode (N13.3): the limit on asks counts the address the proxy
+// added last, never one a client wrote in front of it.
+pub fn client_of_takes_the_proxys_address_test() {
+  let request = fn(headers) { glust_http.Request("POST", "/sign-in", "", headers, <<>>) }
+  let assert "local" = web.client_of(request([]))
+  let assert "203.0.113.9" = web.client_of(request([#("x-forwarded-for", "203.0.113.9")]))
+  let assert "203.0.113.9" = web.client_of(request([#("x-forwarded-for", "10.0.0.1, 203.0.113.9")]))
+  let assert "local" = web.client_of(request([#("x-forwarded-for", " ")]))
+}

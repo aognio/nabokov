@@ -20,6 +20,8 @@ import nabokov/providers
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store
 import nabokov/web
+import nabokov/sign_in
+import nabokov_core/signin
 import glust_http
 import nabokov_core/dates
 import nabokov_core/details.{type Details, Details}
@@ -414,10 +416,15 @@ fn run(a: Args) -> Result(String, Failure) {
         Ok("")
       })
     ["serve"] ->
-      case args.has(a, "read-only") {
-        True -> with_db_read_only(a, fn(db) { serve(db, a, False) })
-        False -> with_existing_db(a, fn(db) { serve(db, a, True) })
+      case args.flag(a, "public-url"), args.has(a, "read-only") {
+        // Remote mode writes sign-ins even with --read-only, so it opens
+        // the database for writing and keeps the novel read-only itself.
+        Ok(_), read_only -> with_existing_db(a, fn(db) { serve_remote(db, a, !read_only) })
+        Error(Nil), True -> with_db_read_only(a, fn(db) { serve(db, a, False) })
+        Error(Nil), False -> with_existing_db(a, fn(db) { serve(db, a, True) })
       }
+    ["web", "sessions"] -> with_existing_db(a, fn(db) { web_sessions(db, a) })
+    ["web", "sign-out"] -> with_existing_db(a, fn(db) { web_sign_out(db, a) })
     ["doctor"] -> with_db_read_only(a, fn(db) { doctor(db, args.has(a, "replay"), args.has(a, "json")) })
     ["backup", path] -> with_db(a, fn(db) { backup(db, path) })
     ["restore", path] -> restore(path, a)
@@ -765,6 +772,12 @@ Commands:
                    free one; --requests stops after N requests). The address
                    it prints has a key that lets the pages change data;
                    --read-only opens the database read-only and has no key
+  serve --public-url https://HOST --sign-in-to ADDRESS --sender outbox
+                   remote mode behind a reverse proxy: every page needs a
+                   sign-in by a one-time link. The outbox sender writes the
+                   links to a file next to the database and sends nothing
+  web sessions [--log]   signed-in browsers, or the sign-in log
+  web sign-out --all | --session N   end sessions (for a lost phone)
   doctor [--replay]   check the database (integrity, numbers, events, links);
                    --replay also rebuilds every record from the events
   backup PATH      write a consistent copy, then check it
@@ -817,6 +830,188 @@ fn serve(db: Connection, a: Args, writable: Bool) -> Result(String, Failure) {
         }
       }
     }
+  }
+}
+
+/// `serve --public-url`: remote mode behind a reverse proxy (N13.3).
+fn serve_remote(db: Connection, a: Args, writable: Bool) -> Result(String, Failure) {
+  use port <- usage_then(whole_number(args.flag_or(a, "port", "8080"), "--port", 0, 65_535))
+  use requests <- usage_then(case args.flag(a, "requests") {
+    Ok(text) -> result.map(whole_number(text, "--requests", 1, 1_000_000), Some)
+    Error(Nil) -> Ok(None)
+  })
+  use public <- usage_then(signin.parse_public_url(args.flag_or(a, "public-url", "")))
+  use allowed <- usage_then(case args.all(a, "sign-in-to") {
+    [] -> Error("remote mode needs the author's address: --sign-in-to ADDRESS")
+    typed -> list.try_map(typed, signin.parse_email)
+  })
+  use sender <- usage_then(case args.flag(a, "sender") {
+    Ok("outbox") -> Ok(sign_in.Outbox(sign_in.outbox_path(db_path(a))))
+    Ok(other) ->
+      Error("no sender " <> other <> " yet; only outbox, which writes links to a file and sends nothing (a real sender waits on the owner's choice)")
+    Error(Nil) -> Error("remote mode needs a way to send links: --sender outbox (a file next to the database, for trials)")
+  })
+  let _ = sign_in.forget_old_links(db, glust_time.now_ms())
+  case glust_http.listen(port) {
+    Error(glust_http.HttpError(message)) -> Error(Storage("cannot listen on port " <> int.to_string(port) <> ": " <> message))
+    Ok(listener) -> {
+      let assert Ok(bound) = glust_http.port(listener)
+      io.println(
+        "serving "
+        <> public.origin
+        <> "/ through http://127.0.0.1:"
+        <> int.to_string(bound)
+        <> "/ (remote mode; sign in at "
+        <> public.origin
+        <> "/sign-in"
+        <> case writable {
+          True -> ")"
+          False -> "; read-only)"
+        },
+      )
+      case sender {
+        sign_in.Outbox(path) ->
+          io.println("trial sender: links are written to " <> path <> " and sent to no one")
+      }
+      let remote = web.Remote(db, public, allowed, sender, writable)
+      let handler = fn(request) { web.serve_remote(remote, request) }
+      case requests {
+        Some(n) -> answer(listener, handler, n)
+        None -> {
+          let glust_http.HttpError(message) = glust_http.serve(listener, handler)
+          Error(Storage("the server stopped: " <> message))
+        }
+      }
+    }
+  }
+}
+
+/// `web sessions`: the signed-in browsers, or with --log the sign-in log.
+fn web_sessions(db: Connection, a: Args) -> Result(String, Failure) {
+  let json_out = args.has(a, "json")
+  case args.has(a, "log") {
+    True -> {
+      use entries <- result.try(result.map_error(sign_in.log_entries(db, 200), Storage))
+      let items =
+        list.map(entries, fn(e) {
+          json.JObject([
+            #("number", json.JInt(e.number)),
+            #("at", json.JString(glust_time.to_rfc3339(e.at))),
+            #("what", json.JString(e.what)),
+            #("channel", json.JString(e.channel)),
+            #("address", json.JString(e.address)),
+            #("outcome", json.JString(e.outcome)),
+            #("client", json.JString(e.client)),
+          ])
+        })
+      case json_out {
+        True -> Ok(json.to_string(json.JObject([#("log", json.JArray(items))])))
+        False ->
+          case entries {
+            [] -> Ok("no sign-ins yet")
+            _ ->
+              Ok(
+                list.map(entries, fn(e) {
+                  glust_time.to_rfc3339(e.at)
+                  <> "  "
+                  <> e.what
+                  <> case e.address {
+                    "" -> ""
+                    addr -> "  " <> addr
+                  }
+                  <> case e.outcome {
+                    "" -> ""
+                    o -> "  (" <> o <> ")"
+                  }
+                  <> case e.client {
+                    "" -> ""
+                    c -> "  from " <> c
+                  }
+                })
+                |> string.join("\n"),
+              )
+          }
+      }
+    }
+    False -> {
+      use found <- result.try(result.map_error(sign_in.sessions(db), Storage))
+      let now = glust_time.now_ms()
+      let state = fn(st: sign_in.Stored) {
+        case signin.session_state(st.session, now) {
+          signin.Active -> "active"
+          signin.SignedOut -> "signed out"
+          signin.Idle -> "ended (idle)"
+          signin.TooOld -> "ended (30 days)"
+        }
+      }
+      case json_out {
+        True ->
+          Ok(
+            json.to_string(
+              json.JObject([
+                #(
+                  "sessions",
+                  json.JArray(
+                    list.map(found, fn(st) {
+                      json.JObject([
+                        #("number", json.JInt(st.number)),
+                        #("address", json.JString(st.session.address.value)),
+                        #("started", json.JString(glust_time.to_rfc3339(st.session.created_at))),
+                        #("last_used", json.JString(glust_time.to_rfc3339(st.session.last_used_at))),
+                        #("state", json.JString(state(st))),
+                        #("device", json.JString(st.session.device)),
+                      ])
+                    }),
+                  ),
+                ),
+              ]),
+            ),
+          )
+        False ->
+          case found {
+            [] -> Ok("no sessions")
+            _ ->
+              Ok(
+                list.map(found, fn(st) {
+                  int.to_string(st.number)
+                  <> "  "
+                  <> state(st)
+                  <> "  "
+                  <> st.session.address.value
+                  <> "  started "
+                  <> glust_time.to_rfc3339(st.session.created_at)
+                  <> ", last used "
+                  <> glust_time.to_rfc3339(st.session.last_used_at)
+                  <> case st.session.device {
+                    "" -> ""
+                    d -> "  " <> d
+                  }
+                })
+                |> string.join("\n"),
+              )
+          }
+      }
+    }
+  }
+}
+
+/// `web sign-out --all` or `--session N`: end sessions from the command line.
+fn web_sign_out(db: Connection, a: Args) -> Result(String, Failure) {
+  use which <- usage_then(case args.has(a, "all"), args.flag(a, "session") {
+    True, Error(Nil) -> Ok(None)
+    False, Ok(text) -> result.map(whole_number(text, "--session", 1, 1_000_000_000), Some)
+    True, Ok(_) -> Error("give --all or --session N, not both")
+    False, Error(Nil) -> Error("give --all, or --session N from nabokov web sessions")
+  })
+  use n <- result.try(result.map_error(sign_in.sign_out(db, which, "signed out from the command line", glust_time.now_ms()), Storage))
+  case args.has(a, "json") {
+    True -> Ok(json.to_string(json.JObject([#("signed_out", json.JInt(n))])))
+    False ->
+      case n, which {
+        0, Some(number) -> Error(Refused("no open session " <> int.to_string(number)))
+        1, _ -> Ok("signed out 1 session")
+        _, _ -> Ok("signed out " <> int.to_string(n) <> " sessions")
+      }
   }
 }
 

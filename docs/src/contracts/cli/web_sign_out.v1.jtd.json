@@ -1,0 +1,10 @@
+{
+  "metadata": {
+    "description": "`web sign-out --json`: how many sessions were ended."
+  },
+  "properties": {
+    "signed_out": {
+      "type": "int32"
+    }
+  }
+}

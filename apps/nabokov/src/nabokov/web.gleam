@@ -20,6 +20,9 @@ import gleam/string
 import glust_http.{type Request, type Response}
 import glust_http/url
 import glust_hash
+import glust_time
+import nabokov/sign_in
+import nabokov_core/signin
 import glust_sqlite.{type Connection}
 import nabokov/service.{type Failure, Refused, Storage, Usage}
 import nabokov/store.{type Project}
@@ -572,6 +575,221 @@ fn get_page(site: Site, request: Request) -> Response {
       }
     }
   }
+}
+
+// Remote mode: sign-in by link (N13.3; design/remote-access.md) ----------------
+
+/// What a server in remote mode answers with. The proxy in front ends
+/// TLS; this server still listens on 127.0.0.1 only. `writable` is False
+/// with `--read-only`: sign-in still works, changes to the novel do not.
+pub type Remote {
+  Remote(
+    db: Connection,
+    public: signin.PublicUrl,
+    allowed: List(signin.Address),
+    sender: sign_in.Sender,
+    writable: Bool,
+  )
+}
+
+/// Answer one request in remote mode. Every page but the sign-in pages
+/// needs a session.
+pub fn serve_remote(remote: Remote, request: Request) -> Response {
+  let response = case glust_http.header(request, "host") {
+    Ok(host) if host == remote.public.host -> remote_request(remote, request, glust_time.now_ms())
+    _ -> error_page(403, "This server answers only at " <> remote.public.host <> ".")
+  }
+  glust_http.Response(..response, headers: list.append(response.headers, [
+    #("strict-transport-security", "max-age=31536000"),
+    #("cache-control", "no-store"),
+    ..guard_headers
+  ]))
+}
+
+fn remote_request(remote: Remote, request: Request, now: Int) -> Response {
+  case request.method, request.path {
+    "GET", "/sign-in" -> glust_http.html(200, sign_in_page(""))
+    "POST", "/sign-in" ->
+      remote_form(remote, request, fn(form) {
+        let typed = result.unwrap(list.key_find(form, "address"), "")
+        case sign_in.ask(remote.db, remote.sender, remote.public, remote.allowed, typed, client_of(request), now) {
+          Ok(_) -> glust_http.html(200, sign_in_page(signin.asked_answer))
+          Error(_) -> error_page(500, "Signing in is not working just now. Try again later.")
+        }
+      })
+    "GET", "/sign-in/confirm" -> {
+      let token = case url.parse_query(request.query) {
+        Ok(query) -> result.unwrap(list.key_find(query, "token"), "")
+        Error(Nil) -> ""
+      }
+      glust_http.html(200, confirm_page(token))
+    }
+    "POST", "/sign-in/confirm" ->
+      remote_form(remote, request, fn(form) {
+        let token = result.unwrap(list.key_find(form, "token"), "")
+        let device = result.unwrap(glust_http.header(request, "user-agent"), "")
+        case sign_in.confirm(remote.db, token, device, client_of(request), now) {
+          Ok(started) ->
+            glust_http.Response(
+              303,
+              [
+                #("location", "/"),
+                #("set-cookie", signin.session_cookie(started.token, signin.cookie_max_age(started.session, now))),
+                #("content-type", "text/html; charset=utf-8"),
+              ],
+              bit_array.from_string(layout("Signed in", "<p>You are signed in. <a href=\"/\">Go on</a>.</p>")),
+            )
+          Error(message) ->
+            glust_http.html(400, layout("Sign in", "<h1>Sign in</h1><p>" <> url.escape_html(message) <> "</p><p><a href=\"/sign-in\">Ask for a new link</a></p>"))
+        }
+      })
+    _, _ -> signed_in_request(remote, request, now)
+  }
+}
+
+fn signed_in_request(remote: Remote, request: Request, now: Int) -> Response {
+  let token = case glust_http.header(request, "cookie") {
+    Ok(cookies) -> signin.token_in_cookies(cookies)
+    Error(Nil) -> option.None
+  }
+  let session = case token {
+    Some(t) -> result.map(sign_in.check(remote.db, t, now), fn(s) { #(t, s) })
+    option.None -> Error("not signed in")
+  }
+  case session, request.method {
+    Error(_), "GET" ->
+      glust_http.Response(
+        303,
+        [#("location", "/sign-in"), #("set-cookie", signin.clear_cookie()), #("content-type", "text/html; charset=utf-8")],
+        bit_array.from_string(layout("Sign in", "<p>Please <a href=\"/sign-in\">sign in</a>.</p>")),
+      )
+    Error(_), _ -> error_page(403, "Sign in first.")
+    Ok(#(t, stored)), method -> {
+      let key = sign_in.form_key(t)
+      case method, request.path {
+        "GET", "/sign-out" -> glust_http.html(200, sign_out_page(key))
+        "POST", "/sign-out" ->
+          remote_form(remote, request, fn(form) {
+            case same_form_key(form, key) {
+              Error(r) -> r
+              Ok(Nil) ->
+                case sign_in.sign_out(remote.db, Some(stored.number), "signed out on the web", now) {
+                  Ok(_) ->
+                    glust_http.Response(
+                      303,
+                      [#("location", "/sign-in"), #("set-cookie", signin.clear_cookie()), #("content-type", "text/html; charset=utf-8")],
+                      bit_array.from_string(layout("Signed out", "<p>You are signed out.</p>")),
+                    )
+                  Error(_) -> error_page(500, "Signing out is not working just now.")
+                }
+            }
+          })
+        "GET", _ ->
+          handle_with(remote.db, case remote.writable {
+            True -> Unlocked(key)
+            False -> ReadOnly
+          }, request)
+        "POST", _ ->
+          case remote.writable {
+            False -> not_allowed("GET", "This server was started with --read-only, so its pages cannot change data.")
+            True ->
+              remote_form(remote, request, fn(form) {
+                case same_form_key(form, key) {
+                  Error(r) -> r
+                  Ok(Nil) -> change(remote.db, request.path, form)
+                }
+              })
+          }
+        _, _ -> not_allowed("GET, POST", "Only GET and POST are answered.")
+      }
+    }
+  }
+}
+
+/// A POST in remote mode: from the public origin (when the browser says
+/// where it comes from), as a form.
+fn remote_form(remote: Remote, request: Request, body: fn(List(#(String, String))) -> Response) -> Response {
+  let origin_ok = case glust_http.header(request, "origin") {
+    Error(Nil) -> True
+    Ok(o) -> o == remote.public.origin
+  }
+  let fetch_ok = case glust_http.header(request, "sec-fetch-site") {
+    Error(Nil) | Ok("same-origin") | Ok("none") -> True
+    Ok(_) -> False
+  }
+  case origin_ok && fetch_ok {
+    False -> error_page(403, "A form must come from this server's own pages.")
+    True ->
+      case form_of(request) {
+        Error(#(status, message)) -> error_page(status, message)
+        Ok(form) -> body(form)
+      }
+  }
+}
+
+fn same_form_key(form: List(#(String, String)), key: String) -> Result(Nil, Response) {
+  case list.key_find(form, "key") {
+    Ok(given) ->
+      case same_key(given, key) {
+        True -> Ok(Nil)
+        False -> Error(error_page(403, "The form's key is not this session's key. Reload the page and try again."))
+      }
+    Error(Nil) -> Error(error_page(403, "The form has no key. Reload the page and try again."))
+  }
+}
+
+/// Who is asking, for the limit on asks: the address the proxy adds last
+/// to `X-Forwarded-For`. This server listens on 127.0.0.1 only, so every
+/// request comes through the proxy or from this computer.
+pub fn client_of(request: Request) -> String {
+  case glust_http.header(request, "x-forwarded-for") {
+    Ok(list_) ->
+      case list.last(string.split(list_, ",")) {
+        Ok(last) ->
+          case string.trim(last) {
+            "" -> "local"
+            ip -> string.slice(ip, 0, 64)
+          }
+        Error(Nil) -> "local"
+      }
+    Error(Nil) -> "local"
+  }
+}
+
+fn sign_in_page(answer: String) -> String {
+  let said = case answer {
+    "" -> ""
+    text -> "<p><strong>" <> url.escape_html(text) <> "</strong></p>"
+  }
+  layout(
+    "Sign in",
+    "<h1>Sign in</h1>"
+      <> said
+      <> "<form method=\"post\" action=\"/sign-in\"><p><label>Your email address <input type=\"email\" name=\"address\" required autocomplete=\"email\"></label></p>"
+      <> "<p><button type=\"submit\">Send me a link</button></p></form>"
+      <> "<p><small>The link works once, for "
+      <> int.to_string(signin.link_minutes)
+      <> " minutes.</small></p>",
+  )
+}
+
+fn confirm_page(token: String) -> String {
+  layout(
+    "Sign in",
+    "<h1>Sign in</h1><form method=\"post\" action=\"/sign-in/confirm\">"
+      <> hidden("token", token)
+      <> "<p><button type=\"submit\">Sign in on this device</button></p></form>",
+  )
+}
+
+fn sign_out_page(key: String) -> String {
+  layout(
+    "Sign out",
+    "<h1>Sign out</h1><form method=\"post\" action=\"/sign-out\">"
+      <> hidden("key", key)
+      <> "<p><button type=\"submit\">Sign out of this device</button></p></form>"
+      <> home_link(),
+  )
 }
 
 fn not_allowed(allow: String, message: String) -> Response {

@@ -666,6 +666,32 @@ anyone on the same computer can read it while it runs. Stop it with Ctrl-C.
 `--requests N` stops it after N requests, for scripts. See
 [the web pages](../../docs/src/nabokov/web.md) for how the key works.
 
+### Remote mode (sign-in by link)
+
+To reach the pages from another device, put Nabokov behind a reverse proxy
+that ends TLS (such as Caddy) and start it in remote mode:
+
+```sh
+nabokov serve --db novel.db --port 8080 \
+  --public-url https://nabokov.example.org \
+  --sign-in-to author@example.org --sender outbox
+```
+
+It still listens on 127.0.0.1 only and answers only requests that name the
+public host. Every page needs a sign-in: `/sign-in` asks for an address
+and always gives the same answer; an allowed address gets a link that works
+once, for 15 minutes, and only through the "Sign in on this device" button
+on the page it opens. A session lasts 7 days without use or 30 days in all,
+and each form carries a key of its own session. `/sign-out` ends a session;
+`nabokov web sessions` lists them (`--log` shows the sign-in log) and
+`nabokov web sign-out --all` or `--session N` ends them from the command
+line. Only hashes of links and sessions are stored.
+
+For now the only sender is `outbox`, which writes each link to
+`novel.db.outbox.txt` next to the database and sends nothing, so only
+someone who can read that file can sign in. A real email sender waits on
+the owner's choice. See [remote access](../../docs/src/design/remote-access.md).
+
 ## Exporting a project
 
 `export DIR` writes the whole project to a new folder as plain files: each

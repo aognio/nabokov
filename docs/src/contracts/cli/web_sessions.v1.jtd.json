@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "description": "`web sessions --json`: the browsers signed in to remote mode (N13.3), open and ended, by number. Tokens are never shown."
+  },
+  "properties": {
+    "sessions": {
+      "elements": {
+        "properties": {
+          "number": {
+            "type": "int32"
+          },
+          "address": {
+            "type": "string"
+          },
+          "started": {
+            "type": "timestamp"
+          },
+          "last_used": {
+            "type": "timestamp"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "signed out",
+              "ended (idle)",
+              "ended (30 days)"
+            ]
+          },
+          "device": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

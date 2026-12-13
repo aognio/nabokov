@@ -128,6 +128,9 @@ j meaning_status@off meaning status
 j meaning_index meaning index --model mock/mock-embed
 j meaning_status meaning status
 j meaning_search meaning search keeper lighthouse
+j web_sessions web sessions
+j web_log web sessions --log
+j web_sign_out web sign-out --all
 j author_get author get AUT-000002
 j author_list author list --all
 j proposal_get proposal get PRP-000002
