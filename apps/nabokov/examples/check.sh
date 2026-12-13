@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 22"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 23"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "39"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "41"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 22"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 23"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 18 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 19 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -1291,15 +1291,65 @@ check "a discarded candidate keeps the reason" "$("$n" candidate discard 3 --rea
 check "candidate events" "$("$n" events --project Tide --db "$tmp/cnd.db" | awk '$4 ~ /^Candidate/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
   " 1 CandidateDiscarded; 4 CandidateExtracted; 2 CandidateKept;"
 check "doctor checks candidates against events" "$("$n" doctor --db "$tmp/cnd.db" | grep -c 'candidate')" 2
-check "replay rebuilds candidates" "$("$n" doctor --replay --db "$tmp/cnd.db" | grep -c '^ok    replay.* 4 candidates)')" 1
+check "replay rebuilds candidates" "$("$n" doctor --replay --db "$tmp/cnd.db" | grep -c '^ok    replay.* 4 candidates and')" 1
 "$n" export "$tmp/exp-cnd" "${cnd[@]}" >/dev/null
 check "export keeps each candidate" "$(python3 -I -c 'import json,sys; print([json.loads(l)["status"] for l in open(sys.argv[1])])' "$tmp/exp-cnd/candidates.jsonl")" \
   "['kept', 'kept', 'discarded', 'pending']"
 
+# Creative opportunities (N11.5, FR-DEL-002, FR-DEL-003): fixed rules pair
+# artifacts that share entities, sources, themes or dates; rejected canon,
+# linked pairs and (for an agent) private material are left out; the author
+# accepts or dismisses each, and both are recorded.
+opp=(--db "$tmp/opp.db" --project Tide)
+"$n" init --db "$tmp/opp.db" >/dev/null
+"$n" project create Tide --db "$tmp/opp.db" >/dev/null
+"$n" add --kind scene_draft --title "Harbour at dusk" --content "The boats come in late." --tag theme:loss --date fictional:1953 "${opp[@]}" >/dev/null
+"$n" add --kind idea --title "Letters never sent" --content "A drawer of unsent letters." --tag theme:loss --date fictional:~1953 "${opp[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Old harbour" --content "A rejected harbour scene." --tag theme:loss --date fictional:1953 --canon rejected "${opp[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "My father's boat" --content "A private memory of a boat." --tag theme:loss --date fictional:1953 "${opp[@]}" >/dev/null
+"$n" add --kind observation --title "Marek at the pier" --content "He waits at the pier." "${opp[@]}" >/dev/null
+"$n" add --kind observation --title "Marek writes" --content "He writes at night." "${opp[@]}" >/dev/null
+"$n" entity add --kind character --name Marek --reality fictional "${opp[@]}" >/dev/null
+"$n" entity mention CHR-000001 5 "${opp[@]}" >/dev/null
+"$n" entity mention CHR-000001 6 "${opp[@]}" >/dev/null
+"$n" link 5 supports 6 "${opp[@]}" >/dev/null
+found="$("$n" opportunity discover --as agent:helper "${opp[@]}")"
+check "a theme and a date make one opportunity" "$(head -1 <<<"$found")" "1 new opportunity:"
+check "the pair and how it was found" "$(sed -n 2p <<<"$found")" \
+  "OPP-000001  open      score 2  SCN-000001 + IDE-000002  (shared_theme, overlapping_dates)"
+check "rejected canon is left out" "$("$n" opportunity list --about 3 "${opp[@]}")" "no opportunities"
+check "an agent does not pair private material" "$("$n" opportunity list --about 4 "${opp[@]}")" "no opportunities"
+check "the author's discovery includes private material" "$("$n" opportunity discover "${opp[@]}" | head -1)" "2 new opportunities:"
+check "a linked pair is not found" "$("$n" opportunity list --about 5 "${opp[@]}")" "no opportunities"
+check "a pair is found only once" "$("$n" opportunity discover "${opp[@]}")" "no new opportunities"
+check "an opportunity says why" "$("$n" opportunity get 1 "${opp[@]}" | grep '^why:')" \
+  "why: SCN-000001 and IDE-000002 share theme:loss and fictional dates 1953 and ~1953, which overlap"
+check "an opportunity names the next step" "$("$n" opportunity get OPP-000001 "${opp[@]}" | grep '^next:')" \
+  "next: if they belong together, link them (nabokov link SCN-000001 TYPE IDE-000002) or put both in a composition"
+check "an agent cannot accept" "$(code "$n" opportunity accept 1 --as agent:helper "${opp[@]}")" 1
+check "dismissing needs a reason" "$(code "$n" opportunity dismiss 2 "${opp[@]}")" 2
+check "a dismissal keeps its reason" "$("$n" opportunity dismiss 2 --reason "the memory stays mine" "${opp[@]}" | grep '^dismissed')" \
+  "dismissed by author: the memory stays mine"
+check "accept with a note" "$("$n" opportunity accept 1 --note "a pair for chapter 3" "${opp[@]}" | grep '^note:')" "note: a pair for chapter 3"
+check "a decided opportunity is not decided again" "$(code "$n" opportunity accept 1 "${opp[@]}")" 1
+check "list by status" "$("$n" opportunity list --status open "${opp[@]}" | cut -c1-10)" "OPP-000003"
+check "an unknown status is a usage error" "$(code "$n" opportunity list --status maybe "${opp[@]}")" 2
+check "opportunity events" "$("$n" events --project Tide --db "$tmp/opp.db" | awk '$4 ~ /^Opportunity/ {print $4}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
+  " 1 OpportunityAccepted; 1 OpportunityDismissed; 3 OpportunityFound;"
+check "doctor checks opportunities against events" "$("$n" doctor --db "$tmp/opp.db" | grep -c '^ok    opportunit')" 2
+check "replay rebuilds opportunities" "$("$n" doctor --replay --db "$tmp/opp.db" | grep -c '^ok    replay.* 3 opportunities)')" 1
+"$n" autonomy set manual --reason "drafting alone" "${opp[@]}" >/dev/null
+check "a manual project refuses an agent's discovery" "$(code "$n" opportunity discover --as agent:helper "${opp[@]}")" 1
+"$n" export "$tmp/exp-opp" "${opp[@]}" >/dev/null
+"$n" export "$tmp/exp-opp-public" --exclude-private "${opp[@]}" >/dev/null
+check "export keeps each opportunity" "$(python3 -I -c 'import json,sys; print([json.loads(l)["status"] for l in open(sys.argv[1])])' "$tmp/exp-opp/opportunities.jsonl")" \
+  "['accepted', 'dismissed', 'open']"
+check "a public export leaves out pairs with private material" "$(wc -l < "$tmp/exp-opp-public/opportunities.jsonl" | tr -d ' ')" 1
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1308,7 +1358,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

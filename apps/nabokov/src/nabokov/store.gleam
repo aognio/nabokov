@@ -2,6 +2,7 @@
 //// to an artifact is written together with its event in one transaction.
 import gleam/int
 import gleam/list
+import gleam/result
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import glust_json
@@ -26,6 +27,7 @@ import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
+import nabokov_core/opportunity.{type Opportunity}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1544,6 +1546,21 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "opportunity numbers within counter",
+      "SELECT count(*) FROM opportunities x JOIN counters c ON c.project_id = x.project_id WHERE x.number > c.last_opportunity_number",
+      "opportunities above their project's counter",
+    ),
+    zero(
+      db,
+      "opportunities match events",
+      "SELECT (SELECT count(*) FROM opportunities x WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = x.id AND e.event_type = 'OpportunityFound'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'OpportunityFound' AND NOT EXISTS (SELECT 1 FROM opportunities x WHERE x.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM opportunities x WHERE x.revision <> (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = x.id))"
+        <> " + (SELECT count(*) FROM opportunities x WHERE (x.status = 'open') <> (x.decided_by = ''))",
+      "opportunities without their OpportunityFound event (or the other way round), whose revision differs from their events, or decided without a decider (or the other way round)",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2353,6 +2370,18 @@ pub fn export_lines(
         <> " 'created_at', x.created_at, 'updated_at', x.updated_at)"
         <> " FROM candidates x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
         <> " WHERE p.value = x.artifact_id) ORDER BY x.number",
+      )
+    "opportunities.jsonl" ->
+      Ok(
+        "SELECT json_object('opportunity_id', x.id, 'number', x.number, 'alias', printf('OPP-%06d', x.number),"
+        <> " 'artifacts', json_array(json_object('artifact_id', x.first_id, 'alias', x.first_alias, 'title', x.first_title),"
+        <> " json_object('artifact_id', x.second_id, 'alias', x.second_alias, 'title', x.second_title)),"
+        <> " 'bases', json(x.bases), 'score', x.score, 'explanation', x.explanation, 'benefit', x.benefit,"
+        <> " 'uncertainty', x.uncertainty, 'next_action', x.next_action, 'next_step', x.next_step, 'status', x.status,"
+        <> " 'decision', x.decision, 'decided_by', x.decided_by, 'revision', x.revision, 'created_by', x.created_by,"
+        <> " 'created_at', x.created_at, 'updated_at', x.updated_at)"
+        <> " FROM opportunities x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
+        <> " WHERE p.value = x.first_id OR p.value = x.second_id) ORDER BY x.number",
       )
     "feedback.jsonl" ->
       Ok(
@@ -4798,6 +4827,255 @@ pub fn list_candidates(db: Connection, project_id: String, status: String, sourc
     )
   {
     Ok(rows) -> list.try_map(rows, candidate_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Creative opportunities (N11.5, FR-DEL-002, FR-DEL-003) ----------------------
+
+const opportunity_columns = "id, project_id, number, first_id, first_alias, first_title, second_id, second_alias, second_title, bases, score, explanation, benefit, uncertainty, next_action, next_step, status, decision, decided_by, revision, created_by, created_at, updated_at"
+
+/// What discovery needs besides the artifacts: who each artifact mentions
+/// (artifact id, entity id), which sources it points to (artifact id,
+/// source id, source number), and the pairs already linked or already
+/// found, as `opportunity.pair_key`s.
+pub type OpportunityInputs {
+  OpportunityInputs(mentions: List(#(String, String)), sources: List(#(String, String, Int)), known: List(String))
+}
+
+pub fn opportunity_inputs(db: Connection, project_id: String) -> Result(OpportunityInputs, String) {
+  let pairs = fn(sql) {
+    case glust_sqlite.query(db, sql, [Text(project_id)]) {
+      Ok(rows) ->
+        Ok(list.filter_map(rows, fn(row) {
+          case row {
+            [Text(a), Text(b)] -> Ok(#(a, b))
+            _ -> Error(Nil)
+          }
+        }))
+      Error(SqlError(message)) -> Error(message)
+    }
+  }
+  use mentions <- result.try(pairs(
+    "SELECT m.artifact_id, m.entity_id FROM entity_mentions m JOIN entities e ON e.id = m.entity_id WHERE e.project_id = ? ORDER BY m.artifact_id, m.entity_id",
+  ))
+  use linked <- result.try(pairs(
+    "SELECT from_id, to_id FROM links WHERE project_id = ? AND closed_at IS NULL",
+  ))
+  use found <- result.try(pairs("SELECT first_id, second_id FROM opportunities WHERE project_id = ?"))
+  use sources <- result.try(
+    case
+      glust_sqlite.query(
+        db,
+        "SELECT DISTINCT artifact_id, source_id, source_number FROM source_spans WHERE project_id = ? ORDER BY artifact_id, source_number",
+        [Text(project_id)],
+      )
+    {
+      Ok(rows) ->
+        Ok(list.filter_map(rows, fn(row) {
+          case row {
+            [Text(a), Text(s), Int(n)] -> Ok(#(a, s, n))
+            _ -> Error(Nil)
+          }
+        }))
+      Error(SqlError(message)) -> Error(message)
+    },
+  )
+  Ok(OpportunityInputs(
+    mentions: mentions,
+    sources: sources,
+    known: list.map(list.append(linked, found), fn(p) { opportunity.pair_key(p.0, p.1) }),
+  ))
+}
+
+/// Record what one discovery found, with the next numbers, in one
+/// transaction. `build` makes each from an item and its number.
+pub fn record_opportunities(
+  db: Connection,
+  project_id: String,
+  items: List(a),
+  build: fn(a, Int) -> #(Opportunity, DomainEvent),
+) -> Result(List(Opportunity), String) {
+  let count = list.length(items)
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_opportunity_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) -> {
+          let made = list.index_map(items, fn(item, i) { build(item, last + 1 + i) })
+          use _ <- sql_then(
+            glust_sqlite.execute(tx, "UPDATE counters SET last_opportunity_number = ? WHERE project_id = ?", [
+              Int(last + count),
+              Text(project_id),
+            ]),
+          )
+          use _ <- sql_then(
+            list.try_map(made, fn(pair) {
+              use _ <- sql_then(insert_opportunity(tx, pair.0))
+              append(tx, pair.1)
+            }),
+          )
+          Ok(list.map(made, fn(pair) { pair.0 }))
+        }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case outcome {
+    Ok(made) -> Ok(made)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn insert_opportunity(tx: Connection, o: Opportunity) -> Result(Nil, glust_sqlite.SqlError) {
+  glust_sqlite.execute(
+    tx,
+    "INSERT INTO opportunities (" <> opportunity_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      Text(o.id),
+      Text(o.project_id),
+      Int(o.number),
+      Text(o.first.id),
+      Text(o.first.alias),
+      Text(o.first.title),
+      Text(o.second.id),
+      Text(o.second.alias),
+      Text(o.second.title),
+      Text(json.to_string(opportunity.bases_to_json(o.bases))),
+      Int(o.score),
+      Text(o.explanation),
+      Text(o.benefit),
+      Text(o.uncertainty),
+      Text(o.next_action),
+      Text(o.next_step),
+      Text(opportunity.status_code(o.status)),
+      Text(o.decision),
+      Text(o.decided_by),
+      Int(o.revision),
+      Text(o.created_by),
+      Text(o.created_at),
+      Text(o.updated_at),
+    ],
+  )
+  |> result_nil_sql
+}
+
+/// Save an accepted or dismissed opportunity and its event.
+pub fn save_opportunity(db: Connection, o: Opportunity, evt: DomainEvent) -> Result(Nil, String) {
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE opportunities SET status = ?, decision = ?, decided_by = ?, revision = ?, updated_at = ? WHERE id = ? AND revision = ?",
+          [
+            Text(opportunity.status_code(o.status)),
+            Text(o.decision),
+            Text(o.decided_by),
+            Int(o.revision),
+            Text(o.updated_at),
+            Text(o.id),
+            Int(o.revision - 1),
+          ],
+        ),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case outcome {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn opportunity_of_row(row: List(Value)) -> Result(Opportunity, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(first_id),
+      Text(first_alias),
+      Text(first_title),
+      Text(second_id),
+      Text(second_alias),
+      Text(second_title),
+      Text(bases),
+      Int(score),
+      Text(explanation),
+      Text(benefit),
+      Text(uncertainty),
+      Text(next_action),
+      Text(next_step),
+      Text(status),
+      Text(decision),
+      Text(decided_by),
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] -> {
+      let parsed = case json_bridge.parse(bases) {
+        Ok(json.JArray(items)) -> list.try_map(items, opportunity.basis_from_json)
+        _ -> Error("bases are not a list")
+      }
+      case parsed, opportunity.parse_status(status) {
+        Ok(b), Ok(s) ->
+          Ok(opportunity.Opportunity(
+            id: id,
+            project_id: project_id,
+            number: number,
+            first: opportunity.Side(first_id, first_alias, first_title),
+            second: opportunity.Side(second_id, second_alias, second_title),
+            bases: b,
+            score: score,
+            explanation: explanation,
+            benefit: benefit,
+            uncertainty: uncertainty,
+            next_action: next_action,
+            next_step: next_step,
+            status: s,
+            decision: decision,
+            decided_by: decided_by,
+            revision: revision,
+            created_by: created_by,
+            created_at: created_at,
+            updated_at: updated_at,
+          ))
+        _, _ -> Error("a stored opportunity is malformed")
+      }
+    }
+    _ -> Error("unexpected row in opportunities")
+  }
+}
+
+pub fn get_opportunity(db: Connection, project_id: String, reference: Reference) -> Result(Opportunity, String) {
+  let #(where, value, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), opportunity.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> opportunity_columns <> " FROM opportunities WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      value,
+    ])
+  {
+    Ok([row]) -> opportunity_of_row(row)
+    Ok(_) -> Error("no opportunity " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's opportunities in number order; `status` and `artifact_id`
+/// "" for all.
+pub fn list_opportunities(db: Connection, project_id: String, status: String, artifact_id: String) -> Result(List(Opportunity), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> opportunity_columns <> " FROM opportunities WHERE project_id = ?1 AND (?2 = '' OR status = ?2)"
+        <> " AND (?3 = '' OR first_id = ?3 OR second_id = ?3) ORDER BY number",
+      [Text(project_id), Text(status), Text(artifact_id)],
+    )
+  {
+    Ok(rows) -> list.try_map(rows, opportunity_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }

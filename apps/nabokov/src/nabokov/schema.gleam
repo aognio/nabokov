@@ -29,6 +29,7 @@ pub fn migrations() -> List(Migration) {
     Migration(20, "feedback on suggestions", migration_0020),
     Migration(21, "runs that call a model", migration_0021),
     Migration(22, "extraction candidates", migration_0022),
+    Migration(23, "creative opportunities", migration_0023),
   ]
 }
 
@@ -551,6 +552,41 @@ CREATE TABLE plans (
   UNIQUE (project_id, number)
 );
 CREATE INDEX plans_status ON plans(project_id, status);
+"
+
+/// N11.5 (FR-DEL-002, FR-DEL-003): pairs of artifacts found by fixed rules,
+/// held for the author to accept or dismiss. `bases` is a JSON array.
+const migration_0023 = "
+ALTER TABLE counters ADD COLUMN last_opportunity_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE opportunities (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  first_id TEXT NOT NULL REFERENCES artifacts(id),
+  first_alias TEXT NOT NULL,
+  first_title TEXT NOT NULL,
+  second_id TEXT NOT NULL REFERENCES artifacts(id),
+  second_alias TEXT NOT NULL,
+  second_title TEXT NOT NULL,
+  bases TEXT NOT NULL CHECK (json_valid(bases) AND json_type(bases) = 'array'),
+  score INTEGER NOT NULL CHECK (score >= 2),
+  explanation TEXT NOT NULL,
+  benefit TEXT NOT NULL,
+  uncertainty TEXT NOT NULL,
+  next_action TEXT NOT NULL,
+  next_step TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'accepted', 'dismissed')),
+  decision TEXT NOT NULL,
+  decided_by TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (first_id <> second_id),
+  UNIQUE (project_id, number),
+  UNIQUE (project_id, first_id, second_id)
+);
+CREATE INDEX opportunities_status ON opportunities(project_id, status);
 "
 
 const migration_0022 = "

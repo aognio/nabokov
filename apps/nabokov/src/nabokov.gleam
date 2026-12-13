@@ -33,6 +33,7 @@ import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
+import nabokov_core/opportunity.{type Opportunity}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -189,6 +190,33 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) {
         service.discard_candidate(db, project, reference, args.flag_or(a, "reason", ""), context(a))
         |> result.map(fn(c) { show_candidate(c, a) })
+      })
+    ["opportunity", "discover"] ->
+      with_project(a, fn(db, project) {
+        service.discover_opportunities(db, project, context(a)) |> result.map(fn(d) { show_discovered(d, a) })
+      })
+    ["opportunity", "list"] ->
+      with_project(a, fn(db, project) {
+        use found <- result.try(service.list_opportunities(db, project, args.flag_or(a, "status", ""), args.flag_or(a, "about", "")))
+        case args.has(a, "json"), found {
+          True, _ -> Ok(json.to_string(json.JArray(list.map(found, opportunity.snapshot))))
+          False, [] -> Ok("no opportunities")
+          False, _ -> Ok(string.join(list.map(found, service.opportunity_line), "\n"))
+        }
+      })
+    ["opportunity", "get", reference] ->
+      with_project(a, fn(db, project) {
+        service.find_opportunity(db, project, reference) |> result.map(fn(o) { show_opportunity(o, a) })
+      })
+    ["opportunity", "accept", reference] ->
+      with_project(a, fn(db, project) {
+        service.accept_opportunity(db, project, reference, args.flag_or(a, "note", ""), context(a))
+        |> result.map(fn(o) { show_opportunity(o, a) })
+      })
+    ["opportunity", "dismiss", reference] ->
+      with_project(a, fn(db, project) {
+        service.dismiss_opportunity(db, project, reference, args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(o) { show_opportunity(o, a) })
       })
     ["plan", "list"] -> with_project(a, fn(db, project) { list_plans(db, project, a) })
     ["plan", "get", reference] ->
@@ -575,6 +603,13 @@ Commands:
   candidate keep CND [--kind K] [--title T]   capture it as an artifact whose
       text is the quote, with a span to the message (the author only)
   candidate discard CND --reason WHY   it stays listed (the author only)
+  opportunity discover   pair up artifacts that share entities, sources,
+      themes or dates and are not linked yet; each pair is kept open for you
+  opportunity list [--status open|accepted|dismissed] [--about ART]
+      opportunity get OPP
+  opportunity accept OPP [--note TEXT]   opportunity dismiss OPP --reason WHY
+      the author only; nothing is linked for you, and a dismissed pair is not
+      found again
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2385,6 +2420,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " pieces of feedback, "
     <> int.to_string(count("candidates.jsonl"))
     <> " candidates, "
+    <> int.to_string(count("opportunities.jsonl"))
+    <> " opportunities, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -3747,6 +3784,85 @@ fn show_candidate(c: Candidate, a: Args) -> String {
             candidate.Pending -> ["waiting for review: nabokov candidate keep " <> candidate.alias(c) <> " or discard it"]
             candidate.Kept -> ["kept by " <> c.decided_by <> " at " <> c.updated_at]
             candidate.Discarded -> ["discarded by " <> c.decided_by <> ": " <> c.decision]
+          },
+        ]),
+        "\n",
+      )
+  }
+}
+
+fn show_opportunity(o: Opportunity, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(opportunity.snapshot(o))
+    False ->
+      string.join(
+        list.flatten([
+          [
+            service.opportunity_line(o),
+            o.first.alias <> "  " <> o.first.title,
+            o.second.alias <> "  " <> o.second.title,
+            "why: " <> o.explanation,
+            "might help: " <> o.benefit,
+            "unsure: " <> o.uncertainty,
+            "found by " <> o.created_by <> " at " <> o.created_at,
+          ],
+          case o.status {
+            opportunity.Open -> [
+              "next: " <> o.next_step,
+              "decide: nabokov opportunity accept " <> opportunity.alias(o) <> " or dismiss it with a reason",
+            ]
+            opportunity.Accepted ->
+              list.flatten([
+                ["accepted by " <> o.decided_by <> " at " <> o.updated_at],
+                case o.decision {
+                  "" -> []
+                  note -> ["note: " <> note]
+                },
+                ["next: " <> o.next_step],
+              ])
+            opportunity.Dismissed -> ["dismissed by " <> o.decided_by <> ": " <> o.decision]
+          },
+        ]),
+        "\n",
+      )
+  }
+}
+
+/// What a discovery found, or why nothing.
+fn show_discovered(d: service.Discovered, a: Args) -> String {
+  case args.has(a, "json") {
+    True ->
+      json.to_string(
+        json.JObject([
+          #("found", json.JArray(list.map(d.made, opportunity.snapshot))),
+          #("too_common", opportunity.bases_to_json(d.too_common)),
+          #("more", json.JInt(d.more)),
+        ]),
+      )
+    False ->
+      string.join(
+        list.flatten([
+          case d.made {
+            [] -> ["no new opportunities"]
+            made ->
+              list.append(
+                [int.to_string(list.length(made)) <> " new " <> case made {
+                  [_] -> "opportunity"
+                  _ -> "opportunities"
+                } <> ":"],
+                list.map(made, service.opportunity_line),
+              )
+          },
+          case d.more {
+            0 -> []
+            n -> [int.to_string(n) <> " more pairs scored; run discover again to record them"]
+          },
+          case d.too_common {
+            [] -> []
+            common -> [
+              "left out as too common: "
+              <> string.join(list.map(common, fn(b) { b.label }), ", "),
+            ]
           },
         ]),
         "\n",

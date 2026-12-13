@@ -3,6 +3,7 @@
 //// and returns plain values. Formatting stays with the caller: text for the
 //// command line, JSON for MCP.
 
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -27,6 +28,7 @@ import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
 import nabokov_core/feedback.{type Feedback}
 import nabokov_core/candidate.{type Candidate}
+import nabokov_core/opportunity.{type Opportunity}
 import jtd
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
@@ -1516,9 +1518,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.plans))
                 <> " plans, "
                 <> int.to_string(list.length(stored.feedback))
-                <> " pieces of feedback and "
+                <> " pieces of feedback, "
                 <> int.to_string(list.length(stored.candidates))
-                <> " candidates)",
+                <> " candidates and "
+                <> int.to_string(list.length(stored.opportunities))
+                <> " opportunities)",
               )
             differences ->
               store.Fault(
@@ -1559,6 +1563,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use plans <- result_try(store.list_plans(db, p.id, ""))
       use given <- result_try(store.list_feedback(db, p.id, "", ""))
       use found <- result_try(store.list_candidates(db, p.id, "", ""))
+      use chances <- result_try(store.list_opportunities(db, p.id, "", ""))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
@@ -1570,6 +1575,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         list.map(plans, fn(x) { #(x.id, plan.snapshot(x)) }),
         list.map(given, fn(x) { #(x.id, feedback.snapshot(x)) }),
         list.map(found, fn(x) { #(x.id, candidate.snapshot(x)) }),
+        list.map(chances, fn(x) { #(x.id, opportunity.snapshot(x)) }),
       ))
     }),
   )
@@ -1584,6 +1590,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     plans: list.flat_map(parts, fn(p) { p.7 }),
     feedback: list.flat_map(parts, fn(p) { p.8 }),
     candidates: list.flat_map(parts, fn(p) { p.9 }),
+    opportunities: list.flat_map(parts, fn(p) { p.10 }),
   ))
 }
 
@@ -4633,5 +4640,139 @@ pub fn candidate_line(c: Candidate) -> String {
   <> c.source_alias
   <> " message "
   <> int.to_string(c.found.position)
+  <> ")"
+}
+
+// Creative opportunities (N11.5, FR-DEL-002, FR-DEL-003) ----------------------
+
+/// What one discovery made: the new opportunities, the groups left out as
+/// too common, and how many more pairs scored than were kept.
+pub type Discovered {
+  Discovered(made: List(Opportunity), too_common: List(opportunity.Basis), more: Int)
+}
+
+/// Look for pairs of artifacts that share entities, sources, themes or
+/// dates and are not yet linked or found (FR-DEL-003), and record each as
+/// an open opportunity for the author to accept or dismiss (FR-DEL-002).
+/// Rejected and superseded canon is left out; an agent needs at least the
+/// propose level and does not see private material unless the author
+/// allows it (FR-AUT-005).
+pub fn discover_opportunities(db: Connection, project: Project, ctx: Context) -> Result(Discovered, Failure) {
+  use level <- then(store.autonomy_level(db, project.id) |> storage)
+  use _ <- then(autonomy.may_propose(level, ctx.actor) |> refused)
+  use withheld <- then(case ctx.actor {
+    kinds.Author -> Ok([])
+    _ -> withheld_from_agents(db, project.id)
+  })
+  use artifacts <- then(store.list_artifacts(db, project.id, "") |> storage)
+  use entities <- then(store.list_entities(db, project.id, "") |> storage)
+  use inputs <- then(store.opportunity_inputs(db, project.id) |> storage)
+  let labels =
+    list.fold(entities, dict.new(), fn(acc, e) {
+      dict.insert(acc, e.id, e.name <> " (" <> entity.alias(e) <> ")")
+    })
+  let facts =
+    artifacts
+    |> list.filter(fn(a) {
+      a.canon != kinds.Rejected && a.canon != kinds.Superseded && !list.contains(withheld, a.id)
+    })
+    |> list.map(fn(a) {
+      opportunity.Facts(
+        id: a.id,
+        alias: artifact.alias(a),
+        title: a.title,
+        themes: list.filter_map(a.tags, fn(t) {
+          case t.facet == "theme" {
+            True -> Ok(t.value)
+            False -> Error(Nil)
+          }
+        }),
+        entities: list.filter_map(inputs.mentions, fn(m) {
+          case m.0 == a.id, dict.get(labels, m.1) {
+            True, Ok(label) -> Ok(#(m.1, label))
+            _, _ -> Error(Nil)
+          }
+        }),
+        sources: list.filter_map(inputs.sources, fn(s) {
+          case s.0 == a.id {
+            True -> Ok(#(s.1, "SRC-" <> ids.format_number(s.2)))
+            False -> Error(Nil)
+          }
+        }),
+        dates: list.map(a.dates, fn(d) { #(artifact.dimension_code(d.dimension), d.date) }),
+      )
+    })
+  let discovery = opportunity.discover(facts, inputs.known)
+  use made <- then(
+    store.record_opportunities(db, project.id, discovery.found, fn(found, number) {
+      opportunity.record(ctx, project.id, number, found, glust_uuid.v7(), glust_uuid.v7())
+    })
+    |> storage,
+  )
+  Ok(Discovered(made: made, too_common: discovery.too_common, more: discovery.more))
+}
+
+pub fn find_opportunity(db: Connection, project: Project, reference: String) -> Result(Opportunity, Failure) {
+  use r <- then(opportunity.parse_reference(reference) |> usage_error)
+  store.get_opportunity(db, project.id, r) |> refused
+}
+
+/// A project's opportunities; `status` a code or "" for all; `about` an
+/// artifact reference or "" for all.
+pub fn list_opportunities(db: Connection, project: Project, status: String, about: String) -> Result(List(Opportunity), Failure) {
+  use wanted <- then(case string.trim(status) {
+    "" -> Ok("")
+    code -> opportunity.parse_status(code) |> usage_error |> then(fn(s) { Ok(opportunity.status_code(s)) })
+  })
+  use artifact_id <- then(case string.trim(about) {
+    "" -> Ok("")
+    reference -> find(db, project, reference) |> then(fn(a) { Ok(a.id) })
+  })
+  store.list_opportunities(db, project.id, wanted, artifact_id) |> storage
+}
+
+fn decide_opportunity(
+  db: Connection,
+  project: Project,
+  reference: String,
+  decide: fn(Opportunity) -> Result(#(Opportunity, DomainEvent), String),
+) -> Result(Opportunity, Failure) {
+  use o <- then(find_opportunity(db, project, reference))
+  use #(next, evt) <- then(case decide(o) {
+    Ok(done) -> Ok(done)
+    Error(message) ->
+      case string.contains(message, "needs a reason") || string.contains(message, "longer than") {
+        True -> Error(Usage(message))
+        False -> Error(Refused(message))
+      }
+  })
+  store.save_opportunity(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+}
+
+/// Accept an opportunity, with an optional note. Nothing is linked: the
+/// next step stays the author's.
+pub fn accept_opportunity(db: Connection, project: Project, reference: String, note: String, ctx: Context) -> Result(Opportunity, Failure) {
+  decide_opportunity(db, project, reference, fn(o) { opportunity.accept(ctx, o, note, glust_uuid.v7()) })
+}
+
+/// Dismiss an opportunity, with a reason. It stays listed, and the pair is
+/// not found again.
+pub fn dismiss_opportunity(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Opportunity, Failure) {
+  decide_opportunity(db, project, reference, fn(o) { opportunity.dismiss(ctx, o, reason, glust_uuid.v7()) })
+}
+
+/// One line for an opportunity: alias, status, score and the pair.
+pub fn opportunity_line(o: Opportunity) -> String {
+  opportunity.alias(o)
+  <> "  "
+  <> string.pad_end(opportunity.status_code(o.status), 9, " ")
+  <> " score "
+  <> int.to_string(o.score)
+  <> "  "
+  <> o.first.alias
+  <> " + "
+  <> o.second.alias
+  <> "  ("
+  <> string.join(list.map(o.bases, fn(b) { opportunity.mechanism_code(b.mechanism) }), ", ")
   <> ")"
 }
