@@ -20,8 +20,10 @@ import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
 import nabokov_core/json
 import nabokov_core/kinds
 import nabokov_core/link.{type Link, Link}
+import nabokov_core/relationship.{type Relationship}
 import nabokov_core/source.{type Source, Source}
 import nabokov_core/span.{type Span, Span}
+import nabokov_core/world
 
 pub type Project {
   Project(id: String, name: String, created_at: String)
@@ -2458,5 +2460,337 @@ fn names_of(db: Connection, entity_id: String) -> Result(List(entity.Name), Stri
           _ -> Error("unexpected row in entity names")
         }
       })
+  }
+}
+
+// Relationships between entities (N8.2) ----------------------------------------
+
+/// Record a relationship and, in the same transaction, save the
+/// relationships it changes (the one it supersedes), each with its event.
+pub fn create_relationship(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Relationship, DomainEvent), String),
+  then: fn(Relationship) -> Result(List(#(Relationship, DomainEvent)), String),
+) -> Result(Relationship, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case
+        glust_sqlite.query(tx, "SELECT last_relationship_number FROM counters WHERE project_id = ?", [
+          Text(project_id),
+        ])
+      {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(r, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_relationship_number = ? WHERE project_id = ?", [
+                  Int(r.number),
+                  Text(project_id),
+                ]),
+              )
+              let #(from, from_low) = period_values(r.valid_from, True)
+              let #(to, to_high) = period_values(r.valid_to, False)
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO relationships (id, project_id, number, subject_id, predicate, object_id, direction, context, valid_from, valid_from_low, valid_to, valid_to_high, world, status, confidence, superseded_by, revision, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(r.id),
+                    Text(r.project_id),
+                    Int(r.number),
+                    Text(r.subject),
+                    Text(r.predicate),
+                    Text(r.object),
+                    Text(relationship.direction_code(r.direction)),
+                    Text(r.context),
+                    from,
+                    from_low,
+                    to,
+                    to_high,
+                    Text(world.code(r.world)),
+                    Text(kinds.epistemic_code(r.status)),
+                    maybe_int(r.confidence),
+                    maybe_text(r.superseded_by),
+                    Int(r.revision),
+                    Text(r.created_by),
+                    Text(r.created_at),
+                    Text(r.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(insert_evidence(tx, r))
+              use _ <- sql_then(append(tx, evt))
+              case then(r) {
+                Error(message) -> Error(SqlError(message))
+                Ok(updates) -> {
+                  use _ <- sql_then(
+                    list.fold(updates, Ok(Nil), fn(done, pair) {
+                      use _ <- sql_then(done)
+                      update_relationship(tx, pair.0, pair.1)
+                    }),
+                  )
+                  Ok(r)
+                }
+              }
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(r) -> Ok(r)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a changed relationship and its event.
+pub fn save_relationship(db: Connection, r: Relationship, evt: DomainEvent) -> Result(Nil, String) {
+  case glust_sqlite.transaction(db, fn(tx) { update_relationship(tx, r, evt) }) {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn update_relationship(tx: Connection, r: Relationship, evt: DomainEvent) -> Result(Nil, glust_sqlite.SqlError) {
+  let #(from, from_low) = period_values(r.valid_from, True)
+  let #(to, to_high) = period_values(r.valid_to, False)
+  use _ <- sql_then(
+    glust_sqlite.execute(
+      tx,
+      "UPDATE relationships SET direction = ?, context = ?, valid_from = ?, valid_from_low = ?, valid_to = ?, valid_to_high = ?, status = ?, confidence = ?, superseded_by = ?, revision = ?, updated_at = ? WHERE id = ?",
+      [
+        Text(relationship.direction_code(r.direction)),
+        Text(r.context),
+        from,
+        from_low,
+        to,
+        to_high,
+        Text(kinds.epistemic_code(r.status)),
+        maybe_int(r.confidence),
+        maybe_text(r.superseded_by),
+        Int(r.revision),
+        Text(r.updated_at),
+        Text(r.id),
+      ],
+    ),
+  )
+  use _ <- sql_then(
+    glust_sqlite.execute(tx, "DELETE FROM relationship_evidence WHERE relationship_id = ?", [Text(r.id)]),
+  )
+  use _ <- sql_then(insert_evidence(tx, r))
+  append(tx, evt) |> result_nil_sql
+}
+
+fn insert_evidence(tx: Connection, r: Relationship) -> Result(Nil, glust_sqlite.SqlError) {
+  list.index_fold(r.evidence, Ok(Nil), fn(done, e, i) {
+    use _ <- sql_then(done)
+    let #(artifact_id, source_id) = case e.kind {
+      relationship.ArtifactEvidence -> #(Text(e.id), Null)
+      relationship.SourceEvidence -> #(Null, Text(e.id))
+    }
+    glust_sqlite.execute(
+      tx,
+      "INSERT INTO relationship_evidence (relationship_id, position, artifact_id, source_id) VALUES (?, ?, ?, ?)",
+      [Text(r.id), Int(i + 1), artifact_id, source_id],
+    )
+    |> result_nil_sql
+  })
+}
+
+/// A valid time as stored: the author's text and its lower bound (for a
+/// start) or upper bound (for an end).
+fn period_values(date: Option(dates.FuzzyDate), start: Bool) -> #(Value, Value) {
+  case date {
+    None -> #(Null, Null)
+    Some(d) -> {
+      let #(low, high) = dates.bounds(d)
+      #(Text(dates.to_code(d)), case start {
+        True -> Text(low)
+        False -> Text(high)
+      })
+    }
+  }
+}
+
+fn maybe_int(value: Option(Int)) -> Value {
+  case value {
+    Some(n) -> Int(n)
+    None -> Null
+  }
+}
+
+const relationship_columns = "id, project_id, number, subject_id, predicate, object_id, direction, context, valid_from, valid_to, world, status, confidence, superseded_by, revision, created_by, created_at, updated_at"
+
+pub fn get_relationship(db: Connection, project_id: String, reference: Reference) -> Result(Relationship, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), relationship.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> relationship_columns <> " FROM relationships WHERE project_id = ? AND " <> where,
+      [Text(project_id), key],
+    )
+  {
+    Ok([row]) -> relationship_of_row(db, row)
+    Ok(_) -> Error("no relationship " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// What `list_relationships` keeps.
+pub type RelationshipFilter {
+  RelationshipFilter(
+    /// Relationships this entity is in, as subject or object.
+    entity_id: Option(String),
+    /// A stored world code.
+    world: Option(String),
+    /// Relationships that hold at some time: its lower and upper bounds.
+    at: Option(#(String, String)),
+    /// Keep superseded relationships too.
+    superseded: Bool,
+  )
+}
+
+pub fn list_relationships(
+  db: Connection,
+  project_id: String,
+  filter: RelationshipFilter,
+) -> Result(List(Relationship), String) {
+  let parts = [
+    #("project_id = ?", [Text(project_id)]),
+    ..list.flatten([
+      case filter.entity_id {
+        Some(id) -> [#("(subject_id = ? OR object_id = ?)", [Text(id), Text(id)])]
+        None -> []
+      },
+      case filter.world {
+        Some(w) -> [#("world = ?", [Text(w)])]
+        None -> []
+      },
+      case filter.at {
+        Some(#(low, high)) -> [
+          #("(valid_from_low IS NULL OR valid_from_low <= ?) AND (valid_to_high IS NULL OR valid_to_high >= ?)", [
+            Text(high),
+            Text(low),
+          ]),
+        ]
+        None -> []
+      },
+      case filter.superseded {
+        True -> []
+        False -> [#("superseded_by IS NULL", [])]
+      },
+    ])
+  ]
+  let sql =
+    "SELECT " <> relationship_columns <> " FROM relationships WHERE "
+    <> string.join(list.map(parts, fn(p) { p.0 }), " AND ")
+    <> " ORDER BY number"
+  case glust_sqlite.query(db, sql, list.flat_map(parts, fn(p) { p.1 })) {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> list.try_map(rows, fn(row) { relationship_of_row(db, row) })
+  }
+}
+
+fn relationship_of_row(db: Connection, row: List(Value)) -> Result(Relationship, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(subject),
+      Text(predicate),
+      Text(object),
+      Text(direction),
+      Text(context),
+      valid_from,
+      valid_to,
+      Text(world_code),
+      Text(status),
+      confidence,
+      superseded_by,
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] -> {
+      let parsed = {
+        use d <- result_then(relationship.parse_direction(direction))
+        use w <- result_then(world.from_code(world_code))
+        use s <- result_then(kinds.parse_epistemic(status))
+        use from <- result_then(stored_date(valid_from))
+        use to <- result_then(stored_date(valid_to))
+        use evidence <- result_then(evidence_of(db, id))
+        Ok(relationship.Relationship(
+          id: id,
+          project_id: project_id,
+          number: number,
+          subject: subject,
+          predicate: predicate,
+          object: object,
+          direction: d,
+          context: context,
+          valid_from: from,
+          valid_to: to,
+          world: w,
+          status: s,
+          evidence: evidence,
+          confidence: case confidence {
+            Int(n) -> Some(n)
+            _ -> None
+          },
+          superseded_by: optional_text(superseded_by),
+          revision: revision,
+          created_by: created_by,
+          created_at: created_at,
+          updated_at: updated_at,
+        ))
+      }
+      parsed
+    }
+    _ -> Error("unexpected row in relationships")
+  }
+}
+
+fn stored_date(value: Value) -> Result(Option(dates.FuzzyDate), String) {
+  case value {
+    Text(code) ->
+      case dates.parse(code) {
+        Ok(d) -> Ok(Some(d))
+        Error(message) -> Error(message)
+      }
+    _ -> Ok(None)
+  }
+}
+
+fn evidence_of(db: Connection, relationship_id: String) -> Result(List(relationship.Evidence), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT artifact_id, source_id FROM relationship_evidence WHERE relationship_id = ? ORDER BY position",
+      [Text(relationship_id)],
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) ->
+      list.try_map(rows, fn(row) {
+        case row {
+          [Text(a), Null] -> Ok(relationship.Evidence(relationship.ArtifactEvidence, a))
+          [Null, Text(s)] -> Ok(relationship.Evidence(relationship.SourceEvidence, s))
+          _ -> Error("unexpected row in relationship_evidence")
+        }
+      })
+  }
+}
+
+fn result_then(r: Result(a, String), next: fn(a) -> Result(b, String)) -> Result(b, String) {
+  case r {
+    Ok(v) -> next(v)
+    Error(e) -> Error(e)
   }
 }

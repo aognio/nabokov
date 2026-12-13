@@ -23,6 +23,10 @@ import nabokov_core/diff
 import nabokov_core/entity.{type Entity}
 import nabokov_core/export
 import nabokov_core/replay
+import nabokov_core/relationship.{type Relationship}
+import nabokov_core/flatyaml
+import nabokov_core/dates
+import nabokov_core/world
 import nabokov_core/conversation.{type Format, type Imported, type Parsed}
 import nabokov_core/event.{type Context, type DomainEvent, Context}
 import nabokov_core/filter.{type Filter}
@@ -1761,4 +1765,507 @@ pub fn entity_view(db: Connection, project: Project, e: Entity) -> Result(json.J
 /// One line for an entity: alias, kind, reality and name.
 pub fn entity_line(e: Entity) -> String {
   entity.alias(e) <> "  " <> entity.kind_code(e.kind) <> "  " <> entity.reality_code(e.reality) <> "  " <> e.name
+}
+
+// Relationships between entities (N8.2; FR-ENT-005, FR-ENT-006) ---------------
+
+/// What the command line, MCP or a YAML file gives: references and codes
+/// as typed. Empty text means "not given".
+pub type RelationshipAsk {
+  RelationshipAsk(
+    subject: String,
+    predicate: String,
+    object: String,
+    /// "", one_way or mutual.
+    direction: String,
+    context: String,
+    valid_from: String,
+    valid_to: String,
+    /// "" means real when both entities are real, else fictional.
+    world: String,
+    /// "" means unverified.
+    status: String,
+    /// Artifact references (NOT-000184) or source references (SRC-000032).
+    evidence: List(String),
+    /// "" or a whole percent.
+    confidence: String,
+    supersedes: String,
+  )
+}
+
+pub fn empty_relationship_ask() -> RelationshipAsk {
+  RelationshipAsk("", "", "", "", "", "", "", "", "", [], "", "")
+}
+
+/// Turn an ask into a draft the core can check, resolving every reference.
+fn relationship_draft(db: Connection, project: Project, ask: RelationshipAsk) -> Result(relationship.Draft, Failure) {
+  use subject <- then(required_ref(ask.subject, "a subject") |> then(fn(r) { find_entity(db, project, r) }))
+  use object <- then(required_ref(ask.object, "an object") |> then(fn(r) { find_entity(db, project, r) }))
+  use direction <- then(case ask.direction {
+    "" -> Ok(relationship.OneWay)
+    d -> relationship.parse_direction(d) |> usage_error
+  })
+  use #(w, believer) <- then(case string.trim(ask.world) {
+    "" ->
+      case subject.reality, object.reality {
+        entity.Real, entity.Real -> Ok(#(world.RealWorld, None))
+        _, _ -> Ok(#(world.Fiction, None))
+      }
+    typed ->
+      case world.parse(typed) {
+        Error(message) -> Error(Usage(message))
+        Ok(world.Plain(w)) -> Ok(#(w, None))
+        Ok(world.BeliefOfReference(holder)) ->
+          find_entity(db, project, holder) |> then(fn(h) { Ok(#(world.BeliefOf(h.id), Some(h))) })
+      }
+  })
+  use status <- then(case ask.status {
+    "" -> Ok(kinds.Unverified)
+    code -> kinds.parse_epistemic(code) |> usage_error
+  })
+  use from <- then(optional_date(ask.valid_from, "valid from"))
+  use to <- then(optional_date(ask.valid_to, "valid to"))
+  use evidence <- then(list.try_map(ask.evidence, fn(r) { find_evidence(db, project, r) }))
+  use confidence <- then(parse_confidence(ask.confidence))
+  Ok(relationship.Draft(
+    subject: subject,
+    predicate: ask.predicate,
+    object: object,
+    direction: direction,
+    context: ask.context,
+    valid_from: from,
+    valid_to: to,
+    world: w,
+    believer: believer,
+    status: status,
+    evidence: evidence,
+    confidence: confidence,
+  ))
+}
+
+fn required_ref(value: String, what: String) -> Result(String, Failure) {
+  case string.trim(value) {
+    "" -> Error(Usage("a relationship needs " <> what))
+    v -> Ok(v)
+  }
+}
+
+fn optional_date(value: String, what: String) -> Result(Option(dates.FuzzyDate), Failure) {
+  case string.trim(value) {
+    "" -> Ok(None)
+    v ->
+      case dates.parse(v) {
+        Ok(d) -> Ok(Some(d))
+        Error(message) -> Error(Usage(what <> ": " <> message))
+      }
+  }
+}
+
+pub fn parse_confidence(value: String) -> Result(Option(Int), Failure) {
+  let v = string.trim(value)
+  let digits = case string.ends_with(v, "%") {
+    True -> string.trim(string.drop_end(v, 1))
+    False -> v
+  }
+  case v, int.parse(digits) {
+    "", _ -> Ok(None)
+    _, Ok(n) if n >= 0 && n <= 100 -> Ok(Some(n))
+    _, _ -> Error(Usage("confidence is a whole percent from 0 to 100: " <> value))
+  }
+}
+
+/// Evidence is a source when it says SRC, else an artifact. A machine id is
+/// looked up as an artifact first, then as a source.
+pub fn find_evidence(db: Connection, project: Project, reference: String) -> Result(relationship.Evidence, Failure) {
+  let r = string.trim(reference)
+  case string.starts_with(string.uppercase(r), source.prefix <> "-"), ids.is_uuid(r) {
+    True, _ -> find_source(db, project, r) |> then(fn(s) { Ok(relationship.Evidence(relationship.SourceEvidence, s.id)) })
+    False, False -> find(db, project, r) |> then(fn(a) { Ok(relationship.Evidence(relationship.ArtifactEvidence, a.id)) })
+    False, True ->
+      case find(db, project, r) {
+        Ok(a) -> Ok(relationship.Evidence(relationship.ArtifactEvidence, a.id))
+        Error(_) ->
+          find_source(db, project, r) |> then(fn(s) { Ok(relationship.Evidence(relationship.SourceEvidence, s.id)) })
+      }
+  }
+}
+
+pub fn record_relationship(
+  db: Connection,
+  project: Project,
+  ask: RelationshipAsk,
+  ctx: Context,
+) -> Result(Relationship, Failure) {
+  use draft <- then(relationship_draft(db, project, ask))
+  use old <- then(case string.trim(ask.supersedes) {
+    "" -> Ok(None)
+    r -> find_relationship(db, project, r) |> then(fn(found) { Ok(Some(found)) })
+  })
+  let id = glust_uuid.v7()
+  let event_id = glust_uuid.v7()
+  let supersede_event = glust_uuid.v7()
+  // Check everything with a placeholder number, so that a refusal is a
+  // usage error and not a failed transaction.
+  use trial <- then(relationship.create(ctx, project.id, 1, draft, id, event_id) |> usage_error)
+  use _ <- then(case old {
+    Some(o) -> relationship.supersede(ctx, o, trial.0, supersede_event) |> refused
+    None -> Ok(#(trial.0, trial.1))
+  })
+  let outcome =
+    store.create_relationship(
+      db,
+      project.id,
+      fn(number) { relationship.create(ctx, project.id, number, draft, id, event_id) },
+      fn(made) {
+        case old {
+          None -> Ok([])
+          Some(o) ->
+            case relationship.supersede(ctx, o, made, supersede_event) {
+              Ok(pair) -> Ok([pair])
+              Error(message) -> Error(message)
+            }
+        }
+      },
+    )
+  case outcome {
+    Ok(made) -> Ok(made)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Find a relationship by `REL-000001`, `1` or its id.
+pub fn find_relationship(db: Connection, project: Project, reference: String) -> Result(Relationship, Failure) {
+  case relationship.parse_reference(reference) {
+    Error(message) -> Error(Usage(message))
+    Ok(r) ->
+      case store.get_relationship(db, project.id, r) {
+        Ok(found) -> Ok(found)
+        Error(message) -> Error(Refused(message))
+      }
+  }
+}
+
+/// What a `relation change` asks for. Empty text means "leave as is";
+/// `clear_*` empties an optional field.
+pub type RelationshipChange {
+  RelationshipChange(
+    status: String,
+    context: Option(String),
+    valid_from: String,
+    clear_valid_from: Bool,
+    valid_to: String,
+    clear_valid_to: Bool,
+    confidence: String,
+    clear_confidence: Bool,
+    direction: String,
+    add_evidence: List(String),
+    remove_evidence: List(String),
+  )
+}
+
+pub fn change_relationship(
+  db: Connection,
+  project: Project,
+  reference: String,
+  ask: RelationshipChange,
+  ctx: Context,
+) -> Result(Relationship, Failure) {
+  use r <- then(find_relationship(db, project, reference))
+  use status <- then(case ask.status {
+    "" -> Ok([])
+    code -> kinds.parse_epistemic(code) |> usage_error |> then(fn(s) { Ok([relationship.SetStatus(s)]) })
+  })
+  use from <- then(date_change(ask.valid_from, ask.clear_valid_from, "valid from", relationship.SetValidFrom))
+  use to <- then(date_change(ask.valid_to, ask.clear_valid_to, "valid to", relationship.SetValidTo))
+  use confidence <- then(case ask.clear_confidence, ask.confidence {
+    True, "" -> Ok([relationship.SetConfidence(None)])
+    True, _ -> Error(Usage("give --confidence or --no-confidence, not both"))
+    False, "" -> Ok([])
+    False, c -> parse_confidence(c) |> then(fn(n) { Ok([relationship.SetConfidence(n)]) })
+  })
+  use direction <- then(case ask.direction {
+    "" -> Ok([])
+    d -> relationship.parse_direction(d) |> usage_error |> then(fn(d) { Ok([relationship.SetDirection(d)]) })
+  })
+  use added <- then(
+    list.try_map(ask.add_evidence, fn(e) { find_evidence(db, project, e) |> then(fn(e) { Ok(relationship.AddEvidence(e)) }) }),
+  )
+  use removed <- then(
+    list.try_map(ask.remove_evidence, fn(e) {
+      find_evidence(db, project, e) |> then(fn(e) { Ok(relationship.RemoveEvidence(e)) })
+    }),
+  )
+  let context = case ask.context {
+    Some(t) -> [relationship.SetContext(t)]
+    None -> []
+  }
+  let changes = list.flatten([status, context, from, to, confidence, direction, added, removed])
+  use _ <- then(case changes {
+    [] -> Error(Usage("say what to change (see nabokov help)"))
+    _ -> Ok(Nil)
+  })
+  use #(changed, evt) <- then(relationship.change(ctx, r, changes, glust_uuid.v7()) |> refused)
+  case store.save_relationship(db, changed, evt) {
+    Ok(_) -> Ok(changed)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+fn date_change(
+  value: String,
+  clear: Bool,
+  what: String,
+  make: fn(Option(dates.FuzzyDate)) -> relationship.Change,
+) -> Result(List(relationship.Change), Failure) {
+  case clear, string.trim(value) {
+    True, "" -> Ok([make(None)])
+    True, _ -> Error(Usage("give a " <> what <> " date or clear it, not both"))
+    False, "" -> Ok([])
+    False, v -> optional_date(v, what) |> then(fn(d) { Ok([make(d)]) })
+  }
+}
+
+/// Which relationships to list. Empty text means "any".
+pub type RelationshipQuery {
+  RelationshipQuery(entity: String, world: String, at: String, superseded: Bool)
+}
+
+pub fn list_relationships(
+  db: Connection,
+  project: Project,
+  q: RelationshipQuery,
+) -> Result(List(Relationship), Failure) {
+  use entity_id <- then(case string.trim(q.entity) {
+    "" -> Ok(None)
+    r -> find_entity(db, project, r) |> then(fn(e) { Ok(Some(e.id)) })
+  })
+  use w <- then(case string.trim(q.world) {
+    "" -> Ok(None)
+    typed ->
+      case world.parse(typed) {
+        Error(message) -> Error(Usage(message))
+        Ok(world.Plain(w)) -> Ok(Some(world.code(w)))
+        Ok(world.BeliefOfReference(holder)) ->
+          find_entity(db, project, holder) |> then(fn(h) { Ok(Some(world.code(world.BeliefOf(h.id)))) })
+      }
+  })
+  use at <- then(optional_date(q.at, "at") |> then(fn(d) { Ok(option.map(d, dates.bounds)) }))
+  case store.list_relationships(db, project.id, store.RelationshipFilter(entity_id, w, at, q.superseded)) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  }
+}
+
+/// Record every relationship in a flat YAML file (spec §14.2). All are
+/// checked before any is saved; keys other than the known ones are refused.
+pub fn import_relationships_yaml(
+  db: Connection,
+  project: Project,
+  input: String,
+  ctx: Context,
+) -> Result(List(Relationship), Failure) {
+  use records <- then(flatyaml.parse(input) |> usage_error)
+  use asks <- then(list.try_map(records, ask_of_record))
+  use _ <- then(case asks {
+    [] -> Error(Usage("the file has no relationship in it"))
+    _ -> Ok(Nil)
+  })
+  use _ <- then(
+    list.try_map(asks, fn(ask) {
+      use d <- then(relationship_draft(db, project, ask))
+      relationship.create(ctx, project.id, 1, d, "check", "check") |> usage_error
+    }),
+  )
+  list.try_map(asks, fn(ask) { record_relationship(db, project, ask, ctx) })
+}
+
+const yaml_keys = [
+  "subject", "predicate", "object", "direction", "world", "valid_from", "valid_to", "status", "evidence",
+  "confidence", "context", "supersedes",
+]
+
+fn ask_of_record(record: flatyaml.Record) -> Result(RelationshipAsk, Failure) {
+  case list.find(record, fn(pair) { !list.contains(yaml_keys, pair.0) }) {
+    Ok(pair) -> Error(Usage("unknown key " <> pair.0 <> " (known: " <> string.join(yaml_keys, ", ") <> ")"))
+    Error(Nil) -> {
+      let text = fn(key) {
+        case flatyaml.text_of(record, key) {
+          Ok(v) -> v
+          Error(Nil) -> ""
+        }
+      }
+      case list.find(yaml_keys, fn(k) { k != "evidence" && is_items(record, k) }) {
+        Ok(key) -> Error(Usage(key <> " is a single value, not a list"))
+        Error(Nil) ->
+          Ok(RelationshipAsk(
+            subject: text("subject"),
+            predicate: text("predicate"),
+            object: text("object"),
+            direction: text("direction"),
+            context: text("context"),
+            valid_from: text("valid_from"),
+            valid_to: text("valid_to"),
+            world: text("world"),
+            status: text("status"),
+            evidence: flatyaml.items_of(record, "evidence"),
+            confidence: text("confidence"),
+            supersedes: text("supersedes"),
+          ))
+      }
+    }
+  }
+}
+
+fn is_items(record: flatyaml.Record, key: String) -> Bool {
+  case list.key_find(record, key) {
+    Ok(flatyaml.Items(_)) -> True
+    _ -> False
+  }
+}
+
+/// The relationship as flat YAML, in the order of spec §14.2, with
+/// readable references. Fields at their defaults are left out, so the
+/// spec's example reads back as written.
+pub fn relationship_yaml(db: Connection, project: Project, r: Relationship) -> Result(String, Failure) {
+  use names <- then(relationship_names(db, project, r))
+  let RelationshipNames(subject, object, world_shown, evidence, superseded_by) = names
+  let optional = fn(key, value) {
+    case value {
+      "" -> []
+      v -> [#(key, flatyaml.Scalar(v))]
+    }
+  }
+  let record =
+    list.flatten([
+      [
+        #("subject", flatyaml.Scalar(entity.alias(subject))),
+        #("predicate", flatyaml.Scalar(r.predicate)),
+        #("object", flatyaml.Scalar(entity.alias(object))),
+      ],
+      case r.direction {
+        relationship.Mutual -> [#("direction", flatyaml.Scalar("mutual"))]
+        relationship.OneWay -> []
+      },
+      [#("world", flatyaml.Scalar(world_shown))],
+      optional("valid_from", option.map(r.valid_from, dates.to_code) |> option.unwrap("")),
+      optional("valid_to", option.map(r.valid_to, dates.to_code) |> option.unwrap("")),
+      [#("status", flatyaml.Scalar(kinds.epistemic_code(r.status)))],
+      case evidence {
+        [] -> []
+        _ -> [#("evidence", flatyaml.Items(list.map(evidence, fn(e) { e.1 })))]
+      },
+      optional("confidence", option.map(r.confidence, int.to_string) |> option.unwrap("")),
+      optional("context", r.context),
+      optional("superseded_by", superseded_by),
+    ])
+  Ok(flatyaml.render(record))
+}
+
+type RelationshipNames {
+  RelationshipNames(
+    subject: Entity,
+    object: Entity,
+    /// The world, with a belief holder by alias.
+    world: String,
+    /// Each piece of evidence: kind code and alias.
+    evidence: List(#(String, String)),
+    /// The alias of the replacing relationship, or "".
+    superseded_by: String,
+  )
+}
+
+fn relationship_names(db: Connection, project: Project, r: Relationship) -> Result(RelationshipNames, Failure) {
+  use subject <- then(find_entity(db, project, r.subject))
+  use object <- then(find_entity(db, project, r.object))
+  use world_shown <- then(case r.world {
+    world.BeliefOf(id) -> find_entity(db, project, id) |> then(fn(h) { Ok("belief:" <> entity.alias(h)) })
+    w -> Ok(world.code(w))
+  })
+  use evidence <- then(
+    list.try_map(r.evidence, fn(e) {
+      case e.kind {
+        relationship.ArtifactEvidence -> find(db, project, e.id) |> then(fn(a) { Ok(#("artifact", artifact.alias(a))) })
+        relationship.SourceEvidence -> find_source(db, project, e.id) |> then(fn(s) { Ok(#("source", source.alias(s))) })
+      }
+    }),
+  )
+  use superseded_by <- then(case r.superseded_by {
+    None -> Ok("")
+    Some(id) -> find_relationship(db, project, id) |> then(fn(n) { Ok(relationship.alias(n)) })
+  })
+  Ok(RelationshipNames(subject, object, world_shown, evidence, superseded_by))
+}
+
+/// The relationship for `--json` and MCP: its stored fields plus readable
+/// names for the entities, the world and the evidence.
+pub fn relationship_view(db: Connection, project: Project, r: Relationship) -> Result(json.Json, Failure) {
+  use names <- then(relationship_names(db, project, r))
+  let assert json.JObject(fields) = relationship.snapshot(r)
+  let side = fn(e: Entity) {
+    json.JObject([
+      #("entity_id", json.JString(e.id)),
+      #("alias", json.JString(entity.alias(e))),
+      #("name", json.JString(e.name)),
+    ])
+  }
+  let evidence =
+    list.map(list.zip(r.evidence, names.evidence), fn(pair) {
+      json.JObject([
+        #("kind", json.JString({ pair.1 }.0)),
+        #("id", json.JString({ pair.0 }.id)),
+        #("alias", json.JString({ pair.1 }.1)),
+      ])
+    })
+  let replaced = list.map(fields, fn(f) {
+    case f.0 {
+      "evidence" -> #("evidence", json.JArray(evidence))
+      _ -> f
+    }
+  })
+  Ok(json.JObject(
+    list.append(replaced, [
+      #("subject_entity", side(names.subject)),
+      #("object_entity", side(names.object)),
+      #("world_shown", json.JString(names.world)),
+    ]),
+  ))
+}
+
+/// One line: alias, subject, predicate, object, world, status and time.
+pub fn relationship_line(db: Connection, project: Project, r: Relationship) -> Result(String, Failure) {
+  use names <- then(relationship_names(db, project, r))
+  let arrow = case r.direction {
+    relationship.OneWay -> " " <> r.predicate <> " "
+    relationship.Mutual -> " " <> r.predicate <> " (mutual) "
+  }
+  let period = case r.valid_from, r.valid_to {
+    None, None -> ""
+    from, to ->
+      "  "
+      <> option.unwrap(option.map(from, dates.to_code), "")
+      <> ".."
+      <> option.unwrap(option.map(to, dates.to_code), "")
+  }
+  let superseded = case names.superseded_by {
+    "" -> ""
+    by -> "  superseded by " <> by
+  }
+  Ok(
+    relationship.alias(r)
+    <> "  "
+    <> entity.alias(names.subject)
+    <> " "
+    <> names.subject.name
+    <> arrow
+    <> entity.alias(names.object)
+    <> " "
+    <> names.object.name
+    <> "  ["
+    <> names.world
+    <> ", "
+    <> kinds.epistemic_code(r.status)
+    <> "]"
+    <> period
+    <> superseded,
+  )
 }

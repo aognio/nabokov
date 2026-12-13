@@ -30,6 +30,8 @@ DESCRIPTIONS = {
     "entities": "Entities of the codex: people, characters, places, organizations and ideas, each real or fictional, numbered per project in their own series (FR-ENT-001, FR-ENT-002). `based_on` links a fictional entity to the real one it is based on; the two are never merged. `folded` is the name as compared: lower case, spaces squashed.",
     "entity_names": "Other names of an entity: aliases, historical names and external ids, in the order they were added, all searchable (FR-ENT-003).",
     "entity_mentions": "Which artifacts mention which entities (FR-ENT-004). `via` says how: who attached it (`author` or `agent:NAME`), or `tag:<facet>:<value>` for a promoted tag.",
+    "relationships": "Relationships between entities (FR-ENT-005, FR-ENT-006): subject, predicate, object, one-way or mutual, the world where it holds (`real`, `fictional`, `reader`, `belief:<entity id>`, `possible:<name>`), valid time as typed plus its lower and upper bounds for `--at`, epistemic status and an optional confidence in whole percent. A replaced relationship keeps its row and names its replacement in `superseded_by`.",
+    "relationship_evidence": "The evidence for a relationship, by position: each row is an artifact or a source, never both.",
     "composition_items": "The artifacts in a composition, by position. An item either follows the artifact's latest revision (`pinned_revision` is null) or shows a pinned one.",
     "artifact_search": "Full-text index (SQLite FTS5) of artifact titles and text. It is written in the same transaction as the artifact.",
     "artifact_search_rows": "Which index row belongs to each artifact, so a new revision replaces its row by rowid. `doctor` checks that every artifact has exactly one row.",

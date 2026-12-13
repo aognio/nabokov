@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 12. The migrations, in order:
+Schema version 13. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -28,6 +28,7 @@ Schema version 12. The migrations, in order:
 | 10 | indexes for large projects |
 | 11 | where each artifact is in the search index |
 | 12 | entities |
+| 13 | relationships |
 
 ## Tables
 
@@ -59,7 +60,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -368,6 +369,57 @@ CREATE TABLE entity_mentions (
   PRIMARY KEY (entity_id, artifact_id)
 );
 CREATE INDEX entity_mentions_artifact ON entity_mentions(artifact_id);
+```
+
+### `relationships`
+
+Relationships between entities (FR-ENT-005, FR-ENT-006): subject, predicate, object, one-way or mutual, the world where it holds (`real`, `fictional`, `reader`, `belief:<entity id>`, `possible:<name>`), valid time as typed plus its lower and upper bounds for `--at`, epistemic status and an optional confidence in whole percent. A replaced relationship keeps its row and names its replacement in `superseded_by`.
+
+```sql
+CREATE TABLE relationships (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  subject_id TEXT NOT NULL REFERENCES entities(id),
+  predicate TEXT NOT NULL CHECK (length(predicate) > 0),
+  object_id TEXT NOT NULL REFERENCES entities(id),
+  direction TEXT NOT NULL CHECK (direction IN ('one_way', 'mutual')),
+  context TEXT NOT NULL,
+  valid_from TEXT,
+  valid_from_low TEXT,
+  valid_to TEXT,
+  valid_to_high TEXT,
+  world TEXT NOT NULL CHECK (world IN ('real', 'fictional', 'reader')
+    OR world LIKE 'belief:_%' OR world LIKE 'possible:_%'),
+  status TEXT NOT NULL CHECK (status IN ('unverified', 'hypothetical', 'supported', 'contested',
+    'contradicted', 'author_confirmed', 'fictionally_established')),
+  confidence INTEGER CHECK (confidence BETWEEN 0 AND 100),
+  superseded_by TEXT REFERENCES relationships(id),
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX relationships_subject ON relationships(subject_id);
+CREATE INDEX relationships_object ON relationships(object_id);
+```
+
+### `relationship_evidence`
+
+The evidence for a relationship, by position: each row is an artifact or a source, never both.
+
+```sql
+CREATE TABLE relationship_evidence (
+  relationship_id TEXT NOT NULL REFERENCES relationships(id),
+  position INTEGER NOT NULL,
+  artifact_id TEXT REFERENCES artifacts(id),
+  source_id TEXT REFERENCES sources(id),
+  CHECK ((artifact_id IS NULL) <> (source_id IS NULL)),
+  PRIMARY KEY (relationship_id, position),
+  UNIQUE (relationship_id, artifact_id),
+  UNIQUE (relationship_id, source_id)
+);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

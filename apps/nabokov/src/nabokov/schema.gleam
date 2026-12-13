@@ -19,6 +19,7 @@ pub fn migrations() -> List(Migration) {
     Migration(10, "indexes for large projects", migration_0010),
     Migration(11, "where each artifact is in the search index", migration_0011),
     Migration(12, "entities", migration_0012),
+    Migration(13, "relationships", migration_0013),
   ]
 }
 
@@ -333,4 +334,49 @@ CREATE TABLE entity_mentions (
   PRIMARY KEY (entity_id, artifact_id)
 );
 CREATE INDEX entity_mentions_artifact ON entity_mentions(artifact_id);
+"
+
+// Relationships between entities (N8.2; FR-ENT-005, FR-ENT-006). Valid
+// times keep the author's text and its lower and upper bounds, so that
+// `relation list --at` can filter in SQL. Evidence is an artifact or a
+// source, never both.
+const migration_0013 = "
+ALTER TABLE counters ADD COLUMN last_relationship_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE relationships (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  subject_id TEXT NOT NULL REFERENCES entities(id),
+  predicate TEXT NOT NULL CHECK (length(predicate) > 0),
+  object_id TEXT NOT NULL REFERENCES entities(id),
+  direction TEXT NOT NULL CHECK (direction IN ('one_way', 'mutual')),
+  context TEXT NOT NULL,
+  valid_from TEXT,
+  valid_from_low TEXT,
+  valid_to TEXT,
+  valid_to_high TEXT,
+  world TEXT NOT NULL CHECK (world IN ('real', 'fictional', 'reader')
+    OR world LIKE 'belief:_%' OR world LIKE 'possible:_%'),
+  status TEXT NOT NULL CHECK (status IN ('unverified', 'hypothetical', 'supported', 'contested',
+    'contradicted', 'author_confirmed', 'fictionally_established')),
+  confidence INTEGER CHECK (confidence BETWEEN 0 AND 100),
+  superseded_by TEXT REFERENCES relationships(id),
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX relationships_subject ON relationships(subject_id);
+CREATE INDEX relationships_object ON relationships(object_id);
+CREATE TABLE relationship_evidence (
+  relationship_id TEXT NOT NULL REFERENCES relationships(id),
+  position INTEGER NOT NULL,
+  artifact_id TEXT REFERENCES artifacts(id),
+  source_id TEXT REFERENCES sources(id),
+  CHECK ((artifact_id IS NULL) <> (source_id IS NULL)),
+  PRIMARY KEY (relationship_id, position),
+  UNIQUE (relationship_id, artifact_id),
+  UNIQUE (relationship_id, source_id)
+);
 "
