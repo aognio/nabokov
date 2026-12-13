@@ -7,6 +7,7 @@
 
 - [Install and build](guide/install.md)
 - [Roadmap](guide/roadmap.md)
+- [Running behind a reverse proxy](guide/behind-a-proxy.md)
 - [Contributing](guide/contributing.md)
 
 # ANNE

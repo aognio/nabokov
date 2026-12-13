@@ -176,6 +176,9 @@ log never holds a token. `nabokov web sessions --log` shows it.
   not stored, which is simpler and keeps them out of the database too.
   With `--read-only`, signing in still works and the novel stays
   unchanged.
+- **N13.6** (done): [Running behind a reverse proxy](../guide/behind-a-proxy.md),
+  a guide for Caddy with Certbot certificates. Putting it on the owner's
+  server is a separate task.
 
 ## Open questions
 
