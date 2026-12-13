@@ -510,6 +510,7 @@ fn run(a: Args) -> Result(String, Failure) {
     ["statement", "get", reference] -> with_project(a, fn(db, project) { get_statement(db, project, reference, a) })
     ["timeline"] -> with_project(a, fn(db, project) { show_timeline(db, project, a) })
     ["contradictions"] -> with_project(a, fn(db, project) { show_contradictions(db, project, a) })
+    ["world", "list"] -> with_project(a, fn(db, project) { list_worlds(db, project, a) })
     ["statement", "list"] -> with_project(a, fn(db, project) { list_statements(db, project, "", a) })
     ["statement", "search", ..words] if words != [] ->
       with_project(a, fn(db, project) { list_statements(db, project, string.join(words, " "), a) })
@@ -630,7 +631,12 @@ Commands:
   relation get REL [--yaml]   relation import FILE   (flat YAML, as in
       spec 14.2; several relationships are separated by ---)
   relation list [--entity ENT] [--world W] [--at DATE] [--all] [--yaml]
-      --at keeps those that hold at that time; --all adds superseded ones
+      [--with-possible]   --at keeps those that hold at that time; --all
+      adds superseded ones
+  world list [--entity ENT] [--json]   the worlds that hold relationships or
+      statements, with counts. Possible worlds (possible:NAME) are
+      experiments: canon views leave them out unless you name one with
+      --world or add --with-possible
   relation change REL [--status S] [--context TEXT] [--from DATE|--no-from]
       [--to DATE|--no-to] [--confidence N|--no-confidence]
       [--direction one_way|mutual] [--add-evidence REF]...
@@ -639,10 +645,10 @@ Commands:
       superseded or rejected
   canon history [--artifact REF]   every canon decision with its reason and
       who made it, and every refused change
-  timeline [--world W] [--entity ENT]   dated artifacts and the periods of
+  timeline [--world W] [--entity ENT] [--with-possible]   dated artifacts and the periods of
       relationships and statements, earliest first; --entity keeps what
       mentions it or is about it
-  contradictions [--world W] [--entity ENT]   statements that cannot all
+  contradictions [--world W] [--entity ENT] [--with-possible]   statements that cannot all
       hold: opposite claims in one world, two values for one predicate
       (may be a conflict), and statements that evidence contradicts
   statement add SUBJECT PREDICATE [OBJECT | --value TEXT] [--not]
@@ -651,7 +657,7 @@ Commands:
       [--supersedes STM]   a fact about an entity in one world; --not says
       it does not hold there. Statements are optional
   statement get STM   statement list [--entity ENT] [--world W] [--at DATE]
-      [--all]   statement search WORDS (in predicates, values, context)
+      [--all] [--with-possible]   statement search WORDS (in predicates, values, context)
   statement change STM [--status S] [--context TEXT] [--from DATE|--no-from]
       [--to DATE|--no-to] [--confidence N|--no-confidence] [--supports REF]...
       [--contradicts REF]... [--remove-evidence REF]...
@@ -2727,7 +2733,7 @@ fn entity_text(db: Connection, project: store.Project, e: Entity, mentions: List
     ]
   }
   let related = case
-    service.list_relationships(db, project, service.RelationshipQuery(entity.alias(e), "", "", False))
+    service.list_relationships(db, project, service.RelationshipQuery(entity.alias(e), "", "", False, False))
   {
     Ok([]) | Error(_) -> []
     Ok(found) -> [
@@ -2741,7 +2747,7 @@ fn entity_text(db: Connection, project: store.Project, e: Entity, mentions: List
     ]
   }
   let stated = case
-    service.list_statements(db, project, service.StatementQuery(entity.alias(e), "", "", "", False))
+    service.list_statements(db, project, service.StatementQuery(entity.alias(e), "", "", "", False, False))
   {
     Ok([]) | Error(_) -> []
     Ok(found) -> [
@@ -2754,7 +2760,22 @@ fn entity_text(db: Connection, project: store.Project, e: Entity, mentions: List
       })
     ]
   }
-  string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, related, stated, ["id: " <> e.id]]), "\n")
+  let possible = case service.world_counts(db, project, entity.alias(e)) {
+    Error(_) -> []
+    Ok(counts) ->
+      case list.filter(counts, fn(c) { c.possible }) {
+        [] -> []
+        found -> [
+          "in possible worlds, left out above: "
+          <> string.join(list.map(found, fn(c) { c.world }), ", ")
+          <> " (see world list and statement list --world NAME)",
+        ]
+      }
+  }
+  string.join(
+    list.flatten([[entity_line(e)], names, base, notes, mentioned, related, stated, possible, ["id: " <> e.id]]),
+    "\n",
+  )
 }
 
 // Relationships (N8.2) --------------------------------------------------------
@@ -2869,6 +2890,7 @@ fn list_relations(db: Connection, project: store.Project, a: Args) -> Result(Str
       world: args.flag_or(a, "world", ""),
       at: args.flag_or(a, "at", ""),
       superseded: args.has(a, "all"),
+      with_possible: args.has(a, "with-possible"),
     )
   case service.list_relationships(db, project, q) {
     Error(f) -> Error(f)
@@ -3023,6 +3045,7 @@ fn list_statements(db: Connection, project: store.Project, words: String, a: Arg
       at: args.flag_or(a, "at", ""),
       text: words,
       superseded: args.has(a, "all"),
+      with_possible: args.has(a, "with-possible"),
     )
   case service.list_statements(db, project, q) {
     Error(f) -> Error(f)
@@ -3159,7 +3182,12 @@ fn canon_history(db: Connection, project: store.Project, a: Args) -> Result(Stri
 
 /// Dated material in time order, of one world or about one entity.
 fn show_timeline(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
-  let q = service.TimelineQuery(world: args.flag_or(a, "world", ""), entity: args.flag_or(a, "entity", ""))
+  let q =
+    service.TimelineQuery(
+      world: args.flag_or(a, "world", ""),
+      entity: args.flag_or(a, "entity", ""),
+      with_possible: args.has(a, "with-possible"),
+    )
   case service.timeline(db, project, q) {
     Error(f) -> Error(f)
     Ok(entries) ->
@@ -3186,8 +3214,26 @@ fn show_timeline(db: Connection, project: store.Project, a: Args) -> Result(Stri
   }
 }
 
+/// The worlds in use, canon worlds first, then the possible ones (N12.1).
+fn list_worlds(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.world_counts(db, project, args.flag_or(a, "entity", "")), args.has(a, "json") {
+    Error(f), _ -> Error(f)
+    Ok(found), True -> Ok(json.to_string(json.JArray(list.map(found, service.world_count_json))))
+    Ok([]), False -> Ok("no relationships or statements yet")
+    Ok(found), False -> Ok(string.join(list.map(found, service.world_count_line), "\n"))
+  }
+}
+
 fn show_contradictions(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
-  case service.contradictions(db, project, args.flag_or(a, "entity", ""), args.flag_or(a, "world", "")) {
+  case
+    service.contradictions(
+      db,
+      project,
+      args.flag_or(a, "entity", ""),
+      args.flag_or(a, "world", ""),
+      args.has(a, "with-possible"),
+    )
+  {
     Error(f) -> Error(f)
     Ok(found) ->
       case args.has(a, "json"), found {

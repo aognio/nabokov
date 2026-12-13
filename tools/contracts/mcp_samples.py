@@ -102,6 +102,7 @@ CALLS = [
     ("relationship_get", "relationship_get", {"project": P, "reference": "REL-000001"}),
     ("relationship_list", "relationship_list", {"project": P, "entity": "CHR-000002", "include_superseded": True}),
     ("relationship_list@world", "relationship_list", {"project": P, "world": "belief:CHR-000002"}),
+    ("relationship_list@possible", "relationship_list", {"project": P, "with_possible": True}),
     ("statement_create", "statement_create", {
         "project": P, "subject": "PER-000001", "predicate": "lived in", "value": "a lighthouse", "world": "real",
         "valid_from": "1990", "valid_to": "2000", "supports": ["SRC-000001"], "contradicts": ["CHR-000005"],
@@ -109,11 +110,17 @@ CALLS = [
     ("statement_create@negated", "statement_create", {
         "project": P, "subject": "CHR-000002", "predicate": "trusts", "object": "PER-000001", "negated": True,
         "world": "belief:CHR-000002"}),
+    ("statement_create@possible", "statement_create", {
+        "project": P, "subject": "PER-000001", "predicate": "born in", "value": "1949",
+        "world": "possible:other-birth"}),
     ("statement_get", "statement_get", {"project": P, "reference": "STM-000001"}),
     ("statement_search", "statement_search", {"project": P, "query": "lighthouse"}),
     ("statement_search@all", "statement_search", {"project": P, "include_superseded": True, "at": "1995"}),
     ("contradictions_list", "contradictions_list", {"project": P}),
     ("contradictions_list@world", "contradictions_list", {"project": P, "world": "belief:CHR-000002"}),
+    ("contradictions_list@possible", "contradictions_list", {"project": P, "with_possible": True}),
+    ("statement_search@possible", "statement_search", {"project": P, "with_possible": True}),
+    ("world_list", "world_list", {"project": P}),
     ("context_build", "context_build", {"project": P, "objective": "Write the ferry scene",
                                         "artifacts": ["SCN-000003"], "depth": 2}),
     ("action_list", "action_list", {}),

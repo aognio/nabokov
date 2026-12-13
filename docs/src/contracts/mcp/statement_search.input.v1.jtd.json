@@ -26,6 +26,12 @@
         "description": "Only this world: real, fictional, reader, belief:ENTITY or possible:NAME."
       }
     },
+    "with_possible": {
+      "type": "boolean",
+      "metadata": {
+        "description": "With no world named, show the possible worlds too; they are left out by default (FR-STM-003). Default false."
+      }
+    },
     "at": {
       "type": "string",
       "metadata": {

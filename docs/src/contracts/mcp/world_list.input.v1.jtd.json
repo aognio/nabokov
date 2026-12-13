@@ -1,0 +1,21 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    }
+  },
+  "optionalProperties": {
+    "entity": {
+      "type": "string",
+      "metadata": {
+        "description": "Only worlds with material about this entity."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `world_list`."
+  }
+}

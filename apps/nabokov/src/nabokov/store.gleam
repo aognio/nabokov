@@ -3075,6 +3075,9 @@ pub type RelationshipFilter {
     entity_id: Option(String),
     /// A stored world code.
     world: Option(String),
+    /// With no world named, keep possible worlds too (FR-STM-003: canon
+    /// views leave them out).
+    possible: Bool,
     /// Relationships that hold at some time: its lower and upper bounds.
     at: Option(#(String, String)),
     /// Keep superseded relationships too.
@@ -3094,9 +3097,10 @@ pub fn list_relationships(
         Some(id) -> [#("(subject_id = ? OR object_id = ?)", [Text(id), Text(id)])]
         None -> []
       },
-      case filter.world {
-        Some(w) -> [#("world = ?", [Text(w)])]
-        None -> []
+      case filter.world, filter.possible {
+        Some(w), _ -> [#("world = ?", [Text(w)])]
+        None, True -> []
+        None, False -> [#("world NOT LIKE 'possible:%'", [])]
       },
       case filter.at {
         Some(#(low, high)) -> [
@@ -3397,6 +3401,9 @@ pub type StatementFilter {
     entity_id: Option(String),
     /// A stored world code.
     world: Option(String),
+    /// With no world named, keep possible worlds too (FR-STM-003: canon
+    /// views leave them out).
+    possible: Bool,
     /// Statements that hold at some time: its lower and upper bounds.
     at: Option(#(String, String)),
     /// Words to find in the predicate, value or context (ASCII letters
@@ -3415,9 +3422,10 @@ pub fn list_statements(db: Connection, project_id: String, filter: StatementFilt
         Some(id) -> [#("(subject_id = ? OR object_id = ?)", [Text(id), Text(id)])]
         None -> []
       },
-      case filter.world {
-        Some(w) -> [#("world = ?", [Text(w)])]
-        None -> []
+      case filter.world, filter.possible {
+        Some(w), _ -> [#("world = ?", [Text(w)])]
+        None, True -> []
+        None, False -> [#("world NOT LIKE 'possible:%'", [])]
       },
       case filter.at {
         Some(#(low, high)) -> [

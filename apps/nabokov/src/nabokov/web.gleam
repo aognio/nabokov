@@ -252,6 +252,7 @@ pub fn handle_with(db: Connection, writes: Writes, request: Request) -> Response
           let wanted = service.TimelineQuery(
             world: result.unwrap(first(query, "world"), ""),
             entity: result.unwrap(first(query, "entity"), ""),
+            with_possible: first(query, "possible") == Ok("yes"),
           )
           case store.list_entities(db, project.id, ""), service.timeline(db, project, wanted) {
             Ok(entities), Ok(entries) -> glust_http.html(200, timeline_page(project, wanted, entities, entries))
@@ -1614,7 +1615,12 @@ pub fn timeline_page(
   let holders = list.filter(entities, fn(e) { e.kind == entity.Character || e.kind == entity.Person })
   let worlds =
     list.flatten([
-      [#("", "every world"), #("real", "real"), #("fictional", "fictional"), #("reader", "what the reader knows")],
+      [
+        #("", "every world but the possible ones"),
+        #("real", "real"),
+        #("fictional", "fictional"),
+        #("reader", "what the reader knows"),
+      ],
       list.map(holders, fn(e) { #("belief:" <> entity.alias(e), e.name <> "'s beliefs") }),
     ])
   let typed_world = case list.any(worlds, fn(w) { w.0 == wanted.world }) {
@@ -1629,7 +1635,12 @@ pub fn timeline_page(
     <> "</select> <select name=\"entity\" aria-label=\"Character\">"
     <> option_of("", "anyone", wanted.entity)
     <> string.concat(list.map(entities, fn(e) { option_of(entity.alias(e), e.name, wanted.entity) }))
-    <> "</select> <button>Show</button></p></form>"
+    <> "</select> <label><input type=\"checkbox\" name=\"possible\" value=\"yes\""
+    <> case wanted.with_possible {
+      True -> " checked"
+      False -> ""
+    }
+    <> "> with possible worlds</label> <button>Show</button></p></form>"
   let rows = case entries {
     [] -> "<p>Nothing dated here yet.</p>"
     _ ->
@@ -1730,14 +1741,21 @@ fn entity_detail(db: Connection, project: Project, reference: String) -> Result(
     Some(id) -> service.find_entity(db, project, id) |> result.map(Some)
   })
   use relations <- result.try(
-    service.list_relationships(db, project, service.RelationshipQuery(entity.alias(e), "", "", False))
+    service.list_relationships(db, project, service.RelationshipQuery(entity.alias(e), "", "", False, False))
     |> result.then(fn(found) { list.try_map(found, fn(r) { service.relationship_line(db, project, r) }) }),
   )
   use statements <- result.try(
-    service.list_statements(db, project, service.StatementQuery(entity.alias(e), "", "", "", False))
+    service.list_statements(db, project, service.StatementQuery(entity.alias(e), "", "", "", False, False))
     |> result.then(fn(found) { list.try_map(found, fn(st) { service.statement_line(db, project, st) }) }),
   )
-  Ok(entity_page(project, e, base, mentions, relations, statements))
+  use counts <- result.try(service.world_counts(db, project, entity.alias(e)))
+  let possible = list.filter_map(counts, fn(c) {
+    case c.possible {
+      True -> Ok(c.world)
+      False -> Error(Nil)
+    }
+  })
+  Ok(entity_page(project, e, base, mentions, relations, statements, possible))
 }
 
 /// One entity: its names, what it is based on, where it is mentioned, and
@@ -1749,6 +1767,7 @@ pub fn entity_page(
   mentions: List(#(Artifact, String)),
   relations: List(String),
   statements: List(String),
+  possible: List(String),
 ) -> String {
   let facts =
     "<dl><dt>Kind</dt><dd>"
@@ -1804,6 +1823,26 @@ pub fn entity_page(
       <> mentioned
       <> section("Relationships", relations, line)
       <> section("Statements", statements, line)
+      <> case possible {
+        [] -> ""
+        _ ->
+          "<p>Also in possible worlds, which canon views leave out: "
+          <> string.join(
+            list.map(possible, fn(name) {
+              "<a href=\""
+              <> project_href(project.name)
+              <> "/timeline?world="
+              <> url.encode(name)
+              <> "&amp;entity="
+              <> entity.alias(e)
+              <> "\">"
+              <> url.escape_html(name)
+              <> "</a>"
+            }),
+            ", ",
+          )
+          <> ".</p>"
+      }
       <> "<p><a href=\""
       <> project_href(project.name)
       <> "/timeline?entity="

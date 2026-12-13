@@ -6,6 +6,7 @@
 import gleam/dict
 import gleam/int
 import gleam/list
+import gleam/order
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -1620,10 +1621,10 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     list.try_map(projects, fn(p) {
       use entities <- result_try(store.list_entities(db, p.id, ""))
       use relationships <- result_try(
-        store.list_relationships(db, p.id, store.RelationshipFilter(None, None, None, True)),
+        store.list_relationships(db, p.id, store.RelationshipFilter(None, None, True, None, True)),
       )
       use statements <- result_try(
-        store.list_statements(db, p.id, store.StatementFilter(None, None, None, None, True)),
+        store.list_statements(db, p.id, store.StatementFilter(None, None, True, None, None, True)),
       )
       use items <- result_try(store.list_author_items(db, p.id, None, True))
       use proposals <- result_try(store.list_proposals(db, p.id, None))
@@ -2280,7 +2281,7 @@ fn date_change(
 
 /// Which relationships to list. Empty text means "any".
 pub type RelationshipQuery {
-  RelationshipQuery(entity: String, world: String, at: String, superseded: Bool)
+  RelationshipQuery(entity: String, world: String, at: String, superseded: Bool, with_possible: Bool)
 }
 
 pub fn list_relationships(
@@ -2303,7 +2304,7 @@ pub fn list_relationships(
       }
   })
   use at <- then(optional_date(q.at, "at") |> then(fn(d) { Ok(option.map(d, dates.bounds)) }))
-  case store.list_relationships(db, project.id, store.RelationshipFilter(entity_id, w, at, q.superseded)) {
+  case store.list_relationships(db, project.id, store.RelationshipFilter(entity_id, w, q.with_possible, at, q.superseded)) {
     Ok(found) -> Ok(found)
     Error(message) -> Error(Storage(message))
   }
@@ -2756,7 +2757,7 @@ fn statement_date_change(
 
 /// Which statements to list. Empty text means "any".
 pub type StatementQuery {
-  StatementQuery(entity: String, world: String, at: String, text: String, superseded: Bool)
+  StatementQuery(entity: String, world: String, at: String, text: String, superseded: Bool, with_possible: Bool)
 }
 
 pub fn list_statements(db: Connection, project: Project, q: StatementQuery) -> Result(List(Statement), Failure) {
@@ -2773,7 +2774,7 @@ pub fn list_statements(db: Connection, project: Project, q: StatementQuery) -> R
     "" -> None
     t -> Some(t)
   }
-  case store.list_statements(db, project.id, store.StatementFilter(entity_id, w, at, words, q.superseded)) {
+  case store.list_statements(db, project.id, store.StatementFilter(entity_id, w, q.with_possible, at, words, q.superseded)) {
     Ok(found) -> Ok(found)
     Error(message) -> Error(Storage(message))
   }
@@ -2945,19 +2946,136 @@ pub fn canon_decision_json(d: store.CanonDecision) -> json.Json {
 
 // Timeline (N8.5; spec 31.6, FR-WEB-002) -----------------------------------------
 
-/// `world` is typed as for statements ("" for every world); `entity` keeps
-/// what mentions that entity or has it as subject or object.
+/// `world` is typed as for statements ("" for every world but the
+/// possible ones, unless `with_possible`); `entity` keeps what mentions
+/// that entity or has it as subject or object.
 pub type TimelineQuery {
-  TimelineQuery(world: String, entity: String)
+  TimelineQuery(world: String, entity: String, with_possible: Bool)
 }
 
 /// Dated artifacts and the periods of current relationships and
 /// statements, earliest first.
 /// Contradictions among the current statements (FR-STM-005), in one world
 /// or all, about one entity or all.
-pub fn contradictions(db: Connection, project: Project, entity: String, in_world: String) -> Result(List(Contradiction), Failure) {
-  use found <- then(list_statements(db, project, StatementQuery(entity: entity, world: in_world, at: "", text: "", superseded: False)))
+pub fn contradictions(
+  db: Connection,
+  project: Project,
+  entity: String,
+  in_world: String,
+  with_possible: Bool,
+) -> Result(List(Contradiction), Failure) {
+  use found <- then(
+    list_statements(db, project, StatementQuery(entity:, world: in_world, at: "", text: "", superseded: False, with_possible:)),
+  )
   Ok(contradiction.find(found))
+}
+
+// Worlds in use (N12.1; spec 15.6, FR-STM-003) ---------------------------------
+
+/// How much current material one world holds. `world` is shown as typed
+/// (a belief world by its holder's alias).
+pub type WorldCount {
+  WorldCount(world: String, possible: Bool, relationships: Int, statements: Int)
+}
+
+/// Every world that holds a current relationship or statement, about one
+/// entity or all: the canon worlds first (real, fictional, reader, then
+/// beliefs), then the possible worlds by name.
+pub fn world_counts(db: Connection, project: Project, entity: String) -> Result(List(WorldCount), Failure) {
+  use relations <- then(
+    list_relationships(db, project, RelationshipQuery(entity:, world: "", at: "", superseded: False, with_possible: True)),
+  )
+  use statements <- then(
+    list_statements(db, project, StatementQuery(entity:, world: "", at: "", text: "", superseded: False, with_possible: True)),
+  )
+  let rank = fn(w: world.World) {
+    case w {
+      world.RealWorld -> 0
+      world.Fiction -> 1
+      world.ReaderKnowledge -> 2
+      world.BeliefOf(_) -> 3
+      world.Possible(_) -> 4
+    }
+  }
+  let worlds =
+    list.flatten([
+      list.map(relations, fn(r) { #(r.world, True) }),
+      list.map(statements, fn(s) { #(s.world, False) }),
+    ])
+  // Each piece as (world shown, rank, is a relationship).
+  use shown <- then(
+    list.try_map(worlds, fn(pair) {
+      let #(w, is_relation) = pair
+      case w {
+        world.BeliefOf(id) ->
+          find_entity(db, project, id) |> then(fn(h) { Ok(#("belief:" <> entity.alias(h), rank(w), is_relation)) })
+        _ -> Ok(#(world.code(w), rank(w), is_relation))
+      }
+    }),
+  )
+  let names =
+    shown
+    |> list.map(fn(x) {
+      let #(name, r, _) = x
+      #(r, name)
+    })
+    |> list.unique
+    |> list.sort(fn(a, b) {
+      case int.compare(a.0, b.0) {
+        order.Eq -> string.compare(a.1, b.1)
+        other -> other
+      }
+    })
+  Ok(
+    list.map(names, fn(n) {
+      let #(r, name) = n
+      let mine = list.filter(shown, fn(x) { x.0 == name })
+      WorldCount(
+        world: name,
+        possible: r == 4,
+        relationships: list.length(list.filter(mine, fn(x) { x.2 })),
+        statements: list.length(list.filter(mine, fn(x) { !x.2 })),
+      )
+    }),
+  )
+}
+
+pub fn world_count_json(c: WorldCount) -> json.Json {
+  json.JObject([
+    #("world", json.JString(c.world)),
+    #("possible", json.JBool(c.possible)),
+    #("relationships", json.JInt(c.relationships)),
+    #("statements", json.JInt(c.statements)),
+  ])
+}
+
+/// One line: the world and what it holds; a possible world says that
+/// canon views leave it out.
+pub fn world_count_line(c: WorldCount) -> String {
+  let parts =
+    list.filter(
+      [
+        #(c.statements, "statement"),
+        #(c.relationships, "relationship"),
+      ],
+      fn(p) { p.0 > 0 },
+    )
+    |> list.map(fn(p) {
+      int.to_string(p.0)
+      <> " "
+      <> p.1
+      <> case p.0 {
+        1 -> ""
+        _ -> "s"
+      }
+    })
+  c.world
+  <> "  "
+  <> string.join(parts, ", ")
+  <> case c.possible {
+    True -> "  (possible: kept out of canon views)"
+    False -> ""
+  }
 }
 
 /// One finding as JSON: its kind, a sentence, and the statements in full.
@@ -2984,11 +3102,11 @@ pub fn timeline(db: Connection, project: Project, q: TimelineQuery) -> Result(Li
     Ok(found) -> Ok(found)
     Error(message) -> Error(Storage(message))
   })
-  use relations <- then(case store.list_relationships(db, project.id, store.RelationshipFilter(entity_id, code, None, False)) {
+  use relations <- then(case store.list_relationships(db, project.id, store.RelationshipFilter(entity_id, code, q.with_possible, None, False)) {
     Ok(found) -> Ok(found)
     Error(message) -> Error(Storage(message))
   })
-  use statements <- then(case store.list_statements(db, project.id, store.StatementFilter(entity_id, code, None, None, False)) {
+  use statements <- then(case store.list_statements(db, project.id, store.StatementFilter(entity_id, code, q.with_possible, None, None, False)) {
     Ok(found) -> Ok(found)
     Error(message) -> Error(Storage(message))
   })

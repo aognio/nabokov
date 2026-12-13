@@ -1,0 +1,27 @@
+{
+  "metadata": {
+    "description": "`world list --json`: the worlds that hold current relationships or statements, canon worlds first, then possible worlds by name"
+  },
+  "elements": {
+    "properties": {
+      "world": {
+        "type": "string",
+        "metadata": {
+          "description": "real, fictional, reader, belief:CHR-000001 or possible:NAME"
+        }
+      },
+      "possible": {
+        "type": "boolean",
+        "metadata": {
+          "description": "true for a possible world, which canon views and default context packages leave out (FR-STM-003)"
+        }
+      },
+      "relationships": {
+        "type": "int32"
+      },
+      "statements": {
+        "type": "int32"
+      }
+    }
+  }
+}

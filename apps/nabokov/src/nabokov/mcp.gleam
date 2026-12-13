@@ -438,12 +438,13 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
     ),
     ToolSpec(
       name: "relationship_list",
-      description: "List current relationships, optionally of one entity, in one world or holding at one time. Superseded ones are left out unless include_superseded is true.",
+      description: "List current relationships, optionally of one entity, in one world or holding at one time. Superseded ones are left out unless include_superseded is true. Possible worlds (possible:NAME) are left out unless one is named or with_possible is true.",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),
           #("entity", string_schema("Only relationships this entity is in, as subject or object.")),
           #("world", string_schema("Only this world: real, fictional, reader, belief:ENTITY or possible:NAME.")),
+          #("with_possible", boolean_schema("With no world named, show the possible worlds too; they are left out by default (FR-STM-003). Default false.")),
           #("at", string_schema("Only those that can hold at this time, a fuzzy date.")),
           #("include_superseded", boolean_schema("Keep superseded relationships too. Default false.")),
         ],
@@ -487,13 +488,14 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
     ),
     ToolSpec(
       name: "statement_search",
-      description: "Find current statements: words in the predicate, value or context, and optionally one entity, one world or one time. With no query it lists them. Superseded ones are left out unless include_superseded is true.",
+      description: "Find current statements: words in the predicate, value or context, and optionally one entity, one world or one time. With no query it lists them. Superseded ones are left out unless include_superseded is true. Possible worlds (possible:NAME) are left out unless one is named or with_possible is true.",
       input_schema: object_schema(
         [
           #("project", string_schema("The project's name.")),
           #("query", string_schema("Words to find in the predicate, value or context.")),
           #("entity", string_schema("Only statements about this entity, as subject or object.")),
           #("world", string_schema("Only this world: real, fictional, reader, belief:ENTITY or possible:NAME.")),
+          #("with_possible", boolean_schema("With no world named, show the possible worlds too; they are left out by default (FR-STM-003). Default false.")),
           #("at", string_schema("Only those that can hold at this time, a fuzzy date.")),
           #("include_superseded", boolean_schema("Keep superseded statements too. Default false.")),
         ],
@@ -508,6 +510,18 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
           #("project", string_schema("The project's name.")),
           #("entity", string_schema("Only statements about this entity, as subject or object.")),
           #("world", string_schema("Only this world: real, fictional, reader, belief:ENTITY or possible:NAME.")),
+          #("with_possible", boolean_schema("With no world named, show the possible worlds too; they are left out by default (FR-STM-003). Default false.")),
+        ],
+        ["project"],
+      ),
+    ),
+    ToolSpec(
+      name: "world_list",
+      description: "List the worlds that hold current relationships or statements, with how many of each: real, fictional, reader, each character's beliefs, then the named possible worlds (experiments such as another ending), which canon views and context packages leave out (FR-STM-003). Reads only.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("entity", string_schema("Only worlds with material about this entity.")),
         ],
         ["project"],
       ),
@@ -835,6 +849,7 @@ fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> 
     "statement_get" -> with_project(db, arguments, fn(project) { statement_get(db, project, arguments) })
     "statement_search" -> with_project(db, arguments, fn(project) { statement_search(db, project, arguments) })
     "contradictions_list" -> with_project(db, arguments, fn(project) { contradictions_list(db, project, arguments) })
+    "world_list" -> with_project(db, arguments, fn(project) { world_list(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -1674,8 +1689,13 @@ fn relationship_list(db: Connection, project: Project, arguments: Json) -> ToolO
   use world <- argument(text_or_empty(arguments, "world"))
   use at <- argument(text_or_empty(arguments, "at"))
   use all <- argument(optional_bool(arguments, "include_superseded"))
+  use possible <- argument(optional_bool(arguments, "with_possible"))
   use found <- done(
-    service.list_relationships(db, project, service.RelationshipQuery(entity_ref, world, at, all == Some(True))),
+    service.list_relationships(
+      db,
+      project,
+      service.RelationshipQuery(entity_ref, world, at, all == Some(True), possible == Some(True)),
+    ),
   )
   use views <- done(list.try_map(found, fn(r) { service.relationship_view(db, project, r) }))
   use lines <- done(list.try_map(found, fn(r) { service.relationship_line(db, project, r) }))
@@ -1811,8 +1831,13 @@ fn statement_search(db: Connection, project: Project, arguments: Json) -> ToolOu
   use world <- argument(text_or_empty(arguments, "world"))
   use at <- argument(text_or_empty(arguments, "at"))
   use all <- argument(optional_bool(arguments, "include_superseded"))
+  use possible <- argument(optional_bool(arguments, "with_possible"))
   use found <- done(
-    service.list_statements(db, project, service.StatementQuery(entity_ref, world, at, query, all == Some(True))),
+    service.list_statements(
+      db,
+      project,
+      service.StatementQuery(entity_ref, world, at, query, all == Some(True), possible == Some(True)),
+    ),
   )
   use views <- done(list.try_map(found, fn(st) { service.statement_view(db, project, st) }))
   use lines <- done(list.try_map(found, fn(st) { service.statement_line(db, project, st) }))
@@ -1823,10 +1848,24 @@ fn statement_search(db: Connection, project: Project, arguments: Json) -> ToolOu
   structured(text, glust_json.Object([#("statements", json_bridge.to_glue(nabokov_json.JArray(views)))]))
 }
 
+fn world_list(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use entity_ref <- argument(text_or_empty(arguments, "entity"))
+  use found <- done(service.world_counts(db, project, entity_ref))
+  let text = case found {
+    [] -> "no relationships or statements yet"
+    _ -> string.join(list.map(found, service.world_count_line), "\n")
+  }
+  structured(
+    text,
+    glust_json.Object([#("worlds", json_bridge.to_glue(nabokov_json.JArray(list.map(found, service.world_count_json))))]),
+  )
+}
+
 fn contradictions_list(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
   use entity_ref <- argument(text_or_empty(arguments, "entity"))
   use world <- argument(text_or_empty(arguments, "world"))
-  use found <- done(service.contradictions(db, project, entity_ref, world))
+  use possible <- argument(optional_bool(arguments, "with_possible"))
+  use found <- done(service.contradictions(db, project, entity_ref, world, possible == Some(True)))
   use views <- done(list.try_map(found, fn(c) { service.contradiction_json(db, project, c) }))
   let text = case found {
     [] -> "no contradictions found"

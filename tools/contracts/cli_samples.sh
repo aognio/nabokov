@@ -60,6 +60,8 @@ q statement add CHR-000002 believes --value "the letters are from her mother" --
 q statement add CHR-000002 trusts PER-000001 --not
 q statement add PER-000001 born_in --value 1950 --world real --contradicts 7
 q statement add PER-000001 born_in --value 1952 --world real
+# A possible world (N12.1): left out of canon views unless asked for.
+q statement add PER-000001 born_in --value 1949 --world possible:other-birth --from 1949
 # Author model: a preference, a scoped constraint, one removed.
 q author add --kind preference --text "Short chapters"
 q author add --kind constraint --text "No one survives the ferry" --scope "part two"
@@ -115,6 +117,8 @@ j relation_get relation get REL-000001
 j relation_list relation list --all
 j statement_get statement get STM-000001
 j statement_list statement list --all
+j statement_list@possible statement list --with-possible
+j world_list world list
 j author_get author get AUT-000002
 j author_list author list --all
 j proposal_get proposal get PRP-000002
@@ -181,6 +185,7 @@ j action_show@canon action show promote_to_canon
 j action_show@summarize action show summarize
 j canon canon
 j timeline timeline
+j timeline@possible timeline --with-possible
 j canon_history canon history
 j context_build context build --objective "Write the ferry scene" --from 2
 # A tight budget, so that omissions are filled too.

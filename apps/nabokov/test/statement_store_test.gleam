@@ -54,11 +54,11 @@ pub fn true_in_fiction_false_in_belief_test() {
     )
   let assert True = a.id != b.id
   let assert Ok(fiction) =
-    service.list_statements(db, project, service.StatementQuery("", "fictional", "", "", False))
+    service.list_statements(db, project, service.StatementQuery("", "fictional", "", "", False, False))
   let assert [found] = fiction
   let assert False = found.negated
   let assert Ok([belief]) =
-    service.list_statements(db, project, service.StatementQuery("", "belief:" <> entity.alias(ilse), "", "", False))
+    service.list_statements(db, project, service.StatementQuery("", "belief:" <> entity.alias(ilse), "", "", False, False))
   let assert True = belief.negated
   let assert True = belief.world == world.BeliefOf(ilse.id)
   let assert statement.EntityObject(object) = belief.object
@@ -77,5 +77,5 @@ pub fn statements_are_optional_test() {
       NewArtifact(kinds.Idea, "Rain", "Rain on the window.", kinds.Unverified, kinds.NotApplicable, [], [], details.none()),
       service.context(kinds.Author),
     )
-  let assert Ok([]) = service.list_statements(db, project, service.StatementQuery("", "", "", "", True))
+  let assert Ok([]) = service.list_statements(db, project, service.StatementQuery("", "", "", "", True, False))
 }

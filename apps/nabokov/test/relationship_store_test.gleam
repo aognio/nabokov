@@ -98,7 +98,7 @@ pub fn kinds_of_relationship_test() {
   // "A admires B" without "B knows A".
   let assert Ok(admires) = service.record_relationship(db, project, ask("CHR-000001", "admires", "CHR-000002"), ctx)
   let assert relationship.OneWay = admires.direction
-  let assert Ok(of_marek) = service.list_relationships(db, project, service.RelationshipQuery("CHR-000002", "", "", False))
+  let assert Ok(of_marek) = service.list_relationships(db, project, service.RelationshipQuery("CHR-000002", "", "", False, False))
   let assert [only] = of_marek
   let assert True = only.subject == ilse.id && only.object == marek.id
   // Time-bound, and found by time.
@@ -109,9 +109,9 @@ pub fn kinds_of_relationship_test() {
       service.RelationshipAsk(..ask("1", "works with", "2"), valid_from: "2016", valid_to: "2018-06"),
       ctx,
     )
-  let assert Ok(in_2017) = service.list_relationships(db, project, service.RelationshipQuery("", "", "2017", False))
+  let assert Ok(in_2017) = service.list_relationships(db, project, service.RelationshipQuery("", "", "2017", False, False))
   let assert 2 = list.length(in_2017)
-  let assert Ok(in_2019) = service.list_relationships(db, project, service.RelationshipQuery("", "", "2019", False))
+  let assert Ok(in_2019) = service.list_relationships(db, project, service.RelationshipQuery("", "", "2019", False, False))
   let assert ["admires"] = list.map(in_2019, fn(r) { r.predicate })
   // A belief that the fiction contradicts: two worlds, two relationships.
   let assert Ok(belief) =
@@ -124,7 +124,7 @@ pub fn kinds_of_relationship_test() {
   let assert Ok(yaml) = service.relationship_yaml(db, project, belief)
   let assert True = string.contains(yaml, "world: belief:CHR-000001\n")
   let assert Ok(beliefs) =
-    service.list_relationships(db, project, service.RelationshipQuery("", "belief:CHR-000001", "", False))
+    service.list_relationships(db, project, service.RelationshipQuery("", "belief:CHR-000001", "", False, False))
   let assert 1 = list.length(beliefs)
   // Contested, then superseded; the old one stays readable.
   let assert Ok(contested) =
@@ -146,9 +146,9 @@ pub fn kinds_of_relationship_test() {
     )
   let assert Ok(old) = service.find_relationship(db, project, "1")
   let assert True = old.superseded_by == Some(replacement.id)
-  let assert Ok(current) = service.list_relationships(db, project, service.RelationshipQuery("1", "", "", False))
+  let assert Ok(current) = service.list_relationships(db, project, service.RelationshipQuery("1", "", "", False, False))
   let assert False = list.any(current, fn(r) { r.id == old.id })
-  let assert Ok(all) = service.list_relationships(db, project, service.RelationshipQuery("1", "", "", True))
+  let assert Ok(all) = service.list_relationships(db, project, service.RelationshipQuery("1", "", "", True, False))
   let assert True = list.any(all, fn(r) { r.id == old.id })
   // A real-world relationship needs real entities.
   let assert Error(service.Usage(_)) =
@@ -169,7 +169,7 @@ pub fn a_bad_file_saves_nothing_test() {
   let assert Error(service.Usage("unknown key mood (known: subject, predicate, object, direction, world, valid_from, valid_to, status, evidence, confidence, context, supersedes)")) =
     service.import_relationships_yaml(db, project, "subject: 1\nmood: grey\n", ctx)
   let assert Error(service.Usage(_)) = service.import_relationships_yaml(db, project, "subject:\n  - 1\n  - 2\n", ctx)
-  let assert Ok([]) = service.list_relationships(db, project, service.RelationshipQuery("", "", "", True))
+  let assert Ok([]) = service.list_relationships(db, project, service.RelationshipQuery("", "", "", True, False))
   let _ = glust_sqlite.close(db)
   Nil
 }
