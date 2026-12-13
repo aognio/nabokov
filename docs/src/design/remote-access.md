@@ -80,8 +80,10 @@ nabokov serve --db novel.db --port 8080 \
    `SameSite=Lax` (Lax so that opening a bookmarked page from another app
    keeps the session; changes are guarded separately, below). A session
    ends after 7 days without use or 30 days in all, whichever comes first.
-5. **Changes.** Each session has its own form key, kept with the session.
-   Every form carries it and every `POST` must match it and come from the
+5. **Changes.** Each session has its own form key, made from the
+   session's token (a SHA-256 of a fixed prefix and the token), so it is
+   never stored and a copy of the database does not give it. Every form
+   carries it and every `POST` must match it and come from the
    public origin, as today's key does on the local server.
 6. **Signing out.** `/sign-out` ends this session. From the command line,
    `nabokov web sessions` lists sessions (when made, last used, the device
@@ -151,6 +153,19 @@ not appear in exports or in `doctor --replay`. A separate table keeps the
 waiting links (hashes), the sessions (hashes) and a short log: link asked
 for (address, channel, sent or not), session started, session ended. The
 log never holds a token. `nabokov web sessions --log` shows it.
+
+## Built so far
+
+- **N13.2** (done): the rules are plain data in the core
+  (`nabokov_core/signin`): links, sessions, the limits, the same answers,
+  the public address, the cookie, and the delivery port (a message in,
+  sent, refused or failed out). The app (`nabokov/sign_in`) makes the
+  tokens, keeps their hashes in schema 29 (`signin_links`,
+  `signin_sessions`, `signin_log`) and hands messages to a sender. The
+  only sender is the `outbox`, which appends each message to
+  `DATABASE.outbox.txt` and sends nothing. Senders are a short list of
+  kinds, not records of functions, because Glust cannot yet keep a
+  closure in a record.
 
 ## Open questions
 
