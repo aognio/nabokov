@@ -2475,7 +2475,9 @@ pub fn change_statement(
     Some(t) -> [statement.SetContext(t)]
     None -> []
   }
-  let changes = list.flatten([status, context, from, to, confidence, supports, contradicts, removed])
+  // Removals first, so that one change can move evidence from supporting
+  // to contradicting.
+  let changes = list.flatten([removed, status, context, from, to, confidence, supports, contradicts])
   use _ <- then(case changes {
     [] -> Error(Usage("say what to change (see nabokov help)"))
     _ -> Ok(Nil)
@@ -2615,7 +2617,7 @@ pub fn statement_line(db: Connection, project: Project, s: Statement) -> Result(
     None, statement.EntityObject(id) -> id
   }
   let not = case s.negated {
-    True -> "not "
+    True -> "NOT "
     False -> ""
   }
   let period = case s.valid_from, s.valid_to {

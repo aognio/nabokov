@@ -33,6 +33,7 @@ import nabokov_core/context as context_package
 import nabokov_core/diff
 import nabokov_core/entity.{type Entity}
 import nabokov_core/relationship.{type Relationship}
+import nabokov_core/statement.{type Statement}
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -225,6 +226,20 @@ fn run(a: Args) -> Result(String, Failure) {
       Error(Refused(
         "relationships are not deleted: record the right one with --supersedes REL, and the old one stays readable",
       ))
+    ["statement", "add", subject, predicate] ->
+      with_project(a, fn(db, project) { add_statement(db, project, subject, predicate, "", a) })
+    ["statement", "add", subject, predicate, object] ->
+      with_project(a, fn(db, project) { add_statement(db, project, subject, predicate, object, a) })
+    ["statement", "get", reference] -> with_project(a, fn(db, project) { get_statement(db, project, reference, a) })
+    ["statement", "list"] -> with_project(a, fn(db, project) { list_statements(db, project, "", a) })
+    ["statement", "search", ..words] if words != [] ->
+      with_project(a, fn(db, project) { list_statements(db, project, string.join(words, " "), a) })
+    ["statement", "change", reference] ->
+      with_project(a, fn(db, project) { change_statement(db, project, reference, a) })
+    ["statement", "delete", ..] | ["statement", "remove", ..] ->
+      Error(Refused(
+        "statements are not deleted: record the right one with --supersedes STM, and the old one stays readable",
+      ))
     ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
     ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
@@ -320,6 +335,16 @@ Commands:
       [--to DATE|--no-to] [--confidence N|--no-confidence]
       [--direction one_way|mutual] [--add-evidence REF]...
       [--remove-evidence REF]...   each change is a new revision
+  statement add SUBJECT PREDICATE [OBJECT | --value TEXT] [--not]
+      [--world W] [--status S] [--from DATE] [--to DATE] [--context TEXT]
+      [--supports REF]... [--contradicts REF]... [--confidence PERCENT]
+      [--supersedes STM]   a fact about an entity in one world; --not says
+      it does not hold there. Statements are optional
+  statement get STM   statement list [--entity ENT] [--world W] [--at DATE]
+      [--all]   statement search WORDS (in predicates, values, context)
+  statement change STM [--status S] [--context TEXT] [--from DATE|--no-from]
+      [--to DATE|--no-to] [--confidence N|--no-confidence] [--supports REF]...
+      [--contradicts REF]... [--remove-evidence REF]...
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2292,7 +2317,21 @@ fn entity_text(db: Connection, project: store.Project, e: Entity, mentions: List
       })
     ]
   }
-  string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, related, ["id: " <> e.id]]), "\n")
+  let stated = case
+    service.list_statements(db, project, service.StatementQuery(entity.alias(e), "", "", "", False))
+  {
+    Ok([]) | Error(_) -> []
+    Ok(found) -> [
+      "statements:",
+      ..list.map(found, fn(st) {
+        case service.statement_line(db, project, st) {
+          Ok(line) -> "  " <> line
+          Error(_) -> "  " <> statement.alias(st)
+        }
+      })
+    ]
+  }
+  string.join(list.flatten([[entity_line(e)], names, base, notes, mentioned, related, stated, ["id: " <> e.id]]), "\n")
 }
 
 // Relationships (N8.2) --------------------------------------------------------
@@ -2470,5 +2509,129 @@ fn import_relations(db: Connection, project: store.Project, path: String, a: Arg
               })
           }
       }
+  }
+}
+
+// Statements (N8.3) -----------------------------------------------------------
+
+fn add_statement(
+  db: Connection,
+  project: store.Project,
+  subject: String,
+  predicate: String,
+  object: String,
+  a: Args,
+) -> Result(String, Failure) {
+  let ask =
+    service.StatementAsk(
+      subject: subject,
+      predicate: predicate,
+      object: object,
+      value: args.flag_or(a, "value", ""),
+      negated: args.has(a, "not"),
+      world: args.flag_or(a, "world", ""),
+      context: args.flag_or(a, "context", ""),
+      valid_from: args.flag_or(a, "from", ""),
+      valid_to: args.flag_or(a, "to", ""),
+      status: args.flag_or(a, "status", ""),
+      supports: args.all(a, "supports"),
+      contradicts: args.all(a, "contradicts"),
+      confidence: args.flag_or(a, "confidence", ""),
+      supersedes: args.flag_or(a, "supersedes", ""),
+    )
+  case service.record_statement(db, project, ask, context(a)) {
+    Ok(st) -> show_statement(db, project, st, a)
+    Error(f) -> Error(f)
+  }
+}
+
+fn get_statement(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  case service.find_statement(db, project, reference) {
+    Ok(st) -> show_statement(db, project, st, a)
+    Error(f) -> Error(f)
+  }
+}
+
+fn show_statement(db: Connection, project: store.Project, st: Statement, a: Args) -> Result(String, Failure) {
+  case args.has(a, "json") {
+    True ->
+      case service.statement_view(db, project, st) {
+        Ok(view) -> Ok(json.to_string(view))
+        Error(f) -> Error(f)
+      }
+    False ->
+      case service.statement_line(db, project, st), service.statement_evidence_lines(db, project, st) {
+        Ok(line), Ok(evidence) -> {
+          let evidence = case evidence {
+            [] -> ["evidence: none"]
+            items -> ["evidence:", ..list.map(items, fn(e) { "  " <> e })]
+          }
+          let extra =
+            list.flatten([
+              case st.context {
+                "" -> []
+                c -> ["context: " <> c]
+              },
+              case st.confidence {
+                Some(c) -> ["confidence: " <> int.to_string(c) <> "%"]
+                None -> []
+              },
+            ])
+          Ok(string.join(
+            list.flatten([
+              [line],
+              extra,
+              evidence,
+              ["revision " <> int.to_string(st.revision) <> ", by " <> st.created_by, "id: " <> st.id],
+            ]),
+            "\n",
+          ))
+        }
+        Error(f), _ | _, Error(f) -> Error(f)
+      }
+  }
+}
+
+fn list_statements(db: Connection, project: store.Project, words: String, a: Args) -> Result(String, Failure) {
+  let q =
+    service.StatementQuery(
+      entity: args.flag_or(a, "entity", ""),
+      world: args.flag_or(a, "world", ""),
+      at: args.flag_or(a, "at", ""),
+      text: words,
+      superseded: args.has(a, "all"),
+    )
+  case service.list_statements(db, project, q) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case args.has(a, "json") {
+        True ->
+          list.try_map(found, fn(st) { service.statement_view(db, project, st) })
+          |> result_then(fn(views) { Ok(json.to_string(json.JArray(views))) })
+        False ->
+          list.try_map(found, fn(st) { service.statement_line(db, project, st) })
+          |> result_then(fn(lines) { Ok(string.join(lines, "\n")) })
+      }
+  }
+}
+
+fn change_statement(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  let change =
+    service.StatementChange(
+      status: args.flag_or(a, "status", ""),
+      context: option.from_result(args.flag(a, "context")),
+      valid_from: args.flag_or(a, "from", ""),
+      clear_valid_from: args.has(a, "no-from"),
+      valid_to: args.flag_or(a, "to", ""),
+      clear_valid_to: args.has(a, "no-to"),
+      confidence: args.flag_or(a, "confidence", ""),
+      clear_confidence: args.has(a, "no-confidence"),
+      add_supports: args.all(a, "supports"),
+      add_contradicts: args.all(a, "contradicts"),
+      remove_evidence: args.all(a, "remove-evidence"),
+    )
+  case service.change_statement(db, project, reference, change, context(a)) {
+    Ok(st) -> show_statement(db, project, st, a)
+    Error(f) -> Error(f)
   }
 }
