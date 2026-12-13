@@ -495,9 +495,14 @@ fn end(
   Ok(#(next, event.new(ctx, event_id, "PlanFinished", p.project_id, p.id, payload)))
 }
 
-/// Steps that ended, of all steps: "1 of 2 steps done".
+/// How many steps ran (succeeded or failed); skipped ones did not.
+pub fn steps_run(p: Plan) -> Int {
+  list.count(p.steps, fn(s) { s.status == StepSucceeded || s.status == StepFailed })
+}
+
+/// Steps that ran, of all steps: "1 of 2 steps ran".
 pub fn progress(p: Plan) -> String {
-  let done = list.count(p.steps, fn(s) { s.status != Pending })
+  let done = steps_run(p)
   let total = list.length(p.steps)
   int.to_string(done)
   <> " of "
@@ -506,7 +511,7 @@ pub fn progress(p: Plan) -> String {
     1 -> " step"
     _ -> " steps"
   }
-  <> " done"
+  <> " ran"
 }
 
 fn or_null(t: String) -> Json {

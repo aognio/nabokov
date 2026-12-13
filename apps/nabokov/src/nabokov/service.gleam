@@ -21,6 +21,7 @@ import nabokov_core/author
 import nabokov_core/autonomy.{type Level, type Policy, type Verdict}
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
+import nabokov_core/plan.{type Plan}
 import jtd
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
@@ -1503,9 +1504,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.proposals))
                 <> " proposals, "
                 <> int.to_string(list.length(stored.policies))
-                <> " policies and "
+                <> " policies, "
                 <> int.to_string(list.length(stored.runs))
-                <> " runs)",
+                <> " runs and "
+                <> int.to_string(list.length(stored.plans))
+                <> " plans)",
               )
             differences ->
               store.Fault(
@@ -1543,6 +1546,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       use proposals <- result_try(store.list_proposals(db, p.id, None))
       use policies <- result_try(store.list_policies(db, p.id))
       use runs <- result_try(store.list_runs(db, p.id, ""))
+      use plans <- result_try(store.list_plans(db, p.id, ""))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
@@ -1551,6 +1555,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
         list.map(proposals, fn(x) { #(x.id, proposal.snapshot(x)) }),
         list.map(policies, fn(x) { #(x.id, autonomy.snapshot(x)) }),
         list.map(runs, fn(x) { #(x.id, execution.snapshot(x)) }),
+        list.map(plans, fn(x) { #(x.id, plan.snapshot(x)) }),
       ))
     }),
   )
@@ -1562,6 +1567,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     proposals: list.flat_map(parts, fn(p) { p.4 }),
     policies: list.flat_map(parts, fn(p) { p.5 }),
     runs: list.flat_map(parts, fn(p) { p.6 }),
+    plans: list.flat_map(parts, fn(p) { p.7 }),
   ))
 }
 
@@ -3479,6 +3485,19 @@ pub fn start_run(
   hold: Bool,
   ctx: Context,
 ) -> Result(Run, Failure) {
+  start_run_with(db, project, action_name, inputs, limits, hold, ctx, fn(action, targets) {
+    authorize_run(db, project, action, targets, proposal_ref, ctx)
+  })
+}
+
+/// Check a run's inputs against the action's input schema and find every
+/// artifact they name: the inputs with aliases, and the machine ids.
+fn check_run_inputs(
+  db: Connection,
+  project: Project,
+  action_name: String,
+  inputs: List(json.Json),
+) -> Result(#(act.Action, List(json.Json), List(String)), Failure) {
   use action <- then(act.find(action_name) |> usage_error)
   use schema <- then(case jtd.parse(json_bridge.to_glue(act.input_schema(action))) {
     Ok(s) -> Ok(s)
@@ -3493,8 +3512,21 @@ pub fn start_run(
       }
     }),
   )
-  let targets = list.unique(list.flat_map(planned, fn(p) { p.1 }))
-  use #(authorized_by, proposal_id) <- then(authorize_run(db, project, action, targets, proposal_ref, ctx))
+  Ok(#(action, list.map(planned, fn(p) { p.0 }), list.unique(list.flat_map(planned, fn(p) { p.1 }))))
+}
+
+fn start_run_with(
+  db: Connection,
+  project: Project,
+  action_name: String,
+  inputs: List(json.Json),
+  limits: RunLimits,
+  hold: Bool,
+  ctx: Context,
+  authorize: fn(act.Action, List(String)) -> Result(#(String, String), Failure),
+) -> Result(Run, Failure) {
+  use #(action, checked, targets) <- then(check_run_inputs(db, project, action_name, inputs))
+  use #(authorized_by, proposal_id) <- then(authorize(action, targets))
   let defaults = execution.default_limits(list.length(inputs))
   let l =
     execution.Limits(
@@ -3510,7 +3542,7 @@ pub fn start_run(
       project.id,
       number,
       action.id,
-      list.map(planned, fn(p) { p.0 }),
+      checked,
       targets,
       authorized_by,
       proposal_id,
@@ -3571,6 +3603,170 @@ pub fn cancel_run(db: Connection, project: Project, reference: String, reason: S
     Error(message) -> Error(run_failure(message))
     Ok(#(next, evt)) -> store.save_run(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
   }
+}
+
+// Plans with approval gates (N10.5) -----------------------------------------
+
+/// Write a plan. Every step's inputs are checked and their artifacts found
+/// now. An AI tool's step that it may not run alone gets a gate, so the
+/// author approves it first; the plan says which. Nothing runs.
+pub fn create_plan(
+  db: Connection,
+  project: Project,
+  title: String,
+  specs: List(plan.StepSpec),
+  ctx: Context,
+) -> Result(#(Plan, List(Int)), Failure) {
+  use level <- then(autonomy_level(db, project))
+  use _ <- then(case ctx.actor, level {
+    kinds.Author, _ -> Ok(Nil)
+    _, autonomy.Manual -> Error(Refused("the project is manual: AI tools may read, not write plans"))
+    _, _ -> Ok(Nil)
+  })
+  use checked <- then(
+    list.index_map(specs, fn(spec, i) { #(i + 1, spec) })
+    |> list.try_map(fn(pair) {
+      let #(n, spec) = pair
+      let prefix = "step " <> int.to_string(n) <> ", "
+      case check_run_inputs(db, project, spec.action, spec.inputs) {
+        Error(Usage(m)) -> Error(Usage(prefix <> m))
+        Error(Refused(m)) -> Error(Refused(prefix <> m))
+        Error(other) -> Error(other)
+        Ok(#(action, inputs, targets)) -> {
+          let gated = case spec.gate, ctx.actor {
+            True, _ | False, kinds.Author -> spec.gate
+            False, _ ->
+              case authorize_run(db, project, action, targets, "", ctx) {
+                Ok(_) -> False
+                Error(_) -> True
+              }
+          }
+          Ok(#(plan.StepSpec(..spec, inputs: inputs, gate: gated), targets, gated && !spec.gate, n))
+        }
+      }
+    }),
+  )
+  let plan_id = glust_uuid.v7()
+  let ctx = Context(..ctx, correlation_id: plan_id)
+  let build = fn(number) {
+    plan.create(ctx, project.id, number, title, list.map(checked, fn(c) { c.0 }), plan_id, glust_uuid.v7())
+  }
+  use _ <- then(case build(1) {
+    Ok(_) -> Ok(Nil)
+    Error(message) -> Error(Usage(message))
+  })
+  use p <- then(store.create_plan(db, project.id, list.flat_map(checked, fn(c) { c.1 }), build) |> storage)
+  Ok(#(p, list.filter_map(checked, fn(c) {
+    case c.2 {
+      True -> Ok(c.3)
+      False -> Error(Nil)
+    }
+  })))
+}
+
+pub fn find_plan(db: Connection, project: Project, reference: String) -> Result(Plan, Failure) {
+  use r <- then(plan.parse_reference(reference) |> usage_error)
+  store.get_plan(db, project.id, r) |> refused
+}
+
+pub fn list_plans(db: Connection, project: Project, status: String) -> Result(List(Plan), Failure) {
+  use code <- then(case string.trim(status) {
+    "" -> Ok("")
+    s -> plan.parse_status(s) |> usage_error |> then(fn(st) { Ok(plan.status_code(st)) })
+  })
+  store.list_plans(db, project.id, code) |> storage
+}
+
+fn plan_failure(message: String) -> Failure {
+  case string.starts_with(message, "say why") || string.starts_with(message, "a plan") {
+    True -> Usage(message)
+    False -> Refused(message)
+  }
+}
+
+fn save_planned(db: Connection, result: Result(#(Plan, DomainEvent), String)) -> Result(Plan, Failure) {
+  case result {
+    Error(message) -> Error(plan_failure(message))
+    Ok(#(next, evt)) -> store.save_plan(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+  }
+}
+
+/// The author approves a gated step. Nothing runs until the plan runs.
+pub fn approve_plan(db: Connection, project: Project, reference: String, step: Int, ctx: Context) -> Result(Plan, Failure) {
+  use p <- then(find_plan(db, project, reference))
+  save_planned(db, plan.approve(Context(..ctx, correlation_id: p.id), p, step, glust_uuid.v7()))
+}
+
+pub fn cancel_plan(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Plan, Failure) {
+  use p <- then(find_plan(db, project, reference))
+  save_planned(db, plan.cancel(Context(..ctx, correlation_id: p.id), p, reason, glust_uuid.v7()))
+}
+
+/// Run a plan's steps in order until it ends or reaches a gate the author
+/// has not approved. Each step is a run of its own; a step the actor may
+/// not run fails with the reason.
+pub fn run_plan(db: Connection, project: Project, reference: String, ctx: Context) -> Result(Plan, Failure) {
+  use p <- then(find_plan(db, project, reference))
+  use _ <- then(plan.may_run(ctx, p) |> result_map_error(plan_failure))
+  advance(db, project, p, ctx)
+}
+
+fn result_map_error(r: Result(a, String), f: fn(String) -> Failure) -> Result(a, Failure) {
+  case r {
+    Ok(v) -> Ok(v)
+    Error(m) -> Error(f(m))
+  }
+}
+
+fn advance(db: Connection, project: Project, p: Plan, ctx: Context) -> Result(Plan, Failure) {
+  let ctx = Context(..ctx, now: glust_time.now_rfc3339())
+  let pctx = Context(..ctx, correlation_id: p.id)
+  case plan.next(p) {
+    plan.Finish(_, _) -> save_planned(db, plan.finish(pctx, p, glust_uuid.v7()))
+    plan.AtGate(s) ->
+      case plan.wait(pctx, p, s.number, glust_uuid.v7()) {
+        Error(_) -> Ok(p)
+        Ok(waited) -> save_planned(db, Ok(waited))
+      }
+    plan.Skip(s, why) -> {
+      use next <- then(save_planned(db, plan.record_step(pctx, p, s.number, "", plan.Skipped, why, glust_uuid.v7())))
+      advance(db, project, next, ctx)
+    }
+    plan.RunStep(s) -> {
+      let approved = s.gate && s.approved_by != ""
+      let outcome =
+        start_run_with(db, project, s.action, s.inputs, RunLimits(None, None, None), False, ctx, fn(action, targets) {
+          case approved {
+            True -> Ok(#(plan.alias(p), ""))
+            False -> authorize_run(db, project, action, targets, "", ctx)
+          }
+        })
+      let #(run_id, status, why) = case outcome {
+        Ok(r) ->
+          case r.status {
+            execution.Succeeded -> #(r.id, plan.StepSucceeded, "")
+            execution.Failed -> #(r.id, plan.StepFailed, r.reason)
+            other -> #(r.id, plan.StepFailed, execution.status_code(other) <> ": " <> r.reason)
+          }
+        Error(failure) -> #("", plan.StepFailed, failure_message(failure))
+      }
+      use next <- then(save_planned(db, plan.record_step(pctx, p, s.number, run_id, status, why, glust_uuid.v7())))
+      advance(db, project, next, ctx)
+    }
+  }
+}
+
+pub fn plan_line(p: Plan) -> String {
+  string.join(
+    [
+      plan.alias(p),
+      string.pad_end(plan.status_code(p.status), 9, " "),
+      string.pad_end(plan.progress(p), 18, " "),
+      p.title,
+    ],
+    " ",
+  )
+  |> string.trim_end
 }
 
 /// Carry out a running run step by step until it is done, a limit stops

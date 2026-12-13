@@ -1,0 +1,154 @@
+{
+  "metadata": {
+    "description": "`plan list --json`: plans in number order, filtered by `--status`"
+  },
+  "definitions": {
+    "step": {
+      "properties": {
+        "number": {
+          "type": "int32",
+          "metadata": {
+            "description": "1 for the first step"
+          }
+        },
+        "action": {
+          "type": "string",
+          "metadata": {
+            "description": "the catalog id of a runnable action, such as annotate"
+          }
+        },
+        "inputs": {
+          "elements": {},
+          "metadata": {
+            "description": "one input object per run step, with artifacts named by alias"
+          }
+        },
+        "after": {
+          "elements": {
+            "type": "int32"
+          },
+          "metadata": {
+            "description": "earlier steps that must succeed first"
+          }
+        },
+        "gate": {
+          "type": "boolean",
+          "metadata": {
+            "description": "whether the author must approve the step before it runs"
+          }
+        },
+        "approved_by": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "who approved the gate; null until approved, and always null without a gate"
+          }
+        },
+        "run_id": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "the run that carried the step out; null until it ran"
+          }
+        },
+        "status": {
+          "enum": [
+            "failed",
+            "pending",
+            "skipped",
+            "succeeded"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why it failed or was skipped; empty otherwise"
+          }
+        }
+      }
+    },
+    "plan": {
+      "properties": {
+        "plan_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "int32"
+        },
+        "alias": {
+          "type": "string",
+          "metadata": {
+            "description": "PLN-000001"
+          }
+        },
+        "title": {
+          "type": "string",
+          "metadata": {
+            "description": "1 to 200 characters"
+          }
+        },
+        "steps": {
+          "elements": {
+            "ref": "step"
+          },
+          "metadata": {
+            "description": "1 to 20 steps, in order"
+          }
+        },
+        "created_by": {
+          "type": "string",
+          "metadata": {
+            "description": "who wrote it, such as author or agent:helper"
+          }
+        },
+        "status": {
+          "enum": [
+            "cancelled",
+            "failed",
+            "open",
+            "succeeded",
+            "waiting"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why it failed or was cancelled; empty otherwise"
+          }
+        },
+        "finished_at": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "null while open or waiting"
+          }
+        },
+        "revision": {
+          "type": "int32"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "steps_run": {
+          "type": "int32",
+          "metadata": {
+            "description": "steps that ran, succeeded or failed; skipped ones did not"
+          }
+        },
+        "waiting_at": {
+          "type": "int32",
+          "nullable": true,
+          "metadata": {
+            "description": "the step that waits for the author's approval; null when none does"
+          }
+        }
+      }
+    }
+  },
+  "elements": {
+    "ref": "plan"
+  }
+}

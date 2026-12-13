@@ -78,8 +78,8 @@ that changes something is refused (`isError`), `action_propose` included;
 at `advisory` only `action_propose` may change anything. Reading works at
 every level. The level is the author's to set, on the command line; see
 [Agent autonomy](../design/autonomy.md). There is no MCP tool to start a
-run yet (N10.4): an AI tool proposes, and a run is started on the command
-line.
+run or a plan yet: an AI tool proposes, and a run or plan is started on the
+command line.
 
 Private material (autobiographical memories and items tagged
 `privacy:private`) is left out of every answer and resource unless the

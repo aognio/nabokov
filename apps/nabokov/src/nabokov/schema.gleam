@@ -25,6 +25,7 @@ pub fn migrations() -> List(Migration) {
     Migration(16, "action proposals", migration_0016),
     Migration(17, "autonomy policies", migration_0017),
     Migration(18, "execution records", migration_0018),
+    Migration(19, "plans with approval gates", migration_0019),
   ]
 }
 
@@ -526,4 +527,25 @@ CREATE TABLE runs (
   UNIQUE (project_id, number)
 );
 CREATE INDEX runs_status ON runs(project_id, status);
+"
+
+const migration_0019 = "
+ALTER TABLE counters ADD COLUMN last_plan_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE plans (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  steps TEXT NOT NULL CHECK (json_valid(steps) AND json_type(steps) = 'array' AND json_array_length(steps) BETWEEN 1 AND 20),
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  created_by TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'waiting', 'succeeded', 'failed', 'cancelled')),
+  reason TEXT NOT NULL,
+  finished_at TEXT,
+  revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX plans_status ON plans(project_id, status);
 "

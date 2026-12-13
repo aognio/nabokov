@@ -29,6 +29,7 @@ import nabokov_core/autonomy.{type Policy}
 import nabokov_core/privacy
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
+import nabokov_core/plan.{type Plan}
 import nabokov_core/event.{type Context}
 import nabokov_core/filter.{type Filter, Filter}
 import nabokov_core/json
@@ -119,6 +120,27 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { service.find_run(db, project, reference) |> result.map(fn(r) { show_run(r, a) }) })
     ["run", "resume", reference] ->
       with_project(a, fn(db, project) { service.resume_run(db, project, reference, context(a)) |> result.try(fn(r) { ran(r, a) }) })
+    ["plan", "create"] -> with_project(a, fn(db, project) { create_plan(db, project, a) })
+    ["plan", "list"] -> with_project(a, fn(db, project) { list_plans(db, project, a) })
+    ["plan", "get", reference] ->
+      with_project(a, fn(db, project) {
+        service.find_plan(db, project, reference) |> result.map(fn(p) { show_plan(db, project, p, a) })
+      })
+    ["plan", "run", reference] ->
+      with_project(a, fn(db, project) {
+        service.run_plan(db, project, reference, context(a)) |> result.try(fn(p) { planned(db, project, p, a) })
+      })
+    ["plan", "approve", reference] ->
+      with_project(a, fn(db, project) {
+        use step <- usage_then(whole(a, "step", 0))
+        service.approve_plan(db, project, reference, step, context(a))
+        |> result.map(fn(p) { show_plan(db, project, p, a) })
+      })
+    ["plan", "cancel", reference] ->
+      with_project(a, fn(db, project) {
+        service.cancel_plan(db, project, reference, args.flag_or(a, "reason", ""), context(a))
+        |> result.map(fn(p) { show_plan(db, project, p, a) })
+      })
     ["run", "cancel", reference] ->
       with_project(a, fn(db, project) {
         service.cancel_run(db, project, reference, args.flag_or(a, "reason", ""), context(a))
@@ -458,6 +480,13 @@ Commands:
       exits 1 when a step fails or a limit stops it
   run list [--status S]   run get RUN   run resume RUN
   run cancel RUN --reason WHY   the author or whoever started it
+  plan create --title T --step JSON [--step JSON]...
+      write a plan: each step is {\"action\": A, \"inputs\": [JSON...]}, with
+      optional \"after\": [earlier step numbers] and \"gate\": true; nothing runs
+  plan run PLN     run the steps in order, stopping before a gate the author
+      has not approved; exits 1 when the plan fails
+  plan approve PLN --step N   open a gate (the author only); runs nothing
+  plan list [--status S]   plan get PLN   plan cancel PLN --reason WHY
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -3424,6 +3453,194 @@ fn show_run(r: Run, a: Args) -> String {
         ]),
         "\n",
       )
+  }
+}
+
+fn step_spec(text: String, n: Int) -> Result(plan.StepSpec, String) {
+  let where = "--step " <> int.to_string(n) <> ": "
+  case json_bridge.parse(text) {
+    Error(e) -> Error(where <> "not JSON: " <> e)
+    Ok(json.JObject(fields)) -> {
+      let known = ["action", "inputs", "input", "after", "gate"]
+      case list.find(fields, fn(f) { !list.contains(known, f.0) }) {
+        Ok(f) -> Error(where <> f.0 <> " is not part of a step; a step has action, inputs, after and gate")
+        Error(Nil) -> {
+          let action = case list.key_find(fields, "action") {
+            Ok(json.JString(name)) -> Ok(name)
+            _ -> Error(where <> "action is missing")
+          }
+          let inputs = case list.key_find(fields, "inputs"), list.key_find(fields, "input") {
+            Ok(json.JArray(items)), Error(Nil) -> Ok(items)
+            Error(Nil), Ok(json.JObject(_) as one) -> Ok([one])
+            Error(Nil), Error(Nil) -> Error(where <> "inputs is missing")
+            _, _ -> Error(where <> "give inputs as a list, or one input object")
+          }
+          let after = case list.key_find(fields, "after") {
+            Error(Nil) -> Ok([])
+            Ok(json.JArray(items)) ->
+              list.try_map(items, fn(i) {
+                case i {
+                  json.JInt(d) -> Ok(d)
+                  _ -> Error(where <> "after is a list of step numbers")
+                }
+              })
+            Ok(_) -> Error(where <> "after is a list of step numbers")
+          }
+          let gate = case list.key_find(fields, "gate") {
+            Error(Nil) -> Ok(False)
+            Ok(json.JBool(b)) -> Ok(b)
+            Ok(_) -> Error(where <> "gate is true or false")
+          }
+          case action, inputs, after, gate {
+            Ok(ac), Ok(ins), Ok(af), Ok(g) -> Ok(plan.StepSpec(ac, ins, af, g))
+            Error(e), _, _, _ | _, Error(e), _, _ | _, _, Error(e), _ | _, _, _, Error(e) -> Error(e)
+          }
+        }
+      }
+    }
+    Ok(_) -> Error(where <> "a step is a JSON object")
+  }
+}
+
+fn create_plan(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  use specs <- usage_then(
+    list.index_map(args.all(a, "step"), fn(text, i) { step_spec(text, i + 1) })
+    |> result.all,
+  )
+  use #(p, gated) <- result.try(service.create_plan(db, project, args.flag_or(a, "title", ""), specs, context(a)))
+  case args.has(a, "json") {
+    True -> Ok(json.to_string(plan_json(p)))
+    False ->
+      Ok(
+        "planned "
+        <> plan.alias(p)
+        <> " ("
+        <> int.to_string(list.length(p.steps))
+        <> " "
+        <> plural(list.length(p.steps), "step")
+        <> "); nothing has run: nabokov plan run "
+        <> plan.alias(p)
+        <> " runs it"
+        <> case gated {
+          [] -> ""
+          _ ->
+            "\n"
+            <> plural(list.length(gated), "step")
+            <> " "
+            <> string.join(list.map(gated, int.to_string), ", ")
+            <> " got a gate: an AI tool may not run "
+            <> case gated {
+              [_] -> "it"
+              _ -> "them"
+            }
+            <> " alone"
+        },
+      )
+  }
+}
+
+fn plan_json(p: Plan) -> json.Json {
+  let assert json.JObject(fields) = plan.snapshot(p)
+  json.JObject(
+    list.append(fields, [
+      #("steps_run", json.JInt(plan.steps_run(p))),
+      #("waiting_at", case p.status, plan.next(p) {
+        plan.Waiting, plan.AtGate(s) -> json.JInt(s.number)
+        _, _ -> json.JNull
+      }),
+    ]),
+  )
+}
+
+/// A plan that ran: its state, or exit 1 when it failed.
+fn planned(db: Connection, project: store.Project, p: Plan, a: Args) -> Result(String, Failure) {
+  case p.status, args.has(a, "json") {
+    plan.Failed, False -> Error(Refused(show_plan(db, project, p, a)))
+    _, _ -> Ok(show_plan(db, project, p, a))
+  }
+}
+
+fn show_plan(db: Connection, project: store.Project, p: Plan, a: Args) -> String {
+  case args.has(a, "json") {
+    True -> json.to_string(plan_json(p))
+    False -> {
+      let run_alias = fn(id: String) {
+        case id {
+          "" -> ""
+          _ ->
+            case service.find_run(db, project, id) {
+              Ok(r) -> " " <> execution.alias(r)
+              Error(_) -> " " <> id
+            }
+        }
+      }
+      string.join(
+        list.flatten([
+          [
+            plan.alias(p)
+            <> " "
+            <> plan.status_code(p.status)
+            <> ": "
+            <> p.title
+            <> " ("
+            <> plan.progress(p)
+            <> ")"
+            <> case p.reason {
+              "" -> ""
+              why -> "; " <> why
+            },
+            "written by " <> p.created_by,
+          ],
+          list.map(p.steps, fn(s) {
+            "  "
+            <> int.to_string(s.number)
+            <> " "
+            <> string.pad_end(plan.step_status_code(s.status), 10, " ")
+            <> s.action
+            <> " ("
+            <> int.to_string(list.length(s.inputs))
+            <> " "
+            <> plural(list.length(s.inputs), "input")
+            <> ")"
+            <> case s.after {
+              [] -> ""
+              deps -> ", after " <> string.join(list.map(deps, int.to_string), ", ")
+            }
+            <> case s.gate, s.approved_by {
+              False, _ -> ""
+              True, "" -> ", gate"
+              True, by -> ", gate approved by " <> by
+            }
+            <> run_alias(s.run_id)
+            <> case s.reason {
+              "" -> ""
+              why -> ": " <> why
+            }
+          }),
+          case p.status, plan.next(p) {
+            plan.Waiting, plan.AtGate(s) | plan.Open, plan.AtGate(s) -> [
+              "waiting for the author to approve step "
+              <> int.to_string(s.number)
+              <> ": nabokov plan approve "
+              <> plan.alias(p)
+              <> " --step "
+              <> int.to_string(s.number),
+            ]
+            _, _ -> []
+          },
+        ]),
+        "\n",
+      )
+    }
+  }
+}
+
+fn list_plans(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  use found <- result.try(service.list_plans(db, project, args.flag_or(a, "status", "")))
+  case args.has(a, "json"), found {
+    True, _ -> Ok(json.to_string(json.JArray(list.map(found, plan_json))))
+    False, [] -> Ok("no plans")
+    False, _ -> Ok(string.join(list.map(found, service.plan_line), "\n"))
   }
 }
 

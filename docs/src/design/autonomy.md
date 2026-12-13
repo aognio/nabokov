@@ -111,6 +111,15 @@ the author or whoever started it can cancel it. Each change is an event
 (`RunStarted`, `RunResumed`, `RunStepRecorded`, `RunFinished`), so `doctor
 --replay` rebuilds the runs too. See [the act model](../nabokov/actions.md#runs).
 
+## Plans (N10.5)
+
+A plan is a list of runs with dependencies and approval gates. It stops
+before a gated step until the author approves it, and approving runs
+nothing: the next `plan run` does. When an agent writes a plan, a step it
+may not run alone gets a gate at once, so the author sees it first. An
+agent runs only its own plans, and only at a level that lets it act. See
+[the act model](../nabokov/actions.md#plans).
+
 ## What is not built
 
 - No per-agent settings: a level and its policies apply to every MCP client
@@ -118,13 +127,12 @@ the author or whoever started it can cancel it. Each change is an event
 - Only local actions run as runs. The actions that spend tokens
   (summarize, research and the like) wait for an AI provider; the runner
   already counts a token budget for them.
-- Runs start from the command line only, not over MCP.
-- No plans that wait for approval (N10.5). A single action can be proposed,
-  accepted and then run.
+- Runs and plans start from the command line only, not over MCP.
 
 These belong to the Act Model (spec §18) and milestone M5, epic N10 in the
 backlog: action definitions, proposals, plans, the four levels with their
 scopes, and execution records. The action definitions (N10.1), proposals
-(N10.2), the levels with policies (N10.3) and runs (N10.4) are built:
+(N10.2), the levels with policies (N10.3), runs (N10.4) and plans (N10.5)
+are built:
 `nabokov action list` shows each action with who may run it, what it costs
 and whether it runs today; see [the act model](../nabokov/actions.md).

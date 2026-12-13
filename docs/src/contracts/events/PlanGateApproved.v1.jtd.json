@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "description": "The author approved a plan step's gate. Nothing runs until the plan is run again."
+  },
+  "properties": {
+    "plan_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "step": {
+      "type": "int32",
+      "metadata": {
+        "description": "the step whose gate was approved"
+      }
+    },
+    "approved_by": {
+      "type": "string",
+      "metadata": {
+        "description": "always the author"
+      }
+    },
+    "status": {
+      "enum": [
+        "open"
+      ]
+    }
+  }
+}

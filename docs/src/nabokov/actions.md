@@ -137,10 +137,47 @@ nabokov run get RUN-000001
   `--proposal`, and then only on the proposal's own targets. At the advisory
   level an agent runs nothing.
 
+## Plans
+
+A plan (FR-ACT-006) is a list of up to 20 steps, each a run of one
+runnable action. A step can wait for earlier steps (`after`) and can have a
+gate: the plan stops before that step until the author approves it.
+
+```sh
+nabokov plan create --title "Tag the dock, then make it canon" \
+  --step '{"action":"annotate","input":{"artifact":"2","tags":["place:dock"]}}' \
+  --step '{"action":"promote_to_canon","input":{"artifact":"2","reason":"it holds"},"after":[1],"gate":true}'
+nabokov plan run PLN-000001        # runs step 1, then waits at step 2
+nabokov plan approve PLN-000001 --step 2
+nabokov plan run PLN-000001        # runs step 2; the plan succeeds
+nabokov plan cancel PLN-000002 --reason "not now"
+nabokov plan list --status waiting
+nabokov plan get PLN-000001
+```
+
+- Writing a plan runs nothing. Every step's inputs are checked against its
+  action's schema, and every artifact is found, when the plan is written.
+  A step may depend only on earlier steps.
+- `plan run` runs the pending steps in order, each as a normal run, and
+  stops at the first gate that is not approved (the plan is then
+  `waiting`). Running it again does not pass the gate.
+- Only the author approves a gate. Approving runs nothing; the next `plan
+  run` does, and that step's run names the plan in `authorized_by`.
+- A step whose dependency did not succeed is skipped, with the reason; the
+  other steps still run. A plan with a failed step ends as `failed`.
+- An agent writes plans only at a level that lets it act. A step the agent
+  may not run alone gets a gate when the plan is written, so the author
+  sees it before it runs. An agent runs only its own plans.
+- The author, or whoever wrote the plan, may cancel it with a reason; its
+  pending steps are skipped.
+- Each change is an event (`PlanCreated`, `PlanWaiting`,
+  `PlanGateApproved`, `PlanStepFinished`, `PlanFinished`), so `doctor
+  --replay` rebuilds the plans and finds an approval written behind its
+  back.
+
 ## Not built yet
 
-- Plans with approval gates (N10.5).
 - Runs of actions that call a model, such as `summarize`; they still go
   through their own commands.
-- Runs over MCP. Today an AI tool proposes and the author, or a run started
-  from the command line, carries it out.
+- Runs and plans over MCP. Today an AI tool proposes and the author, or a
+  run or plan started from the command line, carries it out.

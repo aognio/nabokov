@@ -135,6 +135,10 @@ it: the action, its targets, why, what was observed, the benefit, cost and
 risks. It stays pending until the author accepts or declines it, or its
 proposer withdraws it. Accepting does not run it; a run does. Alias `PRP-000001`.
 
+**Plan.** Up to 20 steps, each a run of one action, with dependencies and
+approval gates. It stops before a gated step until the author approves it.
+Alias `PLN-000001`.
+
 **Policy.** The author's scoped, revocable permission for AI tools to run
 one action at the delegated level, within bounds: artifact kinds, provider,
 tokens a run, an end date, private material and depth. Alias `POL-000001`.

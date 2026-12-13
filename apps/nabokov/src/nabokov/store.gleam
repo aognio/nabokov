@@ -23,6 +23,7 @@ import nabokov_core/kinds
 import nabokov_core/autonomy.{type Level, type Policy}
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
+import nabokov_core/plan.{type Plan}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
@@ -1495,6 +1496,22 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "plan numbers within counter",
+      "SELECT count(*) FROM plans p JOIN counters c ON c.project_id = p.project_id WHERE p.number > c.last_plan_number",
+      "plans above their project's counter",
+    ),
+    zero(
+      db,
+      "plans match events",
+      "SELECT (SELECT count(*) FROM plans p WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = p.id AND e.event_type = 'PlanCreated'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'PlanCreated' AND NOT EXISTS (SELECT 1 FROM plans p WHERE p.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM plans p WHERE p.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = p.id"
+        <> " AND e.event_type IN ('PlanGateApproved', 'PlanWaiting', 'PlanStepFinished', 'PlanFinished')))"
+        <> " + (SELECT count(*) FROM plans p WHERE (p.status IN ('open', 'waiting')) <> (p.finished_at IS NULL))",
+      "plans without their PlanCreated event (or the other way round), whose revision differs from their events, or finished without a time (or the other way round)",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2284,6 +2301,15 @@ pub fn export_lines(
         <> " 'finished_at', r.finished_at, 'revision', r.revision, 'created_at', r.created_at, 'updated_at', r.updated_at)"
         <> " FROM runs r WHERE r.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
         <> " WHERE instr(r.targets, x.value) > 0) ORDER BY r.number",
+      )
+    "plans.jsonl" ->
+      Ok(
+        "SELECT json_object('plan_id', p.id, 'number', p.number, 'alias', printf('PLN-%06d', p.number),"
+        <> " 'title', p.title, 'steps', json(p.steps), 'created_by', p.created_by, 'status', p.status,"
+        <> " 'reason', p.reason, 'finished_at', p.finished_at, 'revision', p.revision, 'created_at', p.created_at,"
+        <> " 'updated_at', p.updated_at)"
+        <> " FROM plans p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
+        <> " WHERE instr(p.targets, x.value) > 0) ORDER BY p.number",
       )
     "events.jsonl" ->
       Ok(
@@ -4161,6 +4187,170 @@ pub fn list_runs(db: Connection, project_id: String, status: String) -> Result(L
     )
   {
     Ok(rows) -> list.try_map(rows, run_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Plans with approval gates (N10.5) -----------------------------------------
+
+const plan_columns = "id, project_id, number, title, steps, created_by, status, reason, finished_at, revision, created_at, updated_at"
+
+fn plan_steps_value(p: Plan) -> Value {
+  Text(json.to_string(json.JArray(list.map(p.steps, plan.step_json))))
+}
+
+/// Record a plan with the project's next number, and its PlanCreated
+/// event. `targets` are the machine ids its steps name, kept for the export.
+pub fn create_plan(
+  db: Connection,
+  project_id: String,
+  targets: List(String),
+  build: fn(Int) -> Result(#(Plan, DomainEvent), String),
+) -> Result(Plan, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_plan_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(p, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_plan_number = ? WHERE project_id = ?", [
+                  Int(p.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO plans (" <> plan_columns <> ", targets) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(p.id),
+                    Text(p.project_id),
+                    Int(p.number),
+                    Text(p.title),
+                    plan_steps_value(p),
+                    Text(p.created_by),
+                    Text(plan.status_code(p.status)),
+                    Text(p.reason),
+                    empty_as_null(p.finished_at),
+                    Int(p.revision),
+                    Text(p.created_at),
+                    Text(p.updated_at),
+                    string_array(list.unique(targets)),
+                  ],
+                ),
+              )
+              use _ <- sql_then(append(tx, evt))
+              Ok(p)
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(p) -> Ok(p)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a plan's new state and the event that changed it.
+pub fn save_plan(db: Connection, p: Plan, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE plans SET steps = ?, status = ?, reason = ?, finished_at = ?, revision = ?, updated_at = ? WHERE id = ?",
+          [
+            plan_steps_value(p),
+            Text(plan.status_code(p.status)),
+            Text(p.reason),
+            empty_as_null(p.finished_at),
+            Int(p.revision),
+            Text(p.updated_at),
+            Text(p.id),
+          ],
+        ),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn plan_of_row(row: List(Value)) -> Result(Plan, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(title),
+      Text(steps),
+      Text(created_by),
+      Text(status),
+      Text(reason),
+      finished_at,
+      Int(revision),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case json_bridge.parse(steps), plan.parse_status(status) {
+        Ok(json.JArray(st)), Ok(s) ->
+          case list.try_map(st, plan.step_from_json) {
+            Ok(parsed) ->
+              Ok(plan.Plan(
+                id: id,
+                project_id: project_id,
+                number: number,
+                title: title,
+                steps: parsed,
+                created_by: created_by,
+                status: s,
+                reason: reason,
+                finished_at: text_or_empty_value(finished_at),
+                revision: revision,
+                created_at: created_at,
+                updated_at: updated_at,
+              ))
+            Error(_) -> Error("a stored plan has malformed steps")
+          }
+        _, _ -> Error("a stored plan is malformed")
+      }
+    _ -> Error("unexpected row in plans")
+  }
+}
+
+pub fn get_plan(db: Connection, project_id: String, reference: Reference) -> Result(Plan, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), plan.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> plan_columns <> " FROM plans WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      key,
+    ])
+  {
+    Ok([row]) -> plan_of_row(row)
+    Ok(_) -> Error("no plan " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's plans in number order; `status` "" for all.
+pub fn list_plans(db: Connection, project_id: String, status: String) -> Result(List(Plan), String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> plan_columns <> " FROM plans WHERE project_id = ?1 AND (?2 = '' OR status = ?2) ORDER BY number",
+      [Text(project_id), Text(status)],
+    )
+  {
+    Ok(rows) -> list.try_map(rows, plan_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }

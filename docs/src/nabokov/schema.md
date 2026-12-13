@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 18. The migrations, in order:
+Schema version 19. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -34,6 +34,7 @@ Schema version 18. The migrations, in order:
 | 16 | action proposals |
 | 17 | autonomy policies |
 | 18 | execution records |
+| 19 | plans with approval gates |
 
 ## Tables
 
@@ -65,7 +66,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -589,6 +590,30 @@ CREATE TABLE runs (
   UNIQUE (project_id, number)
 );
 CREATE INDEX runs_status ON runs(project_id, status);
+```
+
+### `plans`
+
+Plans with approval gates (FR-ACT-006): ordered `steps` (JSON list, 1 to 20), each a run of a catalog action with its `inputs`, the earlier steps it waits for (`after`), and a `gate` the author approves (`approved_by`). Each step records the `run_id` that carried it out and its status. `targets` holds the machine ids of every artifact the steps name, so a private export can leave the plan out. `status` is open, waiting (at a gate), succeeded, failed or cancelled.
+
+```sql
+CREATE TABLE plans (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  steps TEXT NOT NULL CHECK (json_valid(steps) AND json_type(steps) = 'array' AND json_array_length(steps) BETWEEN 1 AND 20),
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  created_by TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open', 'waiting', 'succeeded', 'failed', 'cancelled')),
+  reason TEXT NOT NULL,
+  finished_at TEXT,
+  revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX plans_status ON plans(project_id, status);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

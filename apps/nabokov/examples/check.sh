@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 18"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 19"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "33"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "35"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 18"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 19"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 15 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 16 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -1078,10 +1078,69 @@ check "export has the runs" "$(python3 -I -c 'import json,sys; r=[json.loads(l) 
 "$n" export "$tmp/exp-run-public" --exclude-private "${run[@]}" >/dev/null
 check "--exclude-private leaves out runs on private material" "$(wc -l < "$tmp/exp-run-public/runs.jsonl" | tr -d ' ')" 7
 
+# Plans with approval gates (N10.5, FR-ACT-006): ordered steps, each a run,
+# with dependencies; a plan stops before a gate until the author approves.
+pln=(--db "$tmp/plan.db" --project Tide)
+"$n" init --db "$tmp/plan.db" >/dev/null; "$n" project create Tide --db "$tmp/plan.db" >/dev/null
+"$n" add --kind idea --title "Ferry" --content "The ferry leaves at dawn." "${pln[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Dock" --content "At the dock in 1953." "${pln[@]}" >/dev/null
+"$n" add --kind autobiographical_memory --title "My father's boat" --content "Private." "${pln[@]}" >/dev/null
+check "a plan is written, and nothing runs" "$("$n" plan create --title "Tag the dock, then make it canon" \
+  --step '{"action":"annotate","input":{"artifact":"2","tags":["place:dock"]}}' \
+  --step '{"action":"promote_to_canon","input":{"artifact":"2","reason":"it holds"},"after":[1],"gate":true}' "${pln[@]}")" \
+  "planned PLN-000001 (2 steps); nothing has run: nabokov plan run PLN-000001 runs it"
+check "nothing ran yet" "$("$n" run list "${pln[@]}")" "no runs"
+check "a two-step plan waits at its approval gate" "$("$n" plan run 1 "${pln[@]}" | head -1)" \
+  "PLN-000001 waiting: Tag the dock, then make it canon (1 of 2 steps ran)"
+check "it says how to approve" "$("$n" plan get 1 "${pln[@]}" | tail -1)" \
+  "waiting for the author to approve step 2: nabokov plan approve PLN-000001 --step 2"
+check "running it again does not pass the gate" "$("$n" plan run 1 "${pln[@]}" | head -1 | cut -d: -f1)" "PLN-000001 waiting"
+check "the gated step has not run" "$("$n" get 2 "${pln[@]}" | grep -c 'canon: approved')" 0
+check "an agent cannot approve" "$(code "$n" plan approve 1 --step 2 --as agent:helper "${pln[@]}")" 1
+check "a step without a gate cannot be approved" "$(code "$n" plan approve 1 --step 1 "${pln[@]}")" 1
+check "approving runs nothing" "$("$n" plan approve 1 --step 2 "${pln[@]}" | head -1 | cut -d: -f1)" "PLN-000001 open"
+check "the plan finishes once approved" "$("$n" plan run 1 "${pln[@]}" | head -1)" \
+  "PLN-000001 succeeded: Tag the dock, then make it canon (2 of 2 steps ran)"
+check "the gated step ran on the plan's authority" "$("$n" run get 2 "${pln[@]}" | sed -n 2p | cut -d';' -f1)" "started by author (PLN-000001)"
+check "a finished plan does not run again" "$(code "$n" plan run 1 "${pln[@]}")" 1
+check "a step depends only on earlier steps" "$(code "$n" plan create --title x --step '{"action":"link","input":{"from":"1","type":"references","to":"2"},"after":[1]}' "${pln[@]}")" 2
+check "every step's inputs are checked first" "$("$n" plan create --title x --step '{"action":"link","input":{"from":"1","to":"2"}}' "${pln[@]}" 2>&1 | head -1)" \
+  "nabokov: step 1, input 1: type is missing; see nabokov action show link"
+check "a step must be runnable" "$(code "$n" plan create --title x --step '{"action":"summarize","input":{"artifact":"1"}}' "${pln[@]}")" 2
+check "a step has only known fields" "$(code "$n" plan create --title x --step '{"action":"link","input":{},"when":"now"}' "${pln[@]}")" 2
+check "an agent's step it may not run alone gets a gate" "$("$n" plan create --title "Agent plan" \
+  --step '{"action":"link","input":{"from":"1","type":"references","to":"2"}}' \
+  --step '{"action":"promote_to_canon","input":{"artifact":"1","reason":"x"}}' --as agent:helper "${pln[@]}" | tail -1)" \
+  "step 2 got a gate: an AI tool may not run it alone"
+check "the agent runs what it may" "$("$n" plan run 2 --as agent:helper "${pln[@]}" | head -1 | cut -d: -f1)" "PLN-000002 waiting"
+check "another agent cannot run it" "$(code "$n" plan run 2 --as agent:other "${pln[@]}")" 1
+check "the writer cancels a plan" "$("$n" plan cancel 2 --reason "not now" --as agent:helper "${pln[@]}" | head -1)" \
+  "PLN-000002 cancelled: Agent plan (1 of 2 steps ran); cancelled by agent:helper: not now"
+"$n" plan create --title "Fails" --step '{"action":"link","input":{"from":"1","type":"references","to":"2"}}' \
+  --step '{"action":"annotate","input":{"artifact":"1","tags":["a:b"]},"after":[1]}' \
+  --step '{"action":"annotate","input":{"artifact":"3","tags":["c:d"]}}' "${pln[@]}" >/dev/null
+check "a failed step fails the plan" "$(code "$n" plan run 3 "${pln[@]}")" 1
+check "what depends on it is skipped, the rest runs" "$("$n" plan get 3 "${pln[@]}" | awk 'NR>2 {print $1, $2}' | tr '\n' ';')" \
+  "1 failed;2 skipped;3 succeeded;"
+check "plans are listed by status" "$("$n" plan list --status failed "${pln[@]}" | awk '{print $1}')" "PLN-000003"
+check "a plan reads back as JSON" "$("$n" plan get 1 --json "${pln[@]}" | python3 -I -c 'import json,sys; p=json.load(sys.stdin); print(p["status"], p["steps_run"], p["steps"][1]["gate"], p["steps"][1]["approved_by"])')" \
+  "succeeded 2 True author"
+check "each change is an event" "$("$n" events --json "${pln[@]}" | python3 -I -c 'import json,sys; print(sorted({e["type"] for e in json.load(sys.stdin) if e["type"].startswith("Plan")}))')" \
+  "['PlanCreated', 'PlanFinished', 'PlanGateApproved', 'PlanStepFinished', 'PlanWaiting']"
+check "doctor checks plans" "$("$n" doctor --db "$tmp/plan.db" | grep -c '^ok    plan')" 2
+check "replay rebuilds plans" "$("$n" doctor --replay --db "$tmp/plan.db" | grep -o '[0-9][0-9]* plans')" "3 plans"
+cp "$tmp/plan.db" "$tmp/plan-tampered.db"
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE plans SET steps = json_set(steps, \"$[1].approved_by\", \"agent:helper\") WHERE number = 1"); c.commit()' "$tmp/plan-tampered.db"
+check "replay finds a forged approval" "$(code "$n" doctor --replay --db "$tmp/plan-tampered.db")" 1
+"$n" export "$tmp/exp-plan" "${pln[@]}" >/dev/null
+check "export has the plans" "$(wc -l < "$tmp/exp-plan/plans.jsonl" | tr -d ' ')" 3
+"$n" export "$tmp/exp-plan-public" --exclude-private "${pln[@]}" >/dev/null
+check "--exclude-private leaves out plans on private material" "$(wc -l < "$tmp/exp-plan-public/plans.jsonl" | tr -d ' ')" 2
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1090,7 +1149,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

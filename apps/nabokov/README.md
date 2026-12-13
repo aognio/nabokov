@@ -392,6 +392,17 @@ nabokov run list
 nabokov run cancel RUN-000003 --reason "not now"
 ```
 
+A plan runs several actions in order, and stops before a gated step until
+the author approves it. See
+[the act model](../../docs/src/nabokov/actions.md#plans).
+
+```sh
+nabokov plan create --title "Tag, then canon" --step '{"action":"annotate","input":{"artifact":"2","tags":["place:dock"]}}' --step '{"action":"promote_to_canon","input":{"artifact":"2","reason":"it holds"},"after":[1],"gate":true}'
+nabokov plan run PLN-000001
+nabokov plan approve PLN-000001 --step 2
+nabokov plan run PLN-000001
+```
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how

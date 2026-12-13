@@ -29,6 +29,7 @@ DIR/
   proposals.jsonl      action proposals and how the author decided them
   policies.jsonl       the author's autonomy policies, revoked ones included
   runs.jsonl           runs of catalog actions and their steps
+  plans.jsonl          plans: runs in order with approval gates
   events.jsonl         the append-only log of every change
 ```
 
@@ -190,6 +191,17 @@ accepted proposal), `proposal_id` (`null` for none), `max_steps`,
 `finished_at` (`null` until then), `revision`, `created_at`, `updated_at`.
 With `--exclude-private`, a run that names private material is left out, as
 the artifact is.
+
+## plans.jsonl
+
+Ordered by number. One line for each plan. Fields: `plan_id`, `number`,
+`alias` (such as `PLN-000001`), `title`, `steps` (each with `number`,
+`action`, `inputs`, `after`, `gate`, `approved_by`, `run_id`, `status`
+(`pending`, `succeeded`, `failed` or `skipped`) and `reason`), `created_by`,
+`status` (`open`, `waiting`, `succeeded`, `failed` or `cancelled`),
+`reason`, `finished_at` (`null` until then), `revision`, `created_at`,
+`updated_at`. With `--exclude-private`, a plan whose steps name private
+material is left out.
 
 ## events.jsonl
 

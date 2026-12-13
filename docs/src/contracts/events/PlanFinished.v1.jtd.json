@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "description": "A plan ended: every step ran or was skipped, or it was cancelled."
+  },
+  "properties": {
+    "plan_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "status": {
+      "enum": [
+        "cancelled",
+        "failed",
+        "succeeded"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "empty when it succeeded"
+      }
+    },
+    "finished_at": {
+      "type": "string"
+    },
+    "skipped": {
+      "elements": {
+        "type": "int32"
+      },
+      "metadata": {
+        "description": "steps that a cancel left pending and so skipped; empty otherwise"
+      }
+    }
+  }
+}

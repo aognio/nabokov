@@ -99,7 +99,7 @@ pub fn a_two_step_plan_waits_at_its_gate_test() {
   let assert Ok(#(p, e)) = plan.finish(agent("helper"), p, "e8")
   assert e.event_type == "PlanFinished"
   assert p.status == Succeeded
-  assert plan.progress(p) == "2 of 2 steps done"
+  assert plan.progress(p) == "2 of 2 steps ran"
   let assert Error(_) = plan.cancel(author(), p, "late", "e9")
 }
 

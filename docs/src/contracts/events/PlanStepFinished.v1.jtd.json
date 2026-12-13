@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "description": "A plan step ran, failed to start, or was skipped because a step it depends on did not succeed."
+  },
+  "properties": {
+    "plan_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "step": {
+      "type": "int32"
+    },
+    "run_id": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "the run that carried it out; null when it was skipped or the run did not start"
+      }
+    },
+    "status": {
+      "enum": [
+        "failed",
+        "skipped",
+        "succeeded"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "why it failed or was skipped; empty when it succeeded"
+      }
+    }
+  }
+}

@@ -71,6 +71,11 @@ q policy revoke POL-000002 --reason "too wide"
 q run start annotate --input '{"artifact":"1","tags":["theme:sea"]}' --input '{"artifact":"2","tags":["place:dock"]}'
 q run start annotate --input '{"artifact":"2","tags":["mood:quiet"]}' --hold
 q run cancel RUN-000002 --reason "not now"
+# Plans: one waiting at its gate, one cancelled.
+q plan create --title "Tag the pier, then make it canon" --step '{"action":"annotate","input":{"artifact":"2","tags":["place:pier"]}}' --step '{"action":"promote_to_canon","input":{"artifact":"2","reason":"it holds"},"after":[1],"gate":true}'
+q plan run PLN-000001
+q plan create --title "Link the two" --step '{"action":"link","input":{"from":"2","type":"references","to":"1"}}'
+q plan cancel PLN-000002 --reason "not now"
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -113,6 +118,9 @@ j run_get run get RUN-000001
 j run_get@cancelled run get RUN-000002
 j run_get@started run start link --input '{"from":"1","type":"references","to":"2"}' --as agent:helper
 j run_list run list
+j plan_get plan get PLN-000001
+j plan_get@cancelled plan get PLN-000002
+j plan_list plan list
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

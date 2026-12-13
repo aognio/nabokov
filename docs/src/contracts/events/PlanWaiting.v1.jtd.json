@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "description": "A plan reached a step whose gate is not approved, and stopped there."
+  },
+  "properties": {
+    "plan_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "step": {
+      "type": "int32",
+      "metadata": {
+        "description": "the step that waits for its gate"
+      }
+    }
+  }
+}
