@@ -22,6 +22,7 @@ import nabokov_core/candidate
 import nabokov_core/opportunity
 import nabokov_core/statement
 import nabokov_core/subscription
+import nabokov_core/inference
 import nabokov_core/world
 
 // Synthetic demo text only.
@@ -165,6 +166,7 @@ fn codex_history() {
       candidates: [],
       opportunities: [],
       subscriptions: [],
+      inferences: [],
     )
   #(stored, logged([c1, c2, c3, c4, c5, c6, c7, c8, c9]))
 }
@@ -200,7 +202,7 @@ pub fn codex_events_out_of_order_are_reported_test() {
   let assert True = string.contains(difference, "CHR-000002: stored but no event created it")
   // A change with no creation is a problem with that event.
   let orphan = [Logged(1, "StatementChanged", "s9", JObject([#("changed", JObject([])), #("revision", json.JInt(2))]))]
-  let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [], []))
+  let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [], [], []))
   let assert True = string.contains(problem, "changes a statement that no event created")
 }
 
@@ -245,9 +247,9 @@ pub fn replay_rebuilds_author_items_test() {
   let assert Ok(#(item, a3)) = author.remove(ctx(), item, "Changed my mind.", "a3")
   let state = replay.codex(logged([a1, a2, a3]))
   let assert 3 = state.applied
-  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(item))], [], [], [], [], [], [], [], []))
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(item))], [], [], [], [], [], [], [], [], []))
   let assert [difference] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(author.Item(..item, removed: None)))], [], [], [], [], [], [], [], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(author.Item(..item, removed: None)))], [], [], [], [], [], [], [], [], []))
   let assert True = string.contains(difference, "AUT-000001: removed is null but the events give \"Changed my mind.\"")
 }
 
@@ -258,11 +260,11 @@ pub fn replay_rebuilds_proposals_test() {
   let assert Ok(#(p, e2)) = proposal.decide(ctx(), p, proposal.Declined, "Not related.", "e2")
   let state = replay.codex(logged([e1, e2]))
   let assert 2 = state.applied
-  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(p))], [], [], [], [], [], [], []))
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(p))], [], [], [], [], [], [], [], []))
   let assert [difference] =
     replay.compare_codex(
       state,
-      replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(proposal.Proposal(..p, status: proposal.Accepted)))], [], [], [], [], [], [], []),
+      replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(proposal.Proposal(..p, status: proposal.Accepted)))], [], [], [], [], [], [], [], []),
     )
   let assert True = string.contains(difference, "PRP-000001: status is \"accepted\" but the events give \"declined\"")
 }
@@ -273,11 +275,11 @@ pub fn replay_rebuilds_policies_test() {
   let assert Ok(#(p, e2)) = autonomy.revoke(ctx(), p, "Not this week.", "e2")
   let state = replay.codex(logged([e1, e2]))
   let assert 2 = state.applied
-  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [#("y1", autonomy.snapshot(p))], [], [], [], [], [], []))
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [#("y1", autonomy.snapshot(p))], [], [], [], [], [], [], []))
   let assert [difference] =
     replay.compare_codex(
       state,
-      replay.StoredCodex([], [], [], [], [], [#("y1", autonomy.snapshot(autonomy.Policy(..p, max_tokens: 9000)))], [], [], [], [], [], []),
+      replay.StoredCodex([], [], [], [], [], [#("y1", autonomy.snapshot(autonomy.Policy(..p, max_tokens: 9000)))], [], [], [], [], [], [], []),
     )
   let assert True = string.contains(difference, "POL-000001: max_tokens")
 }
@@ -291,11 +293,11 @@ pub fn replay_rebuilds_runs_test() {
   let assert Ok(#(r, e4)) = execution.cancel(ctx(), r, "enough", "e4")
   let state = replay.codex(logged([e1, e2, e3, e4]))
   let assert 4 = state.applied
-  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [#("z1", execution.snapshot(r))], [], [], [], [], []))
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [#("z1", execution.snapshot(r))], [], [], [], [], [], []))
   let assert [difference] =
     replay.compare_codex(
       state,
-      replay.StoredCodex([], [], [], [], [], [], [#("z1", execution.snapshot(execution.Run(..r, steps: [])))], [], [], [], [], []),
+      replay.StoredCodex([], [], [], [], [], [], [#("z1", execution.snapshot(execution.Run(..r, steps: [])))], [], [], [], [], [], []),
     )
   let assert True = string.contains(difference, "RUN-000001: steps")
 }
@@ -319,11 +321,11 @@ pub fn replay_rebuilds_plans_test() {
   let state = replay.codex(logged([e1, e2, e3, e4, e5]))
   let assert 5 = state.applied
   let assert [] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [#("w1", plan.snapshot(p))], [], [], [], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [#("w1", plan.snapshot(p))], [], [], [], [], []))
   let assert [difference] =
     replay.compare_codex(
       state,
-      replay.StoredCodex([], [], [], [], [], [], [], [#("w1", plan.snapshot(plan.Plan(..p, status: plan.Succeeded)))], [], [], [], []),
+      replay.StoredCodex([], [], [], [], [], [], [], [#("w1", plan.snapshot(plan.Plan(..p, status: plan.Succeeded)))], [], [], [], [], []),
     )
   let assert True = string.contains(difference, "PLN-000001: status")
 }
@@ -333,11 +335,11 @@ pub fn replay_rebuilds_feedback_test() {
   let assert Ok(#(f, e1)) = feedback.record(ctx(), "p1", 1, subject, feedback.Modified, "kept one link", "f1", "e1")
   let state = replay.codex(logged([e1]))
   let assert [] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [#("f1", feedback.snapshot(f))], [], [], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [#("f1", feedback.snapshot(f))], [], [], [], []))
   let assert [difference] =
     replay.compare_codex(
       state,
-      replay.StoredCodex([], [], [], [], [], [], [], [], [#("f1", feedback.snapshot(feedback.Feedback(..f, kind: feedback.Accepted)))], [], [], []),
+      replay.StoredCodex([], [], [], [], [], [], [], [], [#("f1", feedback.snapshot(feedback.Feedback(..f, kind: feedback.Accepted)))], [], [], [], []),
     )
   let assert True = string.contains(difference, "FBK-000001: kind")
 }
@@ -348,9 +350,9 @@ pub fn replay_rebuilds_candidates_test() {
   let assert Ok(#(kept, e2)) = candidate.keep(ctx(), c, "a9", "e2")
   let state = replay.codex(logged([e1, e2]))
   let assert [] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [#("c1", candidate.snapshot(kept))], [], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [#("c1", candidate.snapshot(kept))], [], [], []))
   let assert [_, _, _, difference] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [#("c1", candidate.snapshot(c))], [], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [#("c1", candidate.snapshot(c))], [], [], []))
   let assert "CND-000001: status is \"pending\" but the events give \"kept\"" = difference
 }
 
@@ -362,9 +364,9 @@ pub fn replay_rebuilds_opportunities_test() {
   let assert Ok(#(dismissed, e2)) = opportunity.dismiss(ctx(), o, "same scene", "e2")
   let state = replay.codex(logged([e1, e2]))
   let assert [] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [#("o1", opportunity.snapshot(dismissed))], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [#("o1", opportunity.snapshot(dismissed))], [], []))
   let assert [_, _, _, difference] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [#("o1", opportunity.snapshot(o))], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [#("o1", opportunity.snapshot(o))], [], []))
   let assert True = string.contains(difference, "OPP-000001: ")
 }
 
@@ -375,7 +377,28 @@ pub fn replay_rebuilds_subscriptions_test() {
   let assert Ok(#(gone, e2)) = subscription.cancel(ctx(), s, "settled", "e2")
   let state = replay.codex(logged([e1, e2]))
   let assert [] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [], [#("s1", subscription.snapshot(gone))]))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [], [#("s1", subscription.snapshot(gone))], []))
   let assert [_, ..] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [], [#("s1", subscription.snapshot(s))]))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [], [#("s1", subscription.snapshot(s))], []))
+}
+
+pub fn replay_rebuilds_inferences_test() {
+  let agent = Context(kinds.Agent("helper"), "2026-12-11T12:00:00Z", "c1")
+  let evidence = [inference.Evidence("artifact", "a1", "SCN-000001")]
+  let assert Ok(#(i, e1)) =
+    inference.infer(agent, "p1", 1, author.Preference, "Short chapters", "", evidence, [], [], "i1", "e1")
+  let assert Ok(#(i2, e2)) =
+    inference.change(
+      ctx(),
+      i,
+      inference.Change(None, Some("Chapters stay short"), Some("part one"), Some([inference.ItemRef("u1", "AUT-000001")])),
+      "e2",
+    )
+  let assert Ok(#(done, e3)) = inference.confirm(ctx(), i2, inference.ItemRef("u2", "AUT-000002"), "e3")
+  let state = replay.codex(logged([e1, e2, e3]))
+  let stored = fn(x) { replay.StoredCodex([], [], [], [], [], [], [], [], [], [], [], [], [#("i1", inference.snapshot(x))]) }
+  let assert [] = replay.compare_codex(state, stored(done))
+  let assert [_, ..] = replay.compare_codex(state, stored(i2))
+  let assert Ok(#(r, e4)) = inference.reject(ctx(), i, "not me", "e4")
+  let assert [] = replay.compare_codex(replay.codex(logged([e1, e4])), stored(r))
 }

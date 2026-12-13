@@ -429,6 +429,7 @@ pub type Codex {
     candidates: List(#(String, List(#(String, Json)))),
     opportunities: List(#(String, List(#(String, Json)))),
     subscriptions: List(#(String, List(#(String, Json)))),
+    inferences: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -449,6 +450,7 @@ pub type StoredCodex {
     candidates: List(#(String, Json)),
     opportunities: List(#(String, Json)),
     subscriptions: List(#(String, Json)),
+    inferences: List(#(String, Json)),
   )
 }
 
@@ -611,9 +613,13 @@ pub fn codex(events: List(Logged)) -> Codex {
   let candidates = records(events, "candidate", "CandidateExtracted", ["CandidateKept", "CandidateDiscarded"])
   let opportunities = records(events, "opportunity", "OpportunityFound", ["OpportunityAccepted", "OpportunityDismissed"])
   let subscriptions = records(events, "subscription", "SubscriptionDeclared", ["SubscriptionCancelled"])
+  let inferences =
+    records(events, "inference", "AuthorInferenceRecorded", [
+      "AuthorInferenceChanged", "AuthorInferenceRejected", "AuthorInferenceRevoked", "AuthorInferenceConfirmed",
+    ])
   let groups = [
     entities, relationships, statements, author_items, proposals, policies, runs, plans, feedback, candidates, opportunities,
-    subscriptions,
+    subscriptions, inferences,
   ]
   Codex(
     entities: present(entities),
@@ -628,6 +634,7 @@ pub fn codex(events: List(Logged)) -> Codex {
     candidates: present(candidates),
     opportunities: present(opportunities),
     subscriptions: present(subscriptions),
+    inferences: present(inferences),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -789,6 +796,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("candidate", state.candidates, stored.candidates),
     compare_records("opportunity", state.opportunities, stored.opportunities),
     compare_records("subscription", state.subscriptions, stored.subscriptions),
+    compare_records("inference", state.inferences, stored.inferences),
   ])
 }
 
