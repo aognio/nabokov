@@ -3245,3 +3245,25 @@ pub fn canon_history(db: Connection, project_id: String, artifact_id: String) ->
       })
   }
 }
+
+/// Artifacts with at least one dated reference, oldest first; only those
+/// that mention `entity_id` when it is given (the timeline, N8.5).
+pub fn dated_artifacts(db: Connection, project_id: String, entity_id: Option(String)) -> Result(List(Artifact), String) {
+  let #(mention, params) = case entity_id {
+    None -> #("", [Text(project_id)])
+    Some(id) -> #(
+      " AND id IN (SELECT artifact_id FROM entity_mentions WHERE entity_id = ?)",
+      [Text(project_id), Text(id)],
+    )
+  }
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT " <> columns <> " FROM artifacts WHERE project_id = ? AND dates <> '[]'" <> mention <> " ORDER BY number",
+      params,
+    )
+  {
+    Error(SqlError(message)) -> Error(message)
+    Ok(rows) -> all_artifacts(rows, [])
+  }
+}

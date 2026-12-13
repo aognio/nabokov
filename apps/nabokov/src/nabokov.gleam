@@ -233,6 +233,7 @@ fn run(a: Args) -> Result(String, Failure) {
     ["statement", "add", subject, predicate, object] ->
       with_project(a, fn(db, project) { add_statement(db, project, subject, predicate, object, a) })
     ["statement", "get", reference] -> with_project(a, fn(db, project) { get_statement(db, project, reference, a) })
+    ["timeline"] -> with_project(a, fn(db, project) { show_timeline(db, project, a) })
     ["statement", "list"] -> with_project(a, fn(db, project) { list_statements(db, project, "", a) })
     ["statement", "search", ..words] if words != [] ->
       with_project(a, fn(db, project) { list_statements(db, project, string.join(words, " "), a) })
@@ -341,6 +342,9 @@ Commands:
       superseded or rejected
   canon history [--artifact REF]   every canon decision with its reason and
       who made it, and every refused change
+  timeline [--world W] [--entity ENT]   dated artifacts and the periods of
+      relationships and statements, earliest first; --entity keeps what
+      mentions it or is about it
   statement add SUBJECT PREDICATE [OBJECT | --value TEXT] [--not]
       [--world W] [--status S] [--from DATE] [--to DATE] [--context TEXT]
       [--supports REF]... [--contradicts REF]... [--confidence PERCENT]
@@ -2731,6 +2735,37 @@ fn canon_history(db: Connection, project: store.Project, a: Args) -> Result(Stri
               <> d.to
               <> reason
               <> outcome
+            }),
+            "\n",
+          ))
+      }
+  }
+}
+
+// Timeline (N8.5) ---------------------------------------------------------------
+
+/// Dated material in time order, of one world or about one entity.
+fn show_timeline(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  let q = service.TimelineQuery(world: args.flag_or(a, "world", ""), entity: args.flag_or(a, "entity", ""))
+  case service.timeline(db, project, q) {
+    Error(f) -> Error(f)
+    Ok(entries) ->
+      case args.has(a, "json"), entries {
+        True, _ -> Ok(json.to_string(json.JArray(list.map(entries, service.timeline_json))))
+        False, [] -> Ok("nothing dated yet")
+        False, _ ->
+          Ok(string.join(
+            list.map(entries, fn(e) {
+              string.pad_end(e.when, 14, " ")
+              <> "  "
+              <> string.pad_end(e.world_shown, 10, " ")
+              <> "  "
+              <> e.alias
+              <> "  "
+              <> e.label
+              <> "  ["
+              <> kinds.epistemic_code(e.status)
+              <> "]"
             }),
             "\n",
           ))

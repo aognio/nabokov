@@ -26,6 +26,7 @@ import nabokov_core/replay
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
 import nabokov_core/text
+import nabokov_core/timeline
 import nabokov_core/flatyaml
 import nabokov_core/dates
 import nabokov_core/world
@@ -2690,5 +2691,99 @@ pub fn canon_decision_json(d: store.CanonDecision) -> json.Json {
       Some(why) -> json.JString(why)
       None -> json.JNull
     }),
+  ])
+}
+
+// Timeline (N8.5; spec 31.6, FR-WEB-002) -----------------------------------------
+
+/// `world` is typed as for statements ("" for every world); `entity` keeps
+/// what mentions that entity or has it as subject or object.
+pub type TimelineQuery {
+  TimelineQuery(world: String, entity: String)
+}
+
+/// Dated artifacts and the periods of current relationships and
+/// statements, earliest first.
+pub fn timeline(db: Connection, project: Project, q: TimelineQuery) -> Result(List(timeline.Entry), Failure) {
+  use entity_id <- then(case string.trim(q.entity) {
+    "" -> Ok(None)
+    r -> find_entity(db, project, r) |> then(fn(e) { Ok(Some(e.id)) })
+  })
+  use wanted <- then(case string.trim(q.world) {
+    "" -> Ok(None)
+    typed -> resolve_world(db, project, typed, False) |> then(fn(pair) { Ok(Some(pair.0)) })
+  })
+  let code = option.map(wanted, world.code)
+  use found <- then(case store.dated_artifacts(db, project.id, entity_id) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  })
+  use relations <- then(case store.list_relationships(db, project.id, store.RelationshipFilter(entity_id, code, None, False)) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  })
+  use statements <- then(case store.list_statements(db, project.id, store.StatementFilter(entity_id, code, None, None, False)) {
+    Ok(found) -> Ok(found)
+    Error(message) -> Error(Storage(message))
+  })
+  let timed_relations = list.filter(relations, fn(r) { r.valid_from != None || r.valid_to != None })
+  let timed_statements = list.filter(statements, fn(st) { st.valid_from != None || st.valid_to != None })
+  use from_relations <- then(
+    list.try_map(timed_relations, fn(r) {
+      relationship_names(db, project, r)
+      |> then(fn(names) {
+        let mutual = case r.direction {
+          relationship.Mutual -> " (mutual)"
+          relationship.OneWay -> ""
+        }
+        Ok(timeline.of_relationship(
+          r,
+          names.subject.name <> " " <> r.predicate <> mutual <> " " <> names.object.name,
+          names.world,
+        ))
+      })
+    }),
+  )
+  use from_statements <- then(
+    list.try_map(timed_statements, fn(st) {
+      statement_names(db, project, st)
+      |> then(fn(names) {
+        let what = case names.object, st.object {
+          Some(e), _ -> e.name
+          None, statement.Value(v) -> "\"" <> v <> "\""
+          None, statement.EntityObject(id) -> id
+        }
+        let not = case st.negated {
+          True -> "not "
+          False -> ""
+        }
+        Ok(timeline.of_statement(st, names.subject.name <> " " <> not <> st.predicate <> " " <> what, names.world))
+      })
+    }),
+  )
+  Ok(
+    list.flatten([list.flat_map(found, timeline.of_artifact), list.flatten(from_relations), list.flatten(from_statements)])
+    |> timeline.in_world(wanted)
+    |> timeline.sort,
+  )
+}
+
+pub fn timeline_json(e: timeline.Entry) -> json.Json {
+  let bound = fn(day) {
+    case day {
+      "" -> json.JNull
+      _ -> json.JString(day)
+    }
+  }
+  json.JObject([
+    #("when", json.JString(e.when)),
+    #("low", bound(e.low)),
+    #("high", bound(e.high)),
+    #("world", json.JString(e.world_shown)),
+    #("origin", json.JString(timeline.origin_code(e.origin))),
+    #("alias", json.JString(e.alias)),
+    #("id", json.JString(e.id)),
+    #("label", json.JString(e.label)),
+    #("status", json.JString(kinds.epistemic_code(e.status))),
   ])
 }
