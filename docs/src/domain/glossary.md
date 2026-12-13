@@ -139,10 +139,6 @@ document, personal note or conversation.
 **Source span.** The exact place in a source that an artifact came from: a
 character range in a message, or a locator and quote.
 
-**Timeline.** Dated material in time order: artifacts' historical and
-fictional dates and the periods of relationships and statements, for one
-world or one entity, or all of them. Fuzzy dates sort by their earliest day.
-
 **Statement.** A claim about an entity in one world, such as
 `EVT-000003 took_place_in "a private room"` (spec §16). It has a predicate
 and an object entity or a plain value, may say that something does *not*
@@ -152,6 +148,10 @@ to be turned into them.
 
 **Tag.** A `dimension:value` pair, such as `character:Vera`. Dimensions are
 open; `privacy:private` marks an artifact private.
+
+**Timeline.** Dated material in time order: artifacts' historical and
+fictional dates and the periods of relationships and statements, for one
+world or one entity, or all of them. Fuzzy dates sort by their earliest day.
 
 **World model.** Explicit models of the real world, the fictional world,
 what each character knows, and possible worlds (spec §15). Planned (M4 and
