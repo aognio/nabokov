@@ -1137,6 +1137,35 @@ check "export has the plans" "$(wc -l < "$tmp/exp-plan/plans.jsonl" | tr -d ' ')
 "$n" export "$tmp/exp-plan-public" --exclude-private "${pln[@]}" >/dev/null
 check "--exclude-private leaves out plans on private material" "$(wc -l < "$tmp/exp-plan-public/plans.jsonl" | tr -d ' ')" 2
 
+# Contradictions (N10.6, FR-STM-005): statements that cannot all hold.
+ctr=(--db "$tmp/ctr.db" --project Tide)
+"$n" init --db "$tmp/ctr.db" >/dev/null; "$n" project create Tide --db "$tmp/ctr.db" >/dev/null
+"$n" entity add --kind character --name Marek --reality fictional "${ctr[@]}" >/dev/null
+"$n" entity add --kind character --name Ilse --reality fictional "${ctr[@]}" >/dev/null
+"$n" entity add --kind event --name "The dinner" --reality fictional "${ctr[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Dinner" --content "The dinner, in 1957." "${ctr[@]}" >/dev/null
+check "no statements, no contradictions" "$("$n" contradictions "${ctr[@]}")" "no contradictions found"
+"$n" statement add CHR-000001 "is loyal to" CHR-000002 "${ctr[@]}" >/dev/null
+"$n" statement add CHR-000001 "is loyal to" CHR-000002 --not --world belief:CHR-000002 "${ctr[@]}" >/dev/null
+check "true in the fiction, false in a belief is no contradiction" "$("$n" contradictions "${ctr[@]}")" "no contradictions found"
+"$n" statement add CHR-000001 "is loyal to" CHR-000002 --not --to 1940 "${ctr[@]}" >/dev/null
+check "a seeded contradiction is listed" "$("$n" contradictions "${ctr[@]}" | head -1)" \
+  "opposite   STM-000001 and STM-000003 say opposite things in the same world"
+check "it shows both statements" "$("$n" contradictions "${ctr[@]}" | sed -n 3p)" \
+  "    STM-000003  CHR-000001 Marek NOT is_loyal_to CHR-000002 Ilse  [fictional, unverified]  ..1940"
+"$n" statement add CHR-000001 "is loyal to" CHR-000002 --supersedes STM-000003 --from 1941 "${ctr[@]}" >/dev/null
+check "a superseded statement is left out" "$("$n" contradictions "${ctr[@]}")" "no contradictions found"
+"$n" statement add EVT-000003 "took place in" --value 1953 --contradicts SCN-000001 "${ctr[@]}" >/dev/null
+"$n" statement add EVT-000003 "took place in" --value 1957 "${ctr[@]}" >/dev/null
+check "two values may be a conflict" "$("$n" contradictions "${ctr[@]}" | grep -c '^two_values STM-000005 and STM-000006 give two values for "took place in"')" 1
+check "evidence that contradicts is listed" "$("$n" contradictions "${ctr[@]}" | grep '^evidence')" \
+  "evidence   STM-000005 is contradicted by 1 piece of evidence"
+check "one world at a time" "$("$n" contradictions --world belief:CHR-000002 "${ctr[@]}")" "no contradictions found"
+check "contradictions as JSON" "$("$n" contradictions --entity EVT-000003 --json "${ctr[@]}" | python3 -I -c 'import json,sys; print([(c["kind"], [s["alias"] for s in c["statements"]]) for c in json.load(sys.stdin)])')" \
+  "[('two_values', ['STM-000005', 'STM-000006']), ('evidence', ['STM-000005'])]"
+check "listing changes nothing" "$("$n" events --json "${ctr[@]}" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" \
+  "$("$n" contradictions "${ctr[@]}" >/dev/null; "$n" events --json "${ctr[@]}" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()

@@ -44,6 +44,7 @@ import nabokov_core/privacy
 import nabokov_core/proposal
 import nabokov_core/relationship
 import nabokov_core/statement
+import nabokov_core/contradiction
 import nabokov_core/source
 import nabokov_core/span.{type Span}
 
@@ -499,6 +500,18 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
       ),
     ),
     ToolSpec(
+      name: "contradictions_list",
+      description: "List statements that cannot all hold (FR-STM-005): opposite claims in one world (one says it holds, the other that it does not, at overlapping times), two plain values for one subject and predicate in one world (this may be a conflict: some predicates take more than one value), and statements that some evidence contradicts. Statements in different worlds never conflict. Reads only; nothing is changed.",
+      input_schema: object_schema(
+        [
+          #("project", string_schema("The project's name.")),
+          #("entity", string_schema("Only statements about this entity, as subject or object.")),
+          #("world", string_schema("Only this world: real, fictional, reader, belief:ENTITY or possible:NAME.")),
+        ],
+        ["project"],
+      ),
+    ),
+    ToolSpec(
       name: "context_build",
       description: "Build a context package for one writing task, such as drafting the next scene. Give an objective and the artifacts to start from; the package adds what they link to, what shares their tags and the author's constraints and principles, ranked by fixed rules, within a token budget. The same request on the same data gives the same package. Approved items are marked [canon] and the rest [exploratory]; rejected, superseded and private items are left out unless asked for (private ones only if the author has allowed AI tools to read private material), and every omission is listed with its reason. Returns the package as Markdown text and as JSON.",
       input_schema: object_schema(
@@ -804,6 +817,7 @@ fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> 
       with_project(db, arguments, fn(project) { statement_create(db, session, project, arguments) })
     "statement_get" -> with_project(db, arguments, fn(project) { statement_get(db, project, arguments) })
     "statement_search" -> with_project(db, arguments, fn(project) { statement_search(db, project, arguments) })
+    "contradictions_list" -> with_project(db, arguments, fn(project) { contradictions_list(db, project, arguments) })
     _ -> mcp_protocol.NoSuchTool
   }
 }
@@ -1771,6 +1785,18 @@ fn statement_search(db: Connection, project: Project, arguments: Json) -> ToolOu
     _ -> string.join(lines, "\n")
   }
   structured(text, glust_json.Object([#("statements", json_bridge.to_glue(nabokov_json.JArray(views)))]))
+}
+
+fn contradictions_list(db: Connection, project: Project, arguments: Json) -> ToolOutcome {
+  use entity_ref <- argument(text_or_empty(arguments, "entity"))
+  use world <- argument(text_or_empty(arguments, "world"))
+  use found <- done(service.contradictions(db, project, entity_ref, world))
+  use views <- done(list.try_map(found, fn(c) { service.contradiction_json(db, project, c) }))
+  let text = case found {
+    [] -> "no contradictions found"
+    _ -> string.join(list.map(found, contradiction.describe), "\n")
+  }
+  structured(text, glust_json.Object([#("contradictions", json_bridge.to_glue(nabokov_json.JArray(views)))]))
 }
 
 fn required_string(arguments: Json, name: String) -> Result(String, String) {

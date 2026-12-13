@@ -35,6 +35,7 @@ import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
 import nabokov_core/text
 import nabokov_core/timeline
+import nabokov_core/contradiction.{type Contradiction}
 import nabokov_core/flatyaml
 import nabokov_core/dates
 import nabokov_core/world
@@ -2852,6 +2853,23 @@ pub type TimelineQuery {
 
 /// Dated artifacts and the periods of current relationships and
 /// statements, earliest first.
+/// Contradictions among the current statements (FR-STM-005), in one world
+/// or all, about one entity or all.
+pub fn contradictions(db: Connection, project: Project, entity: String, in_world: String) -> Result(List(Contradiction), Failure) {
+  use found <- then(list_statements(db, project, StatementQuery(entity: entity, world: in_world, at: "", text: "", superseded: False)))
+  Ok(contradiction.find(found))
+}
+
+/// One finding as JSON: its kind, a sentence, and the statements in full.
+pub fn contradiction_json(db: Connection, project: Project, c: Contradiction) -> Result(json.Json, Failure) {
+  use views <- then(list.try_map(contradiction.statements(c), fn(s) { statement_view(db, project, s) }))
+  Ok(json.JObject([
+    #("kind", json.JString(contradiction.kind_code(c))),
+    #("summary", json.JString(contradiction.describe(c))),
+    #("statements", json.JArray(views)),
+  ]))
+}
+
 pub fn timeline(db: Connection, project: Project, q: TimelineQuery) -> Result(List(timeline.Entry), Failure) {
   use entity_id <- then(case string.trim(q.entity) {
     "" -> Ok(None)

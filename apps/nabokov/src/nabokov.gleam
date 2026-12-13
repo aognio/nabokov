@@ -41,6 +41,7 @@ import nabokov_core/diff
 import nabokov_core/entity.{type Entity}
 import nabokov_core/relationship.{type Relationship}
 import nabokov_core/statement.{type Statement}
+import nabokov_core/contradiction
 import nabokov_core/composition.{type Composition}
 import nabokov_core/conversation
 import nabokov_core/span.{type Span}
@@ -304,6 +305,7 @@ fn run(a: Args) -> Result(String, Failure) {
       with_project(a, fn(db, project) { add_statement(db, project, subject, predicate, object, a) })
     ["statement", "get", reference] -> with_project(a, fn(db, project) { get_statement(db, project, reference, a) })
     ["timeline"] -> with_project(a, fn(db, project) { show_timeline(db, project, a) })
+    ["contradictions"] -> with_project(a, fn(db, project) { show_contradictions(db, project, a) })
     ["statement", "list"] -> with_project(a, fn(db, project) { list_statements(db, project, "", a) })
     ["statement", "search", ..words] if words != [] ->
       with_project(a, fn(db, project) { list_statements(db, project, string.join(words, " "), a) })
@@ -435,6 +437,9 @@ Commands:
   timeline [--world W] [--entity ENT]   dated artifacts and the periods of
       relationships and statements, earliest first; --entity keeps what
       mentions it or is about it
+  contradictions [--world W] [--entity ENT]   statements that cannot all
+      hold: opposite claims in one world, two values for one predicate
+      (may be a conflict), and statements that evidence contradicts
   statement add SUBJECT PREDICATE [OBJECT | --value TEXT] [--not]
       [--world W] [--status S] [--from DATE] [--to DATE] [--context TEXT]
       [--supports REF]... [--contradicts REF]... [--confidence PERCENT]
@@ -2912,6 +2917,33 @@ fn show_timeline(db: Connection, project: store.Project, a: Args) -> Result(Stri
             }),
             "\n",
           ))
+      }
+  }
+}
+
+fn show_contradictions(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  case service.contradictions(db, project, args.flag_or(a, "entity", ""), args.flag_or(a, "world", "")) {
+    Error(f) -> Error(f)
+    Ok(found) ->
+      case args.has(a, "json"), found {
+        True, _ ->
+          list.try_map(found, fn(c) { service.contradiction_json(db, project, c) })
+          |> result_then(fn(views) { Ok(json.to_string(json.JArray(views))) })
+        False, [] -> Ok("no contradictions found")
+        False, _ ->
+          list.try_map(found, fn(c) {
+            list.try_map(contradiction.statements(c), fn(s) { service.statement_line(db, project, s) })
+            |> result_then(fn(lines) {
+              Ok(string.join(
+                [
+                  string.pad_end(contradiction.kind_code(c), 11, " ") <> contradiction.describe(c),
+                  ..list.map(lines, fn(l) { "    " <> l })
+                ],
+                "\n",
+              ))
+            })
+          })
+          |> result_then(fn(blocks) { Ok(string.join(blocks, "\n")) })
       }
   }
 }

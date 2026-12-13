@@ -55,7 +55,7 @@ async def main(program, db):
                 "conversation_import", "composition_create", "composition_add_item", "composition_get",
                 "entity_get", "entity_create", "entity_mention", "context_build",
                 "relationship_create", "relationship_get", "relationship_list",
-                "statement_create", "statement_get", "statement_search",
+                "statement_create", "statement_get", "statement_search", "contradictions_list",
                 "action_list", "action_propose"]))
             check("mcp every tool has an input schema",
                   all(field(t, "input_schema", "inputSchema")["type"] == "object" for t in tools.tools))
@@ -357,6 +357,8 @@ async def main(program, db):
                 check("mcp an object and a value is refused", "Invalid arguments" in str(e))
             error, text, data = await call("statement_search", {"project": "Lighthouse", "query": "storm"})
             check("mcp statement_search", not error and [s["alias"] for s in data["statements"]] == ["STM-000001"])
+            error, text, data = await call("contradictions_list", {"project": "Lighthouse"})
+            check("mcp contradictions_list", not error and data["contradictions"] == [] and text == "no contradictions found")
             error, text, data = await call("statement_get", {"project": "Lighthouse", "reference": "STM-000009"})
             check("mcp statement_get unknown is a tool error", error)
 

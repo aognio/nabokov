@@ -1749,6 +1749,38 @@ Structured reply:
 }
 ```
 
+## `contradictions_list`
+
+List statements that cannot all hold (FR-STM-005): opposite claims in one world (one says it holds, the other that it does not, at overlapping times), two plain values for one subject and predicate in one world (this may be a conflict: some predicates take more than one value), and statements that some evidence contradicts. Statements in different worlds never conflict. Reads only; nothing is changed.
+
+| Argument | Type | Required | Meaning |
+|---|---|---|---|
+| `project` | string | yes | The project's name. |
+| `entity` | string | no | Only statements about this entity, as subject or object. |
+| `world` | string | no | Only this world: real, fictional, reader, belief:ENTITY or possible:NAME. |
+
+Example arguments:
+
+```json
+{
+  "project": "Lighthouse"
+}
+```
+
+Reply text:
+
+```text
+no contradictions found
+```
+
+Structured reply:
+
+```json
+{
+  "contradictions": []
+}
+```
+
 ## `action_list`
 
 List the actions of the act model (FR-ACT-001): what each does, whether it reads or changes the work, who may run it, what it costs and whether it is built yet. Actions are proposed with action_propose; nothing here runs one.

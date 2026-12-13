@@ -69,6 +69,11 @@ latest revision unless it is **pinned** to one revision.
 writing task, within a token budget, with every omission and its reason
 listed. The same request on the same data gives the same package.
 
+**Contradiction.** Statements that cannot all hold: opposite claims in one
+world at overlapping times, two plain values for one predicate (which may be
+a conflict), or a statement that evidence contradicts. Listed by `nabokov
+contradictions`; nothing is stored.
+
 **Conversation.** A source of type `conversation`: an imported chat with its
 messages in order.
 

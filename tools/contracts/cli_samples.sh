@@ -53,6 +53,11 @@ q statement add PER-000001 lived_in --value "a harbour house" --world real --sup
 # Timeline: a period open at the end and one open at the start.
 q relation add CHR-000002 writes_to PER-000001 --from 1998
 q statement add CHR-000002 believes --value "the letters are from her mother" --world belief:CHR-000002 --to 1999
+# Contradictions: an opposite claim in the fiction, and two values with
+# evidence against one of them.
+q statement add CHR-000002 trusts PER-000001 --not
+q statement add PER-000001 born_in --value 1950 --world real --contradicts 7
+q statement add PER-000001 born_in --value 1952 --world real
 # Author model: a preference, a scoped constraint, one removed.
 q author add --kind preference --text "Short chapters"
 q author add --kind constraint --text "No one survives the ferry" --scope "part two"
@@ -121,6 +126,7 @@ j run_list run list
 j plan_get plan get PLN-000001
 j plan_get@cancelled plan get PLN-000002
 j plan_list plan list
+j contradictions contradictions
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

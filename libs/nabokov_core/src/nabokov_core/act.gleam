@@ -360,7 +360,7 @@ pub fn catalog() -> List(Action) {
       capabilities: [ReadRepository],
       reversibility: NothingToUndo,
       validation: "each reported inconsistency names the two records that disagree",
-      availability: Partial(["nabokov doctor (integrity only)"], "finding contradictions in the story is N10.6"),
+      availability: Partial(["nabokov contradictions", "MCP contradictions_list", "nabokov doctor (integrity)"], "it finds contradictions between statements; contradictions inside artifact text need a model"),
     ),
     Action(
       ..base("propose_composition", "Propose a composition", "Put artifacts in an order, as a scene, chapter or other composition.", Pragmatic),

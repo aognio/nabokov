@@ -272,7 +272,12 @@ looks in predicates, values and context notes; ASCII letters match in any
 case. `entity get` lists the statements an entity is in. Statements are in
 the export (`statements.jsonl`), in `doctor` and `doctor --replay`, and AI
 clients use them over MCP (`statement_create`, `statement_get`,
-`statement_search`). Not built yet: listing contradictions (FR-STM-005, M5).
+`statement_search`).
+
+`nabokov contradictions [--world W] [--entity ENT] [--json]` lists
+statements that cannot all hold: opposite claims in one world, two values
+for one predicate (which may be a conflict), and statements that evidence
+contradicts. AI clients have it as `contradictions_list`.
 
 ## Timeline
 

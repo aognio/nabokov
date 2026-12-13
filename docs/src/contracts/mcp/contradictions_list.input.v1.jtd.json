@@ -1,0 +1,27 @@
+{
+  "properties": {
+    "project": {
+      "type": "string",
+      "metadata": {
+        "description": "The project's name."
+      }
+    }
+  },
+  "optionalProperties": {
+    "entity": {
+      "type": "string",
+      "metadata": {
+        "description": "Only statements about this entity, as subject or object."
+      }
+    },
+    "world": {
+      "type": "string",
+      "metadata": {
+        "description": "Only this world: real, fictional, reader, belief:ENTITY or possible:NAME."
+      }
+    }
+  },
+  "metadata": {
+    "description": "Arguments of the MCP tool `contradictions_list`."
+  }
+}

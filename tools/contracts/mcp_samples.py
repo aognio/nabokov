@@ -108,6 +108,8 @@ CALLS = [
     ("statement_get", "statement_get", {"project": P, "reference": "STM-000001"}),
     ("statement_search", "statement_search", {"project": P, "query": "lighthouse"}),
     ("statement_search@all", "statement_search", {"project": P, "include_superseded": True, "at": "1995"}),
+    ("contradictions_list", "contradictions_list", {"project": P}),
+    ("contradictions_list@world", "contradictions_list", {"project": P, "world": "belief:CHR-000002"}),
     ("context_build", "context_build", {"project": P, "objective": "Write the ferry scene",
                                         "artifacts": ["SCN-000003"], "depth": 2}),
     ("action_list", "action_list", {}),

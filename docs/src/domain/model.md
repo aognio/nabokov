@@ -128,6 +128,20 @@ marked as supporting or contradicting it. Changes make revisions; a
 different claim supersedes it. Statements are never deleted, and they are
 optional: artifacts never need to be turned into statements.
 
+## Contradictions
+
+A read-only finding over the current statements (FR-STM-005), stored
+nowhere. Two statements *oppose* each other when they are in the same
+world, about the same subject, predicate and object, one negated and one
+not, with periods that can share a day. Two statements give *two values*
+when, in the same world and at overlapping times, they give different
+plain values for one subject and predicate; that may be a conflict, since
+some predicates take more than one value, so it is listed for the author
+to judge. A statement that some evidence contradicts is listed too.
+Statements in different worlds never conflict, and superseded ones are
+left out. `nabokov contradictions` and the AI tool `contradictions_list`
+show them.
+
 ## Views: canon and timeline
 
 Two read-only views are made from the records above and store nothing of

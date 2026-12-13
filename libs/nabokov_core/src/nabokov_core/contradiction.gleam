@@ -41,6 +41,14 @@ pub fn kind_code(c: Contradiction) -> String {
   }
 }
 
+/// The statements a finding is about, in number order.
+pub fn statements(c: Contradiction) -> List(Statement) {
+  case c {
+    Opposite(a, b) | TwoValues(a, b) -> [a, b]
+    AgainstEvidence(s, _) -> [s]
+  }
+}
+
 /// What the finding says, in a sentence, with statements named by alias.
 pub fn describe(c: Contradiction) -> String {
   case c {
@@ -50,9 +58,9 @@ pub fn describe(c: Contradiction) -> String {
       statement.alias(a)
       <> " and "
       <> statement.alias(b)
-      <> " give two values for "
+      <> " give two values for \""
       <> string.replace(a.predicate, "_", " ")
-      <> " in the same world; this may be a conflict"
+      <> "\" in the same world; this may be a conflict"
     AgainstEvidence(s, evidence) -> {
       let n = list.length(evidence)
       statement.alias(s)

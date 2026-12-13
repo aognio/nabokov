@@ -110,7 +110,7 @@ pub fn two_values_for_one_predicate_may_conflict_test() {
   let found = contradiction.find([a, b, same])
   let assert 2 = list.length(found)
   let assert [TwoValues(x, y), TwoValues(_, _)] = found
-  let assert "STM-000001 and STM-000002 give two values for took place in in the same world; this may be a conflict" =
+  let assert "STM-000001 and STM-000002 give two values for \"took place in\" in the same world; this may be a conflict" =
     contradiction.describe(TwoValues(x, y))
   let assert "two_values" = contradiction.kind_code(TwoValues(x, y))
 }
