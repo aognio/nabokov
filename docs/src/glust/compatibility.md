@@ -7,9 +7,9 @@ against the suite run of 2026-12-12 (Glust at patch 0116, see
 
 ## Summary
 
-- Everything Nabokov uses works: 125 of 125 suite cases pass, and all 241
-  package tests (glue packages, libraries, app) and 483 end-to-end
-  checks pass when built with Glust (`tools/test.sh`, 2026-12-12).
+- Everything Nabokov uses works: 125 of 125 suite cases pass, and all 255
+  package tests (glue packages, libraries, app) and 509 end-to-end
+  checks pass when built with Glust (`tools/test.sh`, 2026-12-13).
 - 51 local patches were needed to get here. They fix generated Rust that
   did not compile (a value used after it was moved, Rust keywords, some
   patterns), add missing stdlib functions, and improve the tools (`glust
