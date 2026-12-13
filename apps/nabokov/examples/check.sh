@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 13"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 14"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -189,7 +189,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "23"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "25"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -247,7 +247,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 13"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 14"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -518,7 +518,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 10 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 11 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -777,6 +777,40 @@ cp "$tmp/ent.db" "$tmp/rel-broken.db"
 python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE relationships SET revision = 7 WHERE number = 1'); c.commit()" "$tmp/rel-broken.db"
 check "doctor finds a relationship changed outside its events" "$("$n" doctor --db "$tmp/rel-broken.db" | grep '^FAIL' | cut -c1-60)" "FAIL  relationships match events: 1 relationships without th"
 
+# FR-STM-001, FR-STM-002: statements with a subject, a predicate, an object
+# or a value, a world, a time, a status and evidence for and against.
+check "a statement with an entity object" "$("$n" statement add CHR-000004 "is loyal to" CHR-000001 --status fictionally_established "${ent[@]}" | head -1)" \
+  "STM-000001  CHR-000004 Ilse W. is_loyal_to CHR-000001 Ilse  [fictional, fictionally_established]"
+check "true in the fiction, false in a belief: two statements" "$("$n" statement add CHR-000004 "is loyal to" CHR-000001 --not --world belief:CHR-000001 "${ent[@]}" | head -1)" \
+  "STM-000002  CHR-000004 Ilse W. NOT is_loyal_to CHR-000001 Ilse  [belief:CHR-000001, unverified]"
+check "a statement with a value and evidence both ways" "$("$n" statement add PER-000003 "lived in" --value "a harbour   house" --from 1990 --to 2000 --supports SRC-000001 --contradicts IDE-000002 --confidence 70 "${ent[@]}" | sed -n '1p;3,5p' | tr '\n' '|')" \
+  'STM-000003  PER-000003 Ilse Weber lived_in "a harbour house"  [real, unverified]  1990..2000|evidence:|  supports SRC-000001|  contradicts IDE-000002|'
+check "an object and a value is bad usage" "$(code "$n" statement add 1 knows 4 --value x "${ent[@]}")" 2
+check "neither object nor value is bad usage" "$(code "$n" statement add 1 knows "${ent[@]}")" 2
+check "a real-world statement needs real entities" "$(code "$n" statement add 1 is --value brave --world real "${ent[@]}")" 2
+check "only a character or person believes" "$(code "$n" statement add 1 is --value brave --world belief:LOC-000002 "${ent[@]}")" 2
+check "the same evidence for and against is refused" "$(code "$n" statement add 3 born_in --value 1950 --supports IDE-000001 --contradicts IDE-000001 "${ent[@]}")" 2
+check "evidence moves from against to for" "$("$n" statement change 3 --remove-evidence IDE-000002 --supports IDE-000002 --status supported "${ent[@]}" | grep -c '^revision 2\|^  supports IDE-000002')" 2
+check "a change that changes nothing is refused" "$(code "$n" statement change 3 --status supported "${ent[@]}")" 1
+check "time-bound: holds in 1995, not in 2005" "$("$n" statement list --at 1995 --entity PER-3 "${ent[@]}" | cut -c1-10)/$("$n" statement list --at 2005 --entity PER-3 "${ent[@]}" | wc -l | tr -d ' ')" "STM-000003/0"
+check "list by world" "$("$n" statement list --world belief:CHR-000001 "${ent[@]}" | cut -c1-10)" "STM-000002"
+check "search in values, any case" "$("$n" statement search HARBOUR "${ent[@]}" | cut -c1-10)" "STM-000003"
+check "search in predicates" "$("$n" statement search "loyal to" "${ent[@]}" | cut -c1-10 | tr '\n' ' ')" "STM-000001 STM-000002 "
+check "supersede keeps the old one readable" "$("$n" statement add PER-3 lived_in --value "a lighthouse" --supersedes STM-000003 "${ent[@]}" >/dev/null; "$n" statement get 3 "${ent[@]}" | head -1 | grep -o 'superseded by STM-[0-9]*')" "superseded by STM-000004"
+check "superseded ones are listed only with --all" "$("$n" statement list "${ent[@]}" | grep -c STM-000003)/$("$n" statement list --all "${ent[@]}" | grep -c '^STM-000003')" "0/1"
+check "a superseded statement does not change" "$(code "$n" statement change 3 --status contested "${ent[@]}")" 1
+check "statements are not deleted" "$(code "$n" statement delete 1 "${ent[@]}")" 1
+check "the entity page lists its statements" "$("$n" entity get CHR-000001 "${ent[@]}" | grep -c '^  STM-')" 2
+check "statement events" "$("$n" events "${ent[@]}" | awk '$4 ~ /^Statement/ {print $4}' | sort | uniq -c | awk '{print $2"="$1}' | tr '\n' ' ')" "StatementAsserted=4 StatementChanged=1 StatementSuperseded=1 "
+"$n" export "$tmp/exp-stm" "${ent[@]}" >/dev/null
+check "export has every statement" "$(wc -l < "$tmp/exp-stm/statements.jsonl" | tr -d ' ')" 4
+check "export keeps negation, value, evidence and replacement" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(r[1]["negated"], r[2]["value"], [e["stance"] + " " + e["alias"] for e in r[2]["evidence"]], r[2]["superseded_by"])' "$tmp/exp-stm/statements.jsonl")" \
+  "True a harbour house ['supports SRC-000001', 'supports IDE-000002'] STM-000004"
+check "doctor checks statements" "$("$n" doctor --db "$tmp/ent.db" | grep -c '^ok    \(statement numbers\|statements match\)')" 2
+cp "$tmp/ent.db" "$tmp/stm-broken.db"
+python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE statements SET superseded_by = NULL WHERE number = 3'); c.commit()" "$tmp/stm-broken.db"
+check "doctor finds a replacement lost outside the events" "$("$n" doctor --db "$tmp/stm-broken.db" | grep '^FAIL' | cut -c1-60)" "FAIL  statements match events: 1 statements without their St"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
@@ -789,7 +823,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

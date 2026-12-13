@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "statement_id": {
+      "type": "string"
+    },
+    "superseded_by": {
+      "type": "string",
+      "metadata": {
+        "description": "the statement that replaced this one"
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  },
+  "metadata": {
+    "description": "A statement was replaced by a newer one, which it now points to."
+  }
+}

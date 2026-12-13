@@ -34,7 +34,10 @@
           "RelationshipRecorded",
           "RelationshipSuperseded",
           "SourceRegistered",
-          "SourceSpanAttached"
+          "SourceSpanAttached",
+          "StatementAsserted",
+          "StatementChanged",
+          "StatementSuperseded"
         ]
       },
       "subject": {

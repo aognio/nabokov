@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 13. The migrations, in order:
+Schema version 14. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -29,6 +29,7 @@ Schema version 13. The migrations, in order:
 | 11 | where each artifact is in the search index |
 | 12 | entities |
 | 13 | relationships |
+| 14 | statements |
 
 ## Tables
 
@@ -60,7 +61,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -419,6 +420,60 @@ CREATE TABLE relationship_evidence (
   PRIMARY KEY (relationship_id, position),
   UNIQUE (relationship_id, artifact_id),
   UNIQUE (relationship_id, source_id)
+);
+```
+
+### `statements`
+
+Statements about entities (FR-STM-001, FR-STM-002): subject, predicate, and either an object entity or a plain `value`, never both. `negated` is 1 for a statement that something does not hold. World, valid time, status, confidence and `superseded_by` work as for relationships. Statements are optional (FR-STM-004).
+
+```sql
+CREATE TABLE statements (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  subject_id TEXT NOT NULL REFERENCES entities(id),
+  predicate TEXT NOT NULL CHECK (length(predicate) > 0),
+  object_id TEXT REFERENCES entities(id),
+  value TEXT CHECK (value IS NULL OR length(value) > 0),
+  negated INTEGER NOT NULL CHECK (negated IN (0, 1)),
+  world TEXT NOT NULL CHECK (world IN ('real', 'fictional', 'reader')
+    OR world LIKE 'belief:_%' OR world LIKE 'possible:_%'),
+  context TEXT NOT NULL,
+  valid_from TEXT,
+  valid_from_low TEXT,
+  valid_to TEXT,
+  valid_to_high TEXT,
+  status TEXT NOT NULL CHECK (status IN ('unverified', 'hypothetical', 'supported', 'contested',
+    'contradicted', 'author_confirmed', 'fictionally_established')),
+  confidence INTEGER CHECK (confidence BETWEEN 0 AND 100),
+  superseded_by TEXT REFERENCES statements(id),
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK ((object_id IS NULL) <> (value IS NULL)),
+  UNIQUE (project_id, number)
+);
+CREATE INDEX statements_subject ON statements(subject_id);
+CREATE INDEX statements_object ON statements(object_id);
+```
+
+### `statement_evidence`
+
+The evidence for and against a statement, by position: `stance` is `supports` or `contradicts`, and each row is an artifact or a source, never both.
+
+```sql
+CREATE TABLE statement_evidence (
+  statement_id TEXT NOT NULL REFERENCES statements(id),
+  position INTEGER NOT NULL,
+  stance TEXT NOT NULL CHECK (stance IN ('supports', 'contradicts')),
+  artifact_id TEXT REFERENCES artifacts(id),
+  source_id TEXT REFERENCES sources(id),
+  CHECK ((artifact_id IS NULL) <> (source_id IS NULL)),
+  PRIMARY KEY (statement_id, position),
+  UNIQUE (statement_id, artifact_id),
+  UNIQUE (statement_id, source_id)
 );
 ```
 

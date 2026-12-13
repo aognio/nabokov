@@ -32,6 +32,8 @@ DESCRIPTIONS = {
     "entity_mentions": "Which artifacts mention which entities (FR-ENT-004). `via` says how: who attached it (`author` or `agent:NAME`), or `tag:<facet>:<value>` for a promoted tag.",
     "relationships": "Relationships between entities (FR-ENT-005, FR-ENT-006): subject, predicate, object, one-way or mutual, the world where it holds (`real`, `fictional`, `reader`, `belief:<entity id>`, `possible:<name>`), valid time as typed plus its lower and upper bounds for `--at`, epistemic status and an optional confidence in whole percent. A replaced relationship keeps its row and names its replacement in `superseded_by`.",
     "relationship_evidence": "The evidence for a relationship, by position: each row is an artifact or a source, never both.",
+    "statements": "Statements about entities (FR-STM-001, FR-STM-002): subject, predicate, and either an object entity or a plain `value`, never both. `negated` is 1 for a statement that something does not hold. World, valid time, status, confidence and `superseded_by` work as for relationships. Statements are optional (FR-STM-004).",
+    "statement_evidence": "The evidence for and against a statement, by position: `stance` is `supports` or `contradicts`, and each row is an artifact or a source, never both.",
     "composition_items": "The artifacts in a composition, by position. An item either follows the artifact's latest revision (`pinned_revision` is null) or shows a pinned one.",
     "artifact_search": "Full-text index (SQLite FTS5) of artifact titles and text. It is written in the same transaction as the artifact.",
     "artifact_search_rows": "Which index row belongs to each artifact, so a new revision replaces its row by rowid. `doctor` checks that every artifact has exactly one row.",

@@ -1,0 +1,155 @@
+{
+  "metadata": {
+    "description": "One line of statements.jsonl: a statement about an entity, ordered by number. Superseded statements are kept and name their replacement."
+  },
+  "properties": {
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "STM-000001"
+      }
+    },
+    "id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "subject": {
+      "type": "string",
+      "metadata": {
+        "description": "the subject entity's alias, CHR-000042"
+      }
+    },
+    "subject_id": {
+      "type": "string"
+    },
+    "predicate": {
+      "type": "string",
+      "metadata": {
+        "description": "lowercase, spaces as underscores: knows, works_for"
+      }
+    },
+    "object": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "the object entity's alias, or null when the statement has a value"
+      }
+    },
+    "object_id": {
+      "type": "string",
+      "nullable": true
+    },
+    "value": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "a plain value, or null when the object is an entity"
+      }
+    },
+    "negated": {
+      "type": "boolean",
+      "metadata": {
+        "description": "true: does not hold in its world"
+      }
+    },
+    "world": {
+      "type": "string",
+      "metadata": {
+        "description": "real, fictional, reader, belief:<entity id> or possible:<name>"
+      }
+    },
+    "context": {
+      "type": "string"
+    },
+    "valid_from": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "when it starts holding, a date: 2017, 2017-11, 2017-11-18, ~2017 (about), 2016..2018, <2018-06 (before) or >2019 (after)"
+      }
+    },
+    "valid_to": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "when it stops holding, a date: 2017, 2017-11, 2017-11-18, ~2017 (about), 2016..2018, <2018-06 (before) or >2019 (after)"
+      }
+    },
+    "status": {
+      "enum": [
+        "author_confirmed",
+        "contested",
+        "contradicted",
+        "fictionally_established",
+        "hypothetical",
+        "supported",
+        "unverified"
+      ]
+    },
+    "confidence": {
+      "type": "uint8",
+      "nullable": true,
+      "metadata": {
+        "description": "whole percent, 0 to 100"
+      }
+    },
+    "superseded_by": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "the alias of the statement that replaced it"
+      }
+    },
+    "superseded_by_id": {
+      "type": "string",
+      "nullable": true
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string",
+      "metadata": {
+        "description": "an actor code: author, system or agent:<name>"
+      }
+    },
+    "created_at": {
+      "type": "timestamp"
+    },
+    "updated_at": {
+      "type": "timestamp"
+    },
+    "evidence": {
+      "elements": {
+        "properties": {
+          "stance": {
+            "enum": [
+              "contradicts",
+              "supports"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "artifact",
+              "source"
+            ]
+          },
+          "alias": {
+            "type": "string",
+            "metadata": {
+              "description": "NOT-000184 or SRC-000032"
+            }
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "metadata": {
+        "description": "in the author's order; an artifact left out of the export is left out here too"
+      }
+    }
+  }
+}
