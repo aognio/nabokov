@@ -932,13 +932,13 @@ Structured reply:
 
 ## `composition_add_item`
 
-Add an artifact to a composition, at the end or at a position. The item follows the artifact's latest revision unless pinned to one revision. Items are named by position, from 1. Nothing about the artifact changes. The author reorders and removes items.
+Add an artifact to a composition, at the end or at a position. The item follows the artifact's latest revision unless pinned to one revision. Items are named by position, from 1. Nothing about the artifact changes. The author reorders and removes items. To put a composition inside another (a chapter inside an act), give its alias, CMP-000002, as the artifact; it is not pinned, and a composition never holds itself, directly or through the ones it holds (FR-CMP-005).
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `project` | string | yes | The project's name. |
 | `composition` | string | yes | The composition's alias (CMP-000001), number or id. |
-| `artifact` | string | yes | The artifact's alias (SCN-000012), number or id. |
+| `artifact` | string | yes | The artifact's alias (SCN-000012), number or id, or a composition's alias (CMP-000002) to hold that composition. |
 | `position` | integer | no | Where to put it, from 1. Leave out to add at the end. |
 | `pinned_revision` | integer | no | Pin to this revision of the artifact. Leave out to follow the latest. |
 | `note` | string | no | Optional note on why this item is here. |

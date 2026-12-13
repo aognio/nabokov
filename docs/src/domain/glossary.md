@@ -68,7 +68,9 @@ Not the same as the canon status `candidate`.
 never copies the artifacts it holds.
 
 **Composition item.** One place in a composition. It follows the artifact's
-latest revision unless it is **pinned** to one revision.
+latest revision unless it is **pinned** to one revision. An item can also
+hold another composition (a chapter inside an act); such an item is never
+pinned, and no composition holds itself, directly or through others.
 
 **Context package.** A selection of material built on request for one
 writing task, within a token budget, with every omission and its reason

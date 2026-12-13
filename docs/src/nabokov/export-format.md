@@ -116,8 +116,10 @@ in code points into the message text), `quote`, `quote_hash`, `locator`
 
 Ordered by number. Fields: `alias`, `id`, `title`, `form`, `notes`,
 `version`, `created_by`, `created_at`, `updated_at`, and `items` in order:
-`position`, `artifact`, `artifact_id`, `pinned_revision` (`null` follows
-the latest revision) and `note`.
+`position`, `artifact`, `artifact_id`, `composition`, `composition_id`,
+`pinned_revision` (`null` follows the latest revision) and `note`. An item
+holds either an artifact or another composition (FR-CMP-005); the other
+pair is `null`. A public export keeps nested compositions.
 
 ## entities.jsonl
 

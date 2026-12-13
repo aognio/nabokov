@@ -86,8 +86,10 @@ An ordered arrangement of artifacts, such as a chapter (forms: `scene`,
 revision or is pinned to one. A composition never copies or changes the
 artifacts it holds, and one artifact can be in many compositions. Its
 version grows with each change, so a change based on an old view is
-refused. A composition can be exported as a manuscript, which is marked as
-derived.
+refused. A composition can hold other compositions, such as chapters in
+an act, but never itself, directly or through the ones it holds (that
+would be a cycle). A composition can be exported as a manuscript, which is
+marked as derived; nested compositions are read in order.
 
 ## Entity
 

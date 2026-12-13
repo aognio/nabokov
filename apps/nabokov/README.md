@@ -140,6 +140,7 @@ nabokov composition pin CMP-000001 2 current             # or a number, or lates
 nabokov composition note CMP-000001 2 keep it short      # no text clears the note
 nabokov composition remove CMP-000001 3
 nabokov composition show CMP-000001 [--json]
+nabokov composition add CMP-000002 CMP-000001            # a chapter inside an act
 ```
 
 Items are named by position, from 1. A pinned item shows that revision's
@@ -147,11 +148,20 @@ title and text even after the artifact is revised; `show` says
 `pinned to revision 1 of 2` when a newer one exists. `get` on an artifact
 lists the compositions it is in.
 
+A composition can hold other compositions (FR-CMP-005): give its `CMP-`
+alias to `composition add`, and `show` lists it as `(a composition)`. A
+composition never holds itself, directly or through the ones it holds;
+that would be a cycle, and it is refused with a message that names both.
+A nested composition is never pinned: it always shows its current items.
+`show` on the inner one says `inside: CMP-000002 "Act one" at 1`, and a
+manuscript made from the outer one reads the inner ones in order.
+
 Every change is an event (`CompositionCreated`, `CompositionItemAdded`,
 `...Moved`, `...Removed`, `...Annotated`, `...Pinned`) written in the same
 transaction. Each composition has a version that goes up by one per change;
 a change made from an older version is refused rather than lost. `doctor`
-checks that versions match the events and that item positions have no gaps.
+checks that versions match the events, that item positions have no gaps,
+and that no composition holds itself.
 
 ### A composition as a manuscript
 

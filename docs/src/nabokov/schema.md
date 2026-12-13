@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 25. The migrations, in order:
+Schema version 26. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -41,6 +41,7 @@ Schema version 25. The migrations, in order:
 | 23 | creative opportunities |
 | 24 | subscriptions |
 | 25 | inferred author preferences |
+| 26 | nested compositions |
 
 ## Tables
 
@@ -296,24 +297,6 @@ CREATE TABLE compositions (
   updated_at TEXT NOT NULL,
   UNIQUE (project_id, number)
 );
-```
-
-### `composition_items`
-
-The artifacts in a composition, by position. An item either follows the artifact's latest revision (`pinned_revision` is null) or shows a pinned one.
-
-```sql
-CREATE TABLE composition_items (
-  id TEXT PRIMARY KEY,
-  composition_id TEXT NOT NULL REFERENCES compositions(id),
-  position INTEGER NOT NULL CHECK (position >= 1),
-  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
-  pinned_revision INTEGER CHECK (pinned_revision IS NULL OR pinned_revision >= 1),
-  note TEXT NOT NULL,
-  UNIQUE (composition_id, position),
-  FOREIGN KEY (artifact_id, pinned_revision) REFERENCES artifact_revisions(artifact_id, revision)
-);
-CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
 ```
 
 ### `artifact_search_rows`
@@ -766,6 +749,28 @@ CREATE TABLE author_inferences (
   UNIQUE (project_id, number)
 );
 CREATE INDEX author_inferences_status ON author_inferences(project_id, status);
+```
+
+### `composition_items`
+
+The artifacts in a composition, by position. An item either follows the artifact's latest revision (`pinned_revision` is null) or shows a pinned one. An item can instead hold another composition (`child_id`, with `artifact_id` null); such an item is never pinned and never holds its own composition, and the program refuses cycles.
+
+```sql
+CREATE TABLE "composition_items" (
+  id TEXT PRIMARY KEY,
+  composition_id TEXT NOT NULL REFERENCES compositions(id),
+  position INTEGER NOT NULL CHECK (position >= 1),
+  artifact_id TEXT REFERENCES artifacts(id),
+  child_id TEXT REFERENCES compositions(id),
+  pinned_revision INTEGER CHECK (pinned_revision IS NULL OR pinned_revision >= 1),
+  note TEXT NOT NULL,
+  UNIQUE (composition_id, position),
+  CHECK ((artifact_id IS NULL) <> (child_id IS NULL)),
+  CHECK (child_id IS NULL OR (pinned_revision IS NULL AND child_id <> composition_id)),
+  FOREIGN KEY (artifact_id, pinned_revision) REFERENCES artifact_revisions(artifact_id, revision)
+);
+CREATE INDEX composition_items_artifact ON composition_items(artifact_id);
+CREATE INDEX composition_items_child ON composition_items(child_id);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the
