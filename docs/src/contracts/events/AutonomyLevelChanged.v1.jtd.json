@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "description": "The author changed how far AI tools may act in the project (FR-ACT-004)."
+  },
+  "properties": {
+    "level": {
+      "enum": [
+        "manual",
+        "advisory",
+        "approval",
+        "delegated"
+      ]
+    },
+    "previous": {
+      "enum": [
+        "manual",
+        "advisory",
+        "approval",
+        "delegated"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    }
+  }
+}

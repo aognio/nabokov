@@ -683,6 +683,33 @@ fn project_uri(p: Project) -> String {
 
 /// Run one tool by name.
 pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
+  case level_gate(db, session, name, arguments) {
+    Error(refusal) -> refusal
+    Ok(Nil) -> call_allowed(db, session, name, arguments)
+  }
+}
+
+/// FR-ACT-003: at the manual and advisory levels an AI tool changes
+/// nothing. Proposing is checked by the proposal itself (advisory allows
+/// it), and a new project belongs to no project's level.
+fn level_gate(db: Connection, session: Session, name: String, arguments: Json) -> Result(Nil, ToolOutcome) {
+  case writes(name) && name != "action_propose", required_string(arguments, "project") {
+    True, Ok(project_name) ->
+      case service.find_project(db, project_name) {
+        Error(_) -> Ok(Nil)
+        Ok(project) ->
+          case service.may_write(db, project.id, actor(session)) {
+            Ok(Nil) -> Ok(Nil)
+            Error(Refused(message)) -> Error(mcp_protocol.ToolFailed(message))
+            Error(Usage(message)) -> Error(mcp_protocol.BadArguments(message))
+            Error(Storage(message)) -> Error(mcp_protocol.ToolFailed("storage: " <> message))
+          }
+      }
+    _, _ -> Ok(Nil)
+  }
+}
+
+fn call_allowed(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
   let outcome = dispatch(db, session, name, arguments)
   case required_string(arguments, "project") {
     Error(_) -> outcome

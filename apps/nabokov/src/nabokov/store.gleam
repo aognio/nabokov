@@ -20,6 +20,7 @@ import nabokov_core/event.{type DomainEvent}
 import nabokov_core/ids.{type Reference, ByMachineId, ByNumber}
 import nabokov_core/json
 import nabokov_core/kinds
+import nabokov_core/autonomy.{type Level, type Policy}
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/link.{type Link, Link}
 import nabokov_core/relationship.{type Relationship}
@@ -1459,6 +1460,21 @@ pub fn doctor(db: Connection) -> List(Finding) {
     ),
     zero(
       db,
+      "policy numbers within counter",
+      "SELECT count(*) FROM policies p JOIN counters c ON c.project_id = p.project_id WHERE p.number > c.last_policy_number",
+      "policies above their project's counter",
+    ),
+    zero(
+      db,
+      "policies match events",
+      "SELECT (SELECT count(*) FROM policies p WHERE NOT EXISTS (SELECT 1 FROM domain_events e WHERE e.aggregate_id = p.id AND e.event_type = 'PolicyGranted'))"
+        <> " + (SELECT count(*) FROM domain_events e WHERE e.event_type = 'PolicyGranted' AND NOT EXISTS (SELECT 1 FROM policies p WHERE p.id = e.aggregate_id))"
+        <> " + (SELECT count(*) FROM policies p WHERE p.revision <> 1 + (SELECT count(*) FROM domain_events e WHERE e.aggregate_id = p.id AND e.event_type = 'PolicyRevoked'))"
+        <> " + (SELECT count(*) FROM policies p WHERE (p.revoked IS NULL) <> (p.revoked_by IS NULL))",
+      "policies without their PolicyGranted event (or the other way round), whose revision differs from their events, or revoked without a name",
+    ),
+    zero(
+      db,
       "search covers messages",
       "SELECT (SELECT count(*) FROM messages) + (SELECT count(*) FROM sources) - (SELECT count(*) FROM source_search)",
       "sources or messages missing from the search index (or extra entries)",
@@ -2228,6 +2244,15 @@ pub fn export_lines(
         <> " 'revision', p.revision, 'created_by', p.created_by, 'created_at', p.created_at, 'updated_at', p.updated_at)"
         <> " FROM proposals p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
         <> " WHERE instr(p.targets, x.value) > 0) ORDER BY p.number",
+      )
+    "policies.jsonl" ->
+      Ok(
+        "SELECT json_object('policy_id', p.id, 'number', p.number, 'alias', printf('POL-%06d', p.number),"
+        <> " 'action', p.action, 'kinds', json(p.kinds), 'provider', p.provider, 'max_tokens', p.max_tokens,"
+        <> " 'until', p.until, 'private', json(CASE p.private WHEN 1 THEN 'true' ELSE 'false' END),"
+        <> " 'max_depth', p.max_depth, 'reason', p.reason, 'revoked', p.revoked, 'revoked_by', p.revoked_by,"
+        <> " 'revision', p.revision, 'created_by', p.created_by, 'created_at', p.created_at, 'updated_at', p.updated_at)"
+        <> " FROM policies p WHERE p.project_id = ?1 AND ?2 = ?2 AND ?3 = ?3 ORDER BY p.number",
       )
     "events.jsonl" ->
       Ok(
@@ -3703,6 +3728,201 @@ pub fn list_proposals(db: Connection, project_id: String, status: Option(String)
     )
   {
     Ok(rows) -> list.try_map(rows, proposal_of_row)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+// Autonomy levels and policies (N10.3) --------------------------------------
+
+/// A project's autonomy level: the last AutonomyLevelChanged event decides,
+/// and with none it is the default.
+pub fn autonomy_level(db: Connection, project_id: String) -> Result(Level, String) {
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT json_extract(payload, '$.level') FROM domain_events"
+        <> " WHERE project_id = ? AND event_type = 'AutonomyLevelChanged' ORDER BY seq DESC LIMIT 1",
+      [Text(project_id)],
+    )
+  {
+    Ok([]) -> Ok(autonomy.default_level())
+    Ok([[Text(code)]]) -> autonomy.parse_level(code)
+    Ok(_) -> Error("unexpected autonomy level")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Record a policy with the project's next number, and its event.
+pub fn create_policy(
+  db: Connection,
+  project_id: String,
+  build: fn(Int) -> Result(#(Policy, DomainEvent), String),
+) -> Result(Policy, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      case glust_sqlite.query(tx, "SELECT last_policy_number FROM counters WHERE project_id = ?", [Text(project_id)]) {
+        Ok([[Int(last)]]) ->
+          case build(last + 1) {
+            Error(message) -> Error(SqlError(message))
+            Ok(#(p, evt)) -> {
+              use _ <- sql_then(
+                glust_sqlite.execute(tx, "UPDATE counters SET last_policy_number = ? WHERE project_id = ?", [
+                  Int(p.number),
+                  Text(project_id),
+                ]),
+              )
+              use _ <- sql_then(
+                glust_sqlite.execute(
+                  tx,
+                  "INSERT INTO policies (" <> policy_columns <> ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  [
+                    Text(p.id),
+                    Text(p.project_id),
+                    Int(p.number),
+                    Text(p.action),
+                    string_array(p.kinds),
+                    Text(p.provider),
+                    Int(p.max_tokens),
+                    empty_as_null(p.until),
+                    Int(case p.private {
+                      True -> 1
+                      False -> 0
+                    }),
+                    Int(p.max_depth),
+                    Text(p.reason),
+                    Null,
+                    Null,
+                    Int(p.revision),
+                    Text(p.created_by),
+                    Text(p.created_at),
+                    Text(p.updated_at),
+                  ],
+                ),
+              )
+              use _ <- sql_then(append(tx, evt))
+              Ok(p)
+            }
+          }
+        Ok(_) -> Error(SqlError("the project has no number counter"))
+        Error(e) -> Error(e)
+      }
+    })
+  case result {
+    Ok(p) -> Ok(p)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// Save a revoked policy and its event.
+pub fn save_policy(db: Connection, p: Policy, evt: DomainEvent) -> Result(Nil, String) {
+  let result =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- sql_then(
+        glust_sqlite.execute(tx, "UPDATE policies SET revoked = ?, revoked_by = ?, revision = ?, updated_at = ? WHERE id = ?", [
+          empty_as_null(p.revoked),
+          empty_as_null(p.revoked_by),
+          Int(p.revision),
+          Text(p.updated_at),
+          Text(p.id),
+        ]),
+      )
+      append(tx, evt) |> result_nil_sql
+    })
+  case result {
+    Ok(_) -> Ok(Nil)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+fn empty_as_null(t: String) -> Value {
+  case t {
+    "" -> Null
+    _ -> Text(t)
+  }
+}
+
+fn text_or_empty_value(v: Value) -> String {
+  case v {
+    Text(t) -> t
+    _ -> ""
+  }
+}
+
+const policy_columns = "id, project_id, number, action, kinds, provider, max_tokens, until, private, max_depth, reason, revoked, revoked_by, revision, created_by, created_at, updated_at"
+
+fn policy_of_row(row: List(Value)) -> Result(Policy, String) {
+  case row {
+    [
+      Text(id),
+      Text(project_id),
+      Int(number),
+      Text(action),
+      Text(kinds),
+      Text(provider),
+      Int(max_tokens),
+      until,
+      Int(private),
+      Int(max_depth),
+      Text(reason),
+      revoked,
+      revoked_by,
+      Int(revision),
+      Text(created_by),
+      Text(created_at),
+      Text(updated_at),
+    ] ->
+      case parse_strings(kinds) {
+        Ok(k) ->
+          Ok(autonomy.Policy(
+            id: id,
+            project_id: project_id,
+            number: number,
+            action: action,
+            kinds: k,
+            provider: provider,
+            max_tokens: max_tokens,
+            until: text_or_empty_value(until),
+            private: private == 1,
+            max_depth: max_depth,
+            reason: reason,
+            revoked: text_or_empty_value(revoked),
+            revoked_by: text_or_empty_value(revoked_by),
+            revision: revision,
+            created_by: created_by,
+            created_at: created_at,
+            updated_at: updated_at,
+          ))
+        Error(_) -> Error("a stored policy is malformed")
+      }
+    _ -> Error("unexpected row in policies")
+  }
+}
+
+pub fn get_policy(db: Connection, project_id: String, reference: Reference) -> Result(Policy, String) {
+  let #(where, key, shown) = case reference {
+    ByNumber(n) -> #("number = ?", Int(n), autonomy.prefix <> "-" <> ids.format_number(n))
+    ByMachineId(id) -> #("id = ?", Text(id), id)
+  }
+  case
+    glust_sqlite.query(db, "SELECT " <> policy_columns <> " FROM policies WHERE project_id = ? AND " <> where, [
+      Text(project_id),
+      key,
+    ])
+  {
+    Ok([row]) -> policy_of_row(row)
+    Ok(_) -> Error("no policy " <> shown <> " in this project")
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
+/// A project's policies in number order, revoked ones included.
+pub fn list_policies(db: Connection, project_id: String) -> Result(List(Policy), String) {
+  case
+    glust_sqlite.query(db, "SELECT " <> policy_columns <> " FROM policies WHERE project_id = ? ORDER BY number", [
+      Text(project_id),
+    ])
+  {
+    Ok(rows) -> list.try_map(rows, policy_of_row)
     Error(SqlError(message)) -> Error(message)
   }
 }

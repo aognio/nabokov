@@ -19,7 +19,7 @@ pub fn record_files() -> List(String) {
   [
     "revisions.jsonl", "links.jsonl", "sources.jsonl", "messages.jsonl", "spans.jsonl",
     "compositions.jsonl", "entities.jsonl", "relationships.jsonl", "statements.jsonl",
-    "author.jsonl", "proposals.jsonl", "events.jsonl",
+    "author.jsonl", "proposals.jsonl", "policies.jsonl", "events.jsonl",
   ]
 }
 
@@ -129,6 +129,8 @@ pub fn readme(s: Summary) -> String {
         <> count("author.jsonl") <> ").",
       "- `proposals.jsonl`: actions proposed without being run, with why, and the author's decision ("
         <> count("proposals.jsonl") <> ").",
+      "- `policies.jsonl`: what the author let AI tools run alone, within which bounds, and what was revoked ("
+        <> count("policies.jsonl") <> ").",
       "- `events.jsonl`: the append-only log of every change, canon decisions included (" <> count("events.jsonl")
         <> ").",
       "- `manifest.json`: the format, the counts and a SHA-256 for every file.",

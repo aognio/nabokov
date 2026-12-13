@@ -43,8 +43,9 @@ The core library's tests check these, so the catalog cannot drift from them:
   Nabokov has no AI provider yet (N11).
 - An action that changes nothing is marked as having nothing to undo.
 
-The authorizations are defaults. Autonomy levels and revocable policies
-(N10.3) can narrow them for a project; they never widen "author only".
+The authorizations are defaults. The project's autonomy level and its
+revocable policies (N10.3) narrow or widen them for AI tools, but never
+widen "author only"; see [agent autonomy](../design/autonomy.md).
 
 ## The catalog
 
@@ -103,6 +104,6 @@ candidates and what was decided recently.
 
 ## Not built yet
 
-- Autonomy levels and policies (N10.3), execution records with budgets and
-  cancel (N10.4), and plans with approval gates (N10.5).
+- Execution records with budgets and cancel (N10.4), and plans with approval
+  gates (N10.5).
 - Running an accepted proposal. Today the author runs it by hand.

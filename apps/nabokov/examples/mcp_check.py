@@ -461,6 +461,28 @@ async def main(program, db):
             inbox = subprocess.run([program, "inbox", "--json", "--db", db, "--project", "Lighthouse"],
                                    capture_output=True, text=True).stdout
             check("the agent's proposal is in the author's inbox", "PRP-000001" in inbox)
+            # FR-ACT-003: the level the author sets limits what an AI tool
+            # may change; reading is never limited.
+            def autonomy(*words):
+                return subprocess.run([program, "autonomy", *words, "--db", db, "--project", "Lighthouse"],
+                                      capture_output=True, text=True).returncode
+            check("an agent cannot change the level", autonomy("set", "manual", "--reason", "x", "--as", "agent:mcp") == 1)
+            check("the author makes the project advisory", autonomy("set", "advisory", "--reason", "reading week") == 0)
+            error, text, data = await call("artifact_create", {"project": "Lighthouse", "kind": "idea", "title": "x",
+                                                               "content": "Synthetic."})
+            check("mcp advisory: a tool that writes is refused", error and "advisory" in text and "action_propose" in text)
+            error, text, data = await call("artifact_search", {"project": "Lighthouse", "query": "ledger"})
+            check("mcp advisory: reading still works", not error)
+            error, text, data = await call("action_propose", {"project": "Lighthouse", "action": "link",
+                                                              "targets": [scene_alias, "IDE-000001"], "motivation": "x"})
+            check("mcp advisory: proposing still works", not error and data["proposal"]["alias"] == "PRP-000002")
+            check("the author makes the project manual", autonomy("set", "manual", "--reason", "drafting alone") == 0)
+            error, text, data = await call("action_propose", {"project": "Lighthouse", "action": "link",
+                                                              "targets": [scene_alias], "motivation": "x"})
+            check("mcp manual: proposing is refused too", error and "manual" in text)
+            check("the author sets the level back", autonomy("set", "approval", "--reason", "back to work") == 0)
+            error, text, data = await call("artifact_search", {"project": "Lighthouse", "query": "ledger"})
+            check("mcp approval: tools work again", not error)
             # FR-AUT-005: private material is kept from AI tools until the
             # author allows it, on the command line, with a reason.
             def privacy(*words):

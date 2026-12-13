@@ -54,6 +54,6 @@ pub fn manifest_lists_every_file_with_its_hash_test() {
 }
 
 pub fn every_record_file_is_listed_test() {
-  let assert 12 = list.length(export.record_files())
+  let assert 13 = list.length(export.record_files())
   let assert True = list.all(export.record_files(), fn(f) { string.ends_with(f, ".jsonl") })
 }

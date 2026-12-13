@@ -7,7 +7,7 @@ pub type Args {
   Args(words: List(String), flags: List(#(String, String)))
 }
 
-const switches = ["json", "help", "force", "pin-current", "headings", "breaks", "include-private", "exclude-private", "replay", "read-only", "mutual", "yaml", "all", "no-from", "no-to", "no-confidence", "not"]
+const switches = ["json", "help", "force", "pin-current", "headings", "breaks", "include-private", "exclude-private", "replay", "read-only", "mutual", "yaml", "all", "no-from", "no-to", "no-confidence", "not", "private"]
 
 pub fn parse(raw: List(String)) -> Result(Args, String) {
   collect(raw, [], [])

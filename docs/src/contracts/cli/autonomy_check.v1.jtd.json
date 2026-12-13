@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "description": "`autonomy check ACTION [--target REF]... --json`: whether an actor may run the action now (FR-ACT-003)"
+  },
+  "properties": {
+    "action": {
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "allowed",
+        "needs_approval",
+        "blocked"
+      ]
+    },
+    "reason": {
+      "type": "string"
+    }
+  }
+}

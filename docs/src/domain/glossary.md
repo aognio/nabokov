@@ -100,6 +100,10 @@ or `possible:<name>` (a possible world).
 `hypothetical`, `supported`, `contested`, `contradicted`,
 `author_confirmed` or `fictionally_established`.
 
+**Autonomy level.** How far AI tools may act in a project: `manual`,
+`advisory`, `approval` (the default) or `delegated`. Only the author
+changes it. `nabokov autonomy`. See [Agent autonomy](../design/autonomy.md).
+
 **Glue package.** A small Gleam package that wraps one Rust crate behind a
 Gleam API, in the top-level `glue/` folder.
 
@@ -130,6 +134,10 @@ only place Rust code is written by hand.
 it: the action, its targets, why, what was observed, the benefit, cost and
 risks. It stays pending until the author accepts or declines it, or its
 proposer withdraws it. Accepting does not run it yet. Alias `PRP-000001`.
+
+**Policy.** The author's scoped, revocable permission for AI tools to run
+one action at the delegated level, within bounds: artifact kinds, provider,
+tokens a run, an end date, private material and depth. Alias `POL-000001`.
 
 **Project.** One novel or body of work. Numbers count within a project.
 

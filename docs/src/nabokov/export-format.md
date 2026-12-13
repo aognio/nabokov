@@ -27,6 +27,7 @@ DIR/
   statements.jsonl     statements about entities, with evidence for and against
   author.jsonl         the author's confirmed preferences, intentions and constraints
   proposals.jsonl      action proposals and how the author decided them
+  policies.jsonl       the author's autonomy policies, revoked ones included
   events.jsonl         the append-only log of every change
 ```
 
@@ -163,6 +164,17 @@ Fields: `proposal_id`, `number`, `alias` (such as `PRP-000001`), `action`
 (the action's default when it was proposed), `status` (`pending`,
 `accepted`, `declined` or `withdrawn`), `reason`, `decided_by` (`null`
 while pending), `revision`, `created_by`, `created_at`, `updated_at`.
+
+## policies.jsonl
+
+Ordered by number. One line for each policy the author granted, revoked
+ones included. Fields: `policy_id`, `number`, `alias` (such as
+`POL-000001`), `action`, `kinds` (artifact kinds; empty for all),
+`provider` (empty for any), `max_tokens` (a run), `until` (`null` for
+never), `private`, `max_depth`, `reason`, `revoked` (the reason, or `null`
+while it holds), `revoked_by`, `revision`, `created_by`, `created_at`,
+`updated_at`. The project's autonomy level is not a file: it is the newest
+`AutonomyLevelChanged` event, and `approval` when there is none.
 
 ## events.jsonl
 

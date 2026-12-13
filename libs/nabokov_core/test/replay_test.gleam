@@ -3,6 +3,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import nabokov_core/author
+import nabokov_core/autonomy
 import nabokov_core/artifact.{type Artifact, NewArtifact, Tag}
 import nabokov_core/details.{Details, High}
 import nabokov_core/event.{type DomainEvent, Context}
@@ -151,6 +152,7 @@ fn codex_history() {
       statements: [#("s1", statement.snapshot(s1))],
       author_items: [],
       proposals: [],
+      policies: [],
     )
   #(stored, logged([c1, c2, c3, c4, c5, c6, c7, c8, c9]))
 }
@@ -186,7 +188,7 @@ pub fn codex_events_out_of_order_are_reported_test() {
   let assert True = string.contains(difference, "CHR-000002: stored but no event created it")
   // A change with no creation is a problem with that event.
   let orphan = [Logged(1, "StatementChanged", "s9", JObject([#("changed", JObject([])), #("revision", json.JInt(2))]))]
-  let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], [], [], []))
+  let assert [problem] = replay.compare_codex(replay.codex(orphan), replay.StoredCodex([], [], [], [], [], []))
   let assert True = string.contains(problem, "changes a statement that no event created")
 }
 
@@ -231,9 +233,9 @@ pub fn replay_rebuilds_author_items_test() {
   let assert Ok(#(item, a3)) = author.remove(ctx(), item, "Changed my mind.", "a3")
   let state = replay.codex(logged([a1, a2, a3]))
   let assert 3 = state.applied
-  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(item))], []))
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(item))], [], []))
   let assert [difference] =
-    replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(author.Item(..item, removed: None)))], []))
+    replay.compare_codex(state, replay.StoredCodex([], [], [], [#("u1", author.snapshot(author.Item(..item, removed: None)))], [], []))
   let assert True = string.contains(difference, "AUT-000001: removed is null but the events give \"Changed my mind.\"")
 }
 
@@ -244,11 +246,26 @@ pub fn replay_rebuilds_proposals_test() {
   let assert Ok(#(p, e2)) = proposal.decide(ctx(), p, proposal.Declined, "Not related.", "e2")
   let state = replay.codex(logged([e1, e2]))
   let assert 2 = state.applied
-  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(p))]))
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(p))], []))
   let assert [difference] =
     replay.compare_codex(
       state,
-      replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(proposal.Proposal(..p, status: proposal.Accepted)))]),
+      replay.StoredCodex([], [], [], [], [#("x1", proposal.snapshot(proposal.Proposal(..p, status: proposal.Accepted)))], []),
     )
   let assert True = string.contains(difference, "PRP-000001: status is \"accepted\" but the events give \"declined\"")
+}
+
+pub fn replay_rebuilds_policies_test() {
+  let grant = autonomy.Grant("summarize", ["idea"], "", 500, "", False, 1, "Short summaries are fine.")
+  let assert Ok(#(p, e1)) = autonomy.grant(ctx(), "p1", 1, grant, "y1", "e1")
+  let assert Ok(#(p, e2)) = autonomy.revoke(ctx(), p, "Not this week.", "e2")
+  let state = replay.codex(logged([e1, e2]))
+  let assert 2 = state.applied
+  let assert [] = replay.compare_codex(state, replay.StoredCodex([], [], [], [], [], [#("y1", autonomy.snapshot(p))]))
+  let assert [difference] =
+    replay.compare_codex(
+      state,
+      replay.StoredCodex([], [], [], [], [], [#("y1", autonomy.snapshot(autonomy.Policy(..p, max_tokens: 9000)))]),
+    )
+  let assert True = string.contains(difference, "POL-000001: max_tokens")
 }

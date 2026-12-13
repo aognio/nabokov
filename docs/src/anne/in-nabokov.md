@@ -9,7 +9,7 @@ in [ANNE principles](principles.md), which does not depend on Nabokov.
 | P003 Persistent identity | Every artifact has a UUID and a readable alias such as `IDE-000001`; reclassifying it keeps its number. |
 | P004 Genetic traceability | Revisions record who made them; 13 link types (`derived_from`, `inspired_by` and so on); source spans tie an artifact to a passage. |
 | P005 Emergent organization | Free `dimension:value` tags and links; no fixed taxonomy. |
-| P012 Graduated autonomy | Partly: one fixed rule set for agents; levels are planned. See [Agent autonomy](../design/autonomy.md). |
+| P012 Graduated autonomy | Partly: four levels per project and scoped, revocable policies; running actions under a policy comes with N10.4. See [Agent autonomy](../design/autonomy.md). |
 | P015 Sovereignty over canon | Agents can propose canon but not approve, reject or supersede; refusals are logged. |
 | P017 Evidence and speculation | Every artifact and link has an epistemic status; agents cannot mark anything `author_confirmed`. |
 | P018 Rejected alternatives | Rejected and superseded artifacts are kept; context packages leave them out unless asked. |

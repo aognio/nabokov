@@ -25,6 +25,7 @@ import nabokov_core/details.{type Details, Details}
 import nabokov_core/artifact.{type Artifact, NewArtifact}
 import nabokov_core/act
 import nabokov_core/author
+import nabokov_core/autonomy.{type Policy}
 import nabokov_core/privacy
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/event.{type Context}
@@ -106,6 +107,19 @@ fn run(a: Args) -> Result(String, Failure) {
     ["proposal", "withdraw", reference] ->
       with_project(a, fn(db, project) { decide_proposal(db, project, reference, proposal.Withdrawn, a) })
     ["inbox"] -> with_project(a, fn(db, project) { show_inbox(db, project, a) })
+    ["autonomy"] -> with_project(a, fn(db, project) { show_autonomy(db, project, a) })
+    ["autonomy", "set", level] -> with_project(a, fn(db, project) { set_autonomy(db, project, level, a) })
+    ["autonomy", "check", name] -> with_project(a, fn(db, project) { check_autonomy(db, project, name, a) })
+    ["policy", "grant", name] -> with_project(a, fn(db, project) { grant_policy(db, project, name, a) })
+    ["policy", "list"] -> with_project(a, fn(db, project) { list_policies(db, project, a) })
+    ["policy", "get", reference] ->
+      with_project(a, fn(db, project) {
+        case service.find_policy(db, project, reference) {
+          Ok(p) -> Ok(show_policy(p, a))
+          Error(f) -> Error(f)
+        }
+      })
+    ["policy", "revoke", reference] -> with_project(a, fn(db, project) { revoke_policy(db, project, reference, a) })
     ["init"] ->
       with_db(a, fn(db) {
         Ok("database ready: " <> db_path(a) <> " (schema version " <> int.to_string(store.schema_version(db)) <> ")")
@@ -417,6 +431,15 @@ Commands:
       only the author accepts or declines; accepting runs nothing yet
   inbox            what waits for the author: suggestions, research
       opportunities, inconsistencies, approvals, and recent decisions
+  autonomy         the project's level: manual, advisory, approval (the
+      default) or delegated, and its policies
+  autonomy set LEVEL --reason WHY   the author only
+  autonomy check ACTION [--target REF]... [--provider P] [--tokens N]
+      [--depth N]   allowed, needs approval or blocked, and why; runs nothing
+  policy grant ACTION [--kind K]... [--provider P] [--max-tokens N]
+      [--until DATE] [--private] [--max-depth N] --reason WHY
+      let AI tools run one action alone at the delegated level (the author only)
+  policy list   policy get POL   policy revoke POL --reason WHY
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
   mcp              serve the database to an AI client over MCP (stdio)
@@ -2217,6 +2240,8 @@ fn export_project(db: Connection, project: store.Project, dir: String, a: Args) 
     <> " author items, "
     <> int.to_string(count("proposals.jsonl"))
     <> " proposals, "
+    <> int.to_string(count("policies.jsonl"))
+    <> " policies, "
     <> int.to_string(count("events.jsonl"))
     <> " events"
     <> private,
@@ -3143,4 +3168,137 @@ fn show_privacy(db: Connection, project: store.Project) -> Result(String, Failur
 fn set_privacy(db: Connection, project: store.Project, allow: Bool, a: Args) -> Result(String, Failure) {
   use allowed <- result_then(service.set_agent_access(db, project, allow, args.flag_or(a, "reason", ""), context(a)))
   Ok(privacy.state_words(allowed) <> " in " <> project.name)
+}
+
+// Autonomy levels and policies (N10.3) --------------------------------------
+
+fn whole(a: Args, name: String, default: Int) -> Result(Int, String) {
+  case args.flag(a, name) {
+    Error(Nil) -> Ok(default)
+    Ok(raw) ->
+      case int.parse(string.trim(raw)) {
+        Ok(n) -> Ok(n)
+        Error(Nil) -> Error("--" <> name <> " needs a whole number, not " <> raw)
+      }
+  }
+}
+
+fn show_autonomy(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  use level <- result.try(service.autonomy_level(db, project))
+  use policies <- result.try(service.list_policies(db, project))
+  let now = glust_time.now_rfc3339()
+  case args.has(a, "json") {
+    True ->
+      Ok(json.to_string(json.JObject([
+        #("level", json.JString(autonomy.level_code(level))),
+        #("description", json.JString(autonomy.level_words(level))),
+        #("policies", json.JArray(list.map(policies, fn(p) { policy_json(p, now) }))),
+      ])))
+    False ->
+      Ok(
+        autonomy.level_words(level)
+        <> case policies {
+          [] -> "\nno policies"
+          _ -> "\n" <> string.join(list.map(policies, fn(p) { service.policy_line(p, now) }), "\n")
+        },
+      )
+  }
+}
+
+fn set_autonomy(db: Connection, project: store.Project, level: String, a: Args) -> Result(String, Failure) {
+  use to <- result.try(service.set_autonomy_level(db, project, level, args.flag_or(a, "reason", ""), context(a)))
+  Ok("the project is now " <> autonomy.level_words(to))
+}
+
+fn check_autonomy(db: Connection, project: store.Project, name: String, a: Args) -> Result(String, Failure) {
+  use tokens <- usage_then(whole(a, "tokens", 0))
+  use depth <- usage_then(whole(a, "depth", 1))
+  use verdict <- result.try(service.check_action(
+    db,
+    project,
+    name,
+    args.all(a, "target"),
+    args.flag_or(a, "provider", ""),
+    tokens,
+    depth,
+    context(a),
+  ))
+  case args.has(a, "json") {
+    True ->
+      Ok(json.to_string(json.JObject([
+        #("action", json.JString(name)),
+        #("verdict", json.JString(autonomy.verdict_code(verdict))),
+        #("reason", json.JString(autonomy.verdict_reason(verdict))),
+      ])))
+    False -> Ok(autonomy.verdict_code(verdict) <> ": " <> autonomy.verdict_reason(verdict))
+  }
+}
+
+fn grant_policy(db: Connection, project: store.Project, name: String, a: Args) -> Result(String, Failure) {
+  use max_tokens <- usage_then(whole(a, "max-tokens", 0))
+  use max_depth <- usage_then(whole(a, "max-depth", 1))
+  let g =
+    autonomy.Grant(
+      action: name,
+      kinds: args.all(a, "kind"),
+      provider: args.flag_or(a, "provider", ""),
+      max_tokens: max_tokens,
+      until: args.flag_or(a, "until", ""),
+      private: args.has(a, "private"),
+      max_depth: max_depth,
+      reason: args.flag_or(a, "reason", ""),
+    )
+  use p <- result.try(service.grant_policy(db, project, g, context(a)))
+  case args.has(a, "json") {
+    True -> Ok(json.to_string(policy_json(p, p.created_at)))
+    False ->
+      Ok("granted " <> autonomy.alias(p) <> " (" <> p.action <> "): " <> service.policy_bounds(p) <> "; it applies at the delegated level")
+  }
+}
+
+fn list_policies(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
+  use found <- result.try(service.list_policies(db, project))
+  let now = glust_time.now_rfc3339()
+  case args.has(a, "json"), found {
+    True, _ -> Ok(json.to_string(json.JArray(list.map(found, fn(p) { policy_json(p, now) }))))
+    False, [] -> Ok("no policies")
+    False, _ -> Ok(string.join(list.map(found, fn(p) { service.policy_line(p, now) }), "\n"))
+  }
+}
+
+fn show_policy(p: Policy, a: Args) -> String {
+  let now = glust_time.now_rfc3339()
+  case args.has(a, "json") {
+    True -> json.to_string(policy_json(p, now))
+    False ->
+      string.join(
+        list.filter(
+          [
+            autonomy.alias(p) <> " " <> autonomy.state_code(p, now) <> ": " <> p.action,
+            "bounds: " <> service.policy_bounds(p),
+            "reason: " <> p.reason,
+            case p.revoked {
+              "" -> ""
+              why -> "revoked by " <> p.revoked_by <> ": " <> why
+            },
+            "granted by " <> p.created_by <> " at " <> p.created_at,
+          ],
+          fn(x) { x != "" },
+        ),
+        "\n",
+      )
+  }
+}
+
+fn policy_json(p: Policy, now: String) -> json.Json {
+  let assert json.JObject(fields) = autonomy.snapshot(p)
+  json.JObject(list.append(fields, [#("state", json.JString(autonomy.state_code(p, now)))]))
+}
+
+fn revoke_policy(db: Connection, project: store.Project, reference: String, a: Args) -> Result(String, Failure) {
+  use p <- result.try(service.revoke_policy(db, project, reference, args.flag_or(a, "reason", ""), context(a)))
+  case args.has(a, "json") {
+    True -> Ok(json.to_string(policy_json(p, p.updated_at)))
+    False -> Ok("revoked " <> autonomy.alias(p) <> "; it covers nothing from now on")
+  }
 }

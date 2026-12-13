@@ -367,6 +367,19 @@ nabokov proposal decline PRP-000001 --reason "the dates do not match"
 Over MCP, an agent reads the catalog with `action_list` and proposes with
 `action_propose`.
 
+The project's autonomy level says how far AI tools may go: `manual` (read
+only), `advisory` (read and propose), `approval` (the default) or
+`delegated`, where a policy can let them run one action within bounds.
+Only the author changes the level or grants and revokes policies, and every
+change is an event. See [agent autonomy](../../docs/src/design/autonomy.md).
+
+```sh
+nabokov autonomy set delegated --reason "trying policies"
+nabokov policy grant summarize --kind scene_draft --max-tokens 2000 --until 2027-01-31 --reason "drafts only"
+nabokov autonomy check summarize --target SCN-000002 --as agent:helper
+nabokov policy revoke POL-000001 --reason "enough summaries"
+```
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how

@@ -16,7 +16,9 @@ import glust_uuid
 import nabokov/json_bridge
 import nabokov/store.{type Hit, type Project, type Revision}
 import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
+import nabokov_core/act
 import nabokov_core/author
+import nabokov_core/autonomy.{type Level, type Policy, type Verdict}
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/batch
 import nabokov_core/composition.{type Composition, type PinChoice}
@@ -1495,9 +1497,11 @@ pub fn replay_check(db: Connection) -> store.Finding {
                 <> int.to_string(list.length(stored.statements))
                 <> " statements, "
                 <> int.to_string(list.length(stored.author_items))
-                <> " author items and "
+                <> " author items, "
                 <> int.to_string(list.length(stored.proposals))
-                <> " proposals)",
+                <> " proposals and "
+                <> int.to_string(list.length(stored.policies))
+                <> " policies)",
               )
             differences ->
               store.Fault(
@@ -1533,12 +1537,14 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
       )
       use items <- result_try(store.list_author_items(db, p.id, None, True))
       use proposals <- result_try(store.list_proposals(db, p.id, None))
+      use policies <- result_try(store.list_policies(db, p.id))
       Ok(#(
         list.map(entities, fn(e) { #(e.id, entity.snapshot(e)) }),
         list.map(relationships, fn(r) { #(r.id, relationship.snapshot(r)) }),
         list.map(statements, fn(s) { #(s.id, statement.snapshot(s)) }),
         list.map(items, fn(i) { #(i.id, author.snapshot(i)) }),
         list.map(proposals, fn(x) { #(x.id, proposal.snapshot(x)) }),
+        list.map(policies, fn(x) { #(x.id, autonomy.snapshot(x)) }),
       ))
     }),
   )
@@ -1548,6 +1554,7 @@ fn stored_codex(db: Connection) -> Result(replay.StoredCodex, String) {
     statements: list.flat_map(parts, fn(p) { p.2 }),
     author_items: list.flat_map(parts, fn(p) { p.3 }),
     proposals: list.flat_map(parts, fn(p) { p.4 }),
+    policies: list.flat_map(parts, fn(p) { p.5 }),
   ))
 }
 
@@ -3121,6 +3128,8 @@ pub fn propose_action(
   draft: proposal.Draft,
   ctx: Context,
 ) -> Result(Proposal, Failure) {
+  use level <- then(store.autonomy_level(db, project.id) |> storage)
+  use _ <- then(autonomy.may_propose(level, ctx.actor) |> refused)
   use found <- then(list.try_map(draft.targets, fn(r) { find(db, project, r) }))
   use _ <- then(case ctx.actor, found {
     kinds.Author, _ | _, [] -> Ok(Nil)
@@ -3142,6 +3151,157 @@ pub fn propose_action(
   use _ <- then(proposal.propose(ctx, project.id, 1, ready, id, event_id) |> usage_error)
   store.create_proposal(db, project.id, fn(number) { proposal.propose(ctx, project.id, number, ready, id, event_id) })
   |> storage
+}
+
+// Autonomy levels and policies (N10.3) --------------------------------------
+
+/// Author-only refusals are refusals; any other bad input is a usage error.
+fn grant_failure(message: String) -> Failure {
+  case
+    string.starts_with(message, "only the author")
+    || string.contains(message, "is for the author only")
+    || string.contains(message, "needs no policy")
+    || string.contains(message, "revoked already")
+    || string.contains(message, " already")
+  {
+    True -> Refused(message)
+    False -> Usage(message)
+  }
+}
+
+pub fn autonomy_level(db: Connection, project: Project) -> Result(Level, Failure) {
+  store.autonomy_level(db, project.id) |> storage
+}
+
+/// Change the project's autonomy level; only the author can.
+pub fn set_autonomy_level(
+  db: Connection,
+  project: Project,
+  code: String,
+  reason: String,
+  ctx: Context,
+) -> Result(Level, Failure) {
+  use to <- then(autonomy.parse_level(code) |> usage_error)
+  use current <- then(autonomy_level(db, project))
+  use evt <- then(case autonomy.set_level(ctx, project.id, current, to, reason, glust_uuid.v7()) {
+    Ok(evt) -> Ok(evt)
+    Error(message) -> Error(grant_failure(message))
+  })
+  use _ <- then(store.record_event(db, evt) |> storage)
+  Ok(to)
+}
+
+/// Grant a policy; only the author can.
+pub fn grant_policy(db: Connection, project: Project, g: autonomy.Grant, ctx: Context) -> Result(Policy, Failure) {
+  let id = glust_uuid.v7()
+  let event_id = glust_uuid.v7()
+  use _ <- then(case autonomy.grant(ctx, project.id, 1, g, id, event_id) {
+    Ok(_) -> Ok(Nil)
+    Error(message) -> Error(grant_failure(message))
+  })
+  store.create_policy(db, project.id, fn(number) { autonomy.grant(ctx, project.id, number, g, id, event_id) })
+  |> storage
+}
+
+pub fn find_policy(db: Connection, project: Project, reference: String) -> Result(Policy, Failure) {
+  use r <- then(autonomy.parse_reference(reference) |> usage_error)
+  store.get_policy(db, project.id, r) |> refused
+}
+
+pub fn list_policies(db: Connection, project: Project) -> Result(List(Policy), Failure) {
+  store.list_policies(db, project.id) |> storage
+}
+
+/// Revoke a policy; it covers nothing from the next check on.
+pub fn revoke_policy(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Policy, Failure) {
+  use p <- then(find_policy(db, project, reference))
+  case autonomy.revoke(ctx, p, reason, glust_uuid.v7()) {
+    Error(message) -> Error(grant_failure(message))
+    Ok(#(next, evt)) -> store.save_policy(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
+  }
+}
+
+/// What a request to run `action` would get now: allowed, needs approval
+/// or blocked, with the reason (FR-ACT-003, FR-ACT-004). Nothing runs.
+pub fn check_action(
+  db: Connection,
+  project: Project,
+  action_name: String,
+  targets: List(String),
+  provider: String,
+  tokens: Int,
+  depth: Int,
+  ctx: Context,
+) -> Result(Verdict, Failure) {
+  use action <- then(act.find(action_name) |> usage_error)
+  use found <- then(list.try_map(targets, fn(r) { find(db, project, r) }))
+  use private <- then(private_ids(db, project))
+  use level <- then(autonomy_level(db, project))
+  use policies <- then(list_policies(db, project))
+  Ok(autonomy.check(
+    level,
+    policies,
+    autonomy.Request(
+      actor: ctx.actor,
+      action: action,
+      kinds: list.unique(list.map(found, fn(a) { kinds.kind_code(a.kind) })),
+      private: list.any(found, fn(a) { list.contains(private, a.id) }),
+      provider: provider,
+      tokens: tokens,
+      depth: depth,
+      now: ctx.now,
+    ),
+  ))
+}
+
+/// Whether an actor may change the work directly in this project: the gate
+/// on every MCP tool that writes.
+pub fn may_write(db: Connection, project_id: String, actor: Actor) -> Result(Nil, Failure) {
+  use level <- then(store.autonomy_level(db, project_id) |> storage)
+  autonomy.may_write(level, actor) |> refused
+}
+
+/// One line for a policy, for lists.
+pub fn policy_line(p: Policy, now: String) -> String {
+  string.join(
+    [
+      autonomy.alias(p),
+      string.pad_end(autonomy.state_code(p, now), 8, " "),
+      string.pad_end(p.action, 18, " "),
+      policy_bounds(p),
+    ],
+    " ",
+  )
+}
+
+/// A policy's bounds in words.
+pub fn policy_bounds(p: Policy) -> String {
+  string.join(
+    list.filter(
+      [
+        case p.kinds {
+          [] -> "any kind"
+          ks -> "kinds " <> string.join(ks, ", ")
+        },
+        case p.provider {
+          "" -> "any provider"
+          name -> "provider " <> name
+        },
+        int.to_string(p.max_tokens) <> " tokens a run",
+        "depth " <> int.to_string(p.max_depth),
+        case p.private {
+          True -> "private material allowed"
+          False -> "no private material"
+        },
+        case p.until {
+          "" -> ""
+          t -> "until " <> t
+        },
+      ],
+      fn(x) { x != "" },
+    ),
+    "; ",
+  )
 }
 
 /// Find a proposal by `PRP-000001`, `1` or its id.

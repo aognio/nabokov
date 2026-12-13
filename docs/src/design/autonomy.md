@@ -1,7 +1,8 @@
 # Agent autonomy
 
-Status: partly built. Nabokov has one fixed rule set today. The adjustable
-autonomy levels of the spec (§19) are planned for milestone M5.
+Status: partly built. The four levels of the spec (§19) and scoped,
+revocable policies are built (N10.3). Running actions under a policy comes
+with execution records (N10.4).
 
 ## The levels in the spec
 
@@ -49,19 +50,68 @@ the actor `agent:<client name>`, and each new text is a new revision.
 event is ever overwritten or deleted, so a bad change never loses the
 author's work (ANNE-P023).
 
+## Levels and policies (N10.3)
+
+Each project has one level. A new project starts at **approval**, which
+keeps the fixed rules above. Only the author changes it, with a reason:
+
+```
+nabokov autonomy                         # the level and the policies
+nabokov autonomy set advisory --reason "drafting alone this week"
+nabokov autonomy check summarize --target SCN-000002 --as agent:helper
+```
+
+| Level | An AI tool (over MCP) may |
+|---|---|
+| `manual` | read; it may not change anything or propose anything |
+| `advisory` | read and propose (`action_propose`); every other change is refused |
+| `approval` | the rules above: cheap, local, undoable actions; anything else waits for the author to accept a proposal |
+| `delegated` | as approval, and also run what an active policy covers |
+
+The author's own commands are never limited by the level: levels limit only
+AI tools. An action marked "author only" in the catalog, such as
+`promote_to_canon`, stays the author's at every level, and no policy can
+cover it (FR-ACT-007).
+
+A **policy** lets AI tools run one catalog action at the delegated level,
+within explicit bounds, and the author can revoke it at any time:
+
+```
+nabokov policy grant summarize --kind scene_draft --provider mock \
+  --max-tokens 2000 --until 2027-01-31 --reason "drafts only"
+nabokov policy list
+nabokov policy revoke POL-000001 --reason "enough summaries"
+```
+
+The bounds are the spec's scopes: the project (a policy belongs to one),
+the action, artifact kinds, one provider, a token budget per run, an end
+date, whether private material is covered (not unless `--private`), and the
+depth a run may chain (1 to 5). An action that spends model tokens needs a
+budget. A policy that is revoked or past its date covers nothing, but stays
+listed. `autonomy check` explains a verdict: when no policy covers a run, it
+names each policy and why it falls short, and the agent should propose the
+action instead.
+
+Changing the level, granting and revoking are events
+(`AutonomyLevelChanged`, `PolicyGranted`, `PolicyRevoked`), so they show in
+`nabokov events`, go into the export (`policies.jsonl`), and `doctor
+--replay` rebuilds the policies from the log and reports any row that was
+widened behind its back.
+
 ## What is not built
 
-- No per-project or per-agent settings: every MCP client gets the same
-  rules, and the author cannot narrow them (for example, read only) except
-  by giving the agent a different database file.
-- No way to revoke an agent: the rules apply to whatever client starts
-  `nabokov mcp`.
-- No budgets, time limits or depth limits.
+- No per-agent settings: a level and its policies apply to every MCP client
+  of the project alike.
+- Policies decide what an agent may run, but nothing runs actions yet: the
+  actions that spend tokens (summarize, research and the like) wait for an
+  AI provider, and running an accepted or covered action with its budget
+  counted comes with execution records (N10.4).
 - No plans that wait for approval. Single actions can be proposed and wait
   in the author's inbox (N10.2), but accepting one does not run it yet.
 
 These belong to the Act Model (spec §18) and milestone M5, epic N10 in the
 backlog: action definitions, proposals, plans, the four levels with their
-scopes, and execution records. The action definitions are built (N10.1):
+scopes, and execution records. The action definitions (N10.1), proposals
+(N10.2) and the levels with policies (N10.3) are built:
 `nabokov action list` shows each action with who may run it, what it costs
 and whether it runs today; see [the act model](../nabokov/actions.md).

@@ -62,6 +62,11 @@ q action propose link --target 1 --target 2 --motivation "Both mention the keepe
 q action propose research --target 2 --motivation "Check when the lamp was lit" --as agent:helper
 q action propose promote_to_canon --target 1 --motivation "It is settled" --as agent:helper
 q proposal decline 1 --reason "a coincidence"
+# Autonomy: one active policy, one revoked, at the delegated level.
+q autonomy set delegated --reason "trying policies"
+q policy grant summarize --kind scene_draft --provider mock --max-tokens 2000 --until 2099-12-31 --reason "drafts only"
+q policy grant summarize --max-tokens 500 --private --max-depth 2 --reason "a wider test"
+q policy revoke POL-000002 --reason "too wide"
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -94,6 +99,12 @@ j proposal_get proposal get PRP-000002
 j proposal_get@decided proposal get PRP-000001
 j proposal_list proposal list
 j inbox inbox
+j autonomy autonomy
+j autonomy_check autonomy check summarize --target 2 --provider mock --as agent:helper
+j autonomy_check@blocked autonomy check promote_to_canon --target 1 --as agent:helper
+j policy_get policy get POL-000001
+j policy_get@revoked policy get POL-000002
+j policy_list policy list
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

@@ -136,7 +136,7 @@ From the spec (§19, §29.5, §33), for later milestones:
 - Remote access to the web pages, only with explicit configuration and
   authentication (M3). The local pages, including the two that change the
   repository, are built (`nabokov serve`, above).
-- Authorization for agents scoped by project, action type, artifact kind,
-  provider, budget, time, data sensitivity and depth, and revocable by the
-  author (M5). See [Agent autonomy](autonomy.md).
+- Enforcing a policy's budget when an action runs (N10.4). The levels and
+  the scoped, revocable policies themselves are built (N10.3); see
+  [Agent autonomy](autonomy.md).
 - AI provider calls with keys kept outside the database (M6).

@@ -23,6 +23,7 @@ pub fn migrations() -> List(Migration) {
     Migration(14, "statements", migration_0014),
     Migration(15, "author model", migration_0015),
     Migration(16, "action proposals", migration_0016),
+    Migration(17, "autonomy policies", migration_0017),
   ]
 }
 
@@ -470,4 +471,29 @@ CREATE TABLE proposals (
   UNIQUE (project_id, number)
 );
 CREATE INDEX proposals_status ON proposals(project_id, status);
+"
+
+const migration_0017 = "
+ALTER TABLE counters ADD COLUMN last_policy_number INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE policies (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  kinds TEXT NOT NULL CHECK (json_valid(kinds) AND json_type(kinds) = 'array'),
+  provider TEXT NOT NULL,
+  max_tokens INTEGER NOT NULL CHECK (max_tokens >= 0),
+  until TEXT,
+  private INTEGER NOT NULL CHECK (private IN (0, 1)),
+  max_depth INTEGER NOT NULL CHECK (max_depth BETWEEN 1 AND 5),
+  reason TEXT NOT NULL CHECK (length(reason) > 0),
+  revoked TEXT,
+  revoked_by TEXT,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX policies_action ON policies(project_id, action);
 "

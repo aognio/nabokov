@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 16"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 17"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "29"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "31"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 16"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 17"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 13 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 14 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -697,12 +697,12 @@ if command -v python3 >/dev/null; then
 FAIL mcp_check.py stopped: $(tail -1 "$mcp_db.err")"; }
   echo "$out"
   # FR-MCP-008: changes made over MCP are recorded as the client, an agent
-  # (the privacy setting mcp_check.py changes on the command line is the
-  # author's).
+  # (the privacy setting and the autonomy levels mcp_check.py changes on
+  # the command line are the author's).
   case "$out" in
     skip*) ;;
     *) check "mcp changes are the client's, as an agent" \
-         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$4 != "PrivacyPermissionChanged" {print $3}' | sort -u)" "agent:mcp"
+         "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$4 != "PrivacyPermissionChanged" && $4 != "AutonomyLevelChanged" {print $3}' | sort -u)" "agent:mcp"
        check "mcp a refused approval is logged" \
          "$("$n" events --project Lighthouse --db "$mcp_db" | awk '$3 == "agent:mcp" && $4 == "CanonChangeRefused"' | wc -l | tr -d ' ')" 1 ;;
   esac
@@ -972,10 +972,58 @@ check "replay finds a tampered decision" "$(code "$n" doctor --replay --db "$tmp
 check "export has every proposal" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["status"], r[0]["reason"], r[2]["authorization"])' "$tmp/exp-prp/proposals.jsonl")" \
   "3 declined not related author_only"
 
+# Autonomy levels and policies (N10.3, FR-ACT-003, FR-ACT-004).
+aut3=(--db "$tmp/pol.db" --project Tide)
+"$n" init --db "$tmp/pol.db" >/dev/null; "$n" project create Tide --db "$tmp/pol.db" >/dev/null
+"$n" add --kind idea --title "Ferry" --content "The ferry leaves at dawn." "${aut3[@]}" >/dev/null
+"$n" add --kind scene_draft --title "Dock" --content "At the dock in 1953." "${aut3[@]}" >/dev/null
+check "a project starts at approval" "$("$n" autonomy "${aut3[@]}" | head -1 | cut -d: -f1)" "approval"
+check "approval: a link is allowed" "$("$n" autonomy check link --target 1 --target 2 --as agent:helper "${aut3[@]}" | cut -d: -f1)" "allowed"
+check "approval: a summary waits for approval" "$("$n" autonomy check summarize --target 2 --as agent:helper "${aut3[@]}" | cut -d: -f1)" "needs_approval"
+check "the author's own command is never limited" "$("$n" autonomy check promote_to_canon --target 2 "${aut3[@]}" | cut -d: -f1)" "allowed"
+check "promote stays the author's" "$("$n" autonomy check promote_to_canon --target 2 --as agent:helper "${aut3[@]}" | cut -d: -f1)" "blocked"
+check "an agent cannot change the level" "$(code "$n" autonomy set delegated --reason x --as agent:helper "${aut3[@]}")" 1
+check "a level change needs a reason" "$(code "$n" autonomy set delegated "${aut3[@]}")" 2
+check "an unknown level is a usage error" "$(code "$n" autonomy set full --reason x "${aut3[@]}")" 2
+check "only the author grants" "$(code "$n" policy grant summarize --max-tokens 100 --reason x --as agent:helper "${aut3[@]}")" 1
+check "no policy for an author-only action" "$(code "$n" policy grant promote_to_canon --reason x "${aut3[@]}")" 1
+check "a model action needs a token budget" "$(code "$n" policy grant summarize --reason x "${aut3[@]}")" 2
+check "the author grants a scoped policy" "$("$n" policy grant summarize --kind scene_draft --provider mock --max-tokens 2000 --until 2099-12-31 --reason "drafts only" "${aut3[@]}")" \
+  "granted POL-000001 (summarize): kinds scene_draft; provider mock; 2000 tokens a run; depth 1; no private material; until 2099-12-31T23:59:59Z; it applies at the delegated level"
+check "--private takes no value" "$("$n" policy grant summarize --private --max-depth 2 --max-tokens 10 --reason "wide" "${aut3[@]}" | cut -d' ' -f1-2)" "granted POL-000002"
+"$n" policy revoke 2 --reason "too wide" "${aut3[@]}" >/dev/null
+check "a policy does nothing below delegated" "$("$n" autonomy check summarize --target 2 --provider mock --as agent:helper "${aut3[@]}" | cut -d: -f1)" "needs_approval"
+"$n" autonomy set delegated --reason "trying policies" "${aut3[@]}" >/dev/null
+check "delegated: the policy covers it" "$("$n" autonomy check summarize --target 2 --provider mock --tokens 1500 --as agent:helper "${aut3[@]}")" "allowed: POL-000001 covers it"
+check "delegated: outside the kinds" "$("$n" autonomy check summarize --target 1 --provider mock --as agent:helper "${aut3[@]}")" \
+  "needs_approval: POL-000001 does not cover kind idea; POL-000002 is revoked; propose it instead"
+check "delegated: over the budget" "$("$n" autonomy check summarize --target 2 --provider mock --tokens 5000 --as agent:helper "${aut3[@]}" | grep -o 'allows 2000 tokens a run, not 5000')" \
+  "allows 2000 tokens a run, not 5000"
+check "delegated: another provider" "$("$n" autonomy check summarize --target 2 --provider other --as agent:helper "${aut3[@]}" | grep -o 'covers provider mock only')" "covers provider mock only"
+check "delegated: too deep" "$("$n" autonomy check summarize --target 2 --provider mock --depth 2 --as agent:helper "${aut3[@]}" | grep -o 'allows depth 1, not 2')" "allows depth 1, not 2"
+check "only the author revokes" "$(code "$n" policy revoke 1 --reason x --as agent:helper "${aut3[@]}")" 1
+check "the author revokes the policy" "$("$n" policy revoke POL-000001 --reason "enough summaries" "${aut3[@]}")" "revoked POL-000001; it covers nothing from now on"
+check "a revoked policy blocks the next run" "$("$n" autonomy check summarize --target 2 --provider mock --as agent:helper "${aut3[@]}")" \
+  "needs_approval: POL-000001 is revoked; POL-000002 is revoked; propose it instead"
+check "revoked policies stay listed" "$("$n" policy list "${aut3[@]}" | awk '{print $1, $2}' | tr '\n' ' ')" "POL-000001 revoked POL-000002 revoked "
+"$n" autonomy set manual --reason "drafting alone" "${aut3[@]}" >/dev/null
+check "manual: an agent cannot propose" "$(code "$n" action propose link --target 1 --motivation x --as agent:helper "${aut3[@]}")" 1
+check "manual: the author still works" "$(code "$n" link 1 references 2 "${aut3[@]}")" 0
+check "each change is an event" "$("$n" events --json "${aut3[@]}" | python3 -I -c 'import json,sys; print([e["type"] for e in json.load(sys.stdin) if e["type"].startswith(("Autonomy", "Policy"))])')" \
+  "['PolicyGranted', 'PolicyGranted', 'PolicyRevoked', 'AutonomyLevelChanged', 'PolicyRevoked', 'AutonomyLevelChanged']"
+check "doctor checks policies" "$("$n" doctor --db "$tmp/pol.db" | grep -c '^ok    polic')" 2
+check "replay rebuilds policies" "$("$n" doctor --replay --db "$tmp/pol.db" | grep -o '2 policies')" "2 policies"
+cp "$tmp/pol.db" "$tmp/pol-tampered.db"
+python3 -I -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE policies SET max_tokens = 999999"); c.commit()' "$tmp/pol-tampered.db"
+check "replay finds a widened policy" "$(code "$n" doctor --replay --db "$tmp/pol-tampered.db")" 1
+"$n" export "$tmp/exp-pol" "${aut3[@]}" >/dev/null
+check "export has the policies" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["action"], r[0]["revoked"], r[0]["private"])' "$tmp/exp-pol/policies.jsonl")" \
+  "2 summarize enough summaries False"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -984,7 +1032,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

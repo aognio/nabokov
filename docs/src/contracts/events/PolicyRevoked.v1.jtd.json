@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "description": "The author revoked a policy; it covers nothing from now on."
+  },
+  "properties": {
+    "policy_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "revoked_by": {
+      "type": "string"
+    }
+  }
+}

@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 16. The migrations, in order:
+Schema version 17. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -32,6 +32,7 @@ Schema version 16. The migrations, in order:
 | 14 | statements |
 | 15 | author model |
 | 16 | action proposals |
+| 17 | autonomy policies |
 
 ## Tables
 
@@ -63,7 +64,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -527,6 +528,34 @@ CREATE TABLE proposals (
   UNIQUE (project_id, number)
 );
 CREATE INDEX proposals_status ON proposals(project_id, status);
+```
+
+### `policies`
+
+Scoped, revocable policies (FR-ACT-004): each lets AI tools run one catalog `action` at the delegated autonomy level, within its bounds: artifact `kinds` (JSON list, empty for all), one `provider` (empty for any), `max_tokens` a run, `until` (empty for never), `private` material or not and `max_depth`. `revoked` holds the reason once the author revokes it. The level itself lives in the event log (AutonomyLevelChanged), not in a table.
+
+```sql
+CREATE TABLE policies (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  kinds TEXT NOT NULL CHECK (json_valid(kinds) AND json_type(kinds) = 'array'),
+  provider TEXT NOT NULL,
+  max_tokens INTEGER NOT NULL CHECK (max_tokens >= 0),
+  until TEXT,
+  private INTEGER NOT NULL CHECK (private IN (0, 1)),
+  max_depth INTEGER NOT NULL CHECK (max_depth BETWEEN 1 AND 5),
+  reason TEXT NOT NULL CHECK (length(reason) > 0),
+  revoked TEXT,
+  revoked_by TEXT,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX policies_action ON policies(project_id, action);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

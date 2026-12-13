@@ -1,0 +1,96 @@
+{
+  "metadata": {
+    "description": "The author granted a scoped policy that lets AI tools run one action at the delegated level (FR-ACT-004). The payload is the whole policy."
+  },
+  "properties": {
+    "policy_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "POL-000001"
+      }
+    },
+    "action": {
+      "type": "string",
+      "metadata": {
+        "description": "the catalog id of the action it covers, such as summarize"
+      }
+    },
+    "kinds": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "artifact kinds it covers; empty covers every kind"
+      }
+    },
+    "provider": {
+      "type": "string",
+      "metadata": {
+        "description": "the only model provider it covers; empty covers any"
+      }
+    },
+    "max_tokens": {
+      "type": "int32",
+      "metadata": {
+        "description": "the most one run may spend; 0 for a local action"
+      }
+    },
+    "until": {
+      "type": "string",
+      "metadata": {
+        "description": "when it expires (RFC 3339); null never expires"
+      },
+      "nullable": true
+    },
+    "private": {
+      "type": "boolean",
+      "metadata": {
+        "description": "whether it covers private material"
+      }
+    },
+    "max_depth": {
+      "type": "int32",
+      "metadata": {
+        "description": "how many steps one run may chain, 1 to 5"
+      }
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "why the author granted it"
+      }
+    },
+    "revoked": {
+      "type": "string",
+      "metadata": {
+        "description": "why it was revoked; null while not revoked"
+      },
+      "nullable": true
+    },
+    "revoked_by": {
+      "type": "string",
+      "metadata": {
+        "description": "who revoked it; null while not revoked"
+      },
+      "nullable": true
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  }
+}
