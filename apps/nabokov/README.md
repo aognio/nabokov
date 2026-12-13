@@ -335,6 +335,33 @@ full copy, not a canon view. AI clients use `world_list` and the
 `with_possible` input of `relationship_list`, `statement_search` and
 `contradictions_list`.
 
+## Character knowledge and beliefs
+
+What a character believes, and what the reader knows, are statements in
+`belief:ENTITY` and `reader` (spec 15.3, FR-STM-002). Such a statement can
+say how it was learned with `--basis`: `told` (with `--told-by` naming the
+character or person who told them), `witnessed`, `inferred`, `suspects` or
+`could-discover` (they could find it out, but have not yet). A basis is
+refused in the fiction and the real world, and nobody tells themselves.
+
+`knowledge` compares what a character, a person or the reader holds with
+the fiction. Each held statement is sorted: *knows* (the fiction agrees;
+*suspects rightly* for a suspicion), *mistaken* (the fiction says
+otherwise), *unconfirmed* (the fiction does not settle it) or *within
+reach* (could be found out). Fictional statements they hold nothing about
+are listed as *unaware*. Possible worlds are left out.
+
+```sh
+nabokov statement add CHR-000003 wrote OBJ-000004 --world belief:CHR-000001 --basis told --told-by CHR-000003
+nabokov statement add OBJ-000004 year --value 1951 --world belief:CHR-000001 --basis suspects
+nabokov knowledge CHR-000001 [--json]   # Ilse against the fiction
+nabokov knowledge reader [--json]       # what the reader knows and does not
+```
+
+AI clients pass `basis` and `told_by` to `statement_create` and use
+`knowledge_compare`. Nothing is stored by a comparison; it is worked out
+from the statements each time.
+
 ## The author model
 
 The author model holds what the author has confirmed about the work: a

@@ -15,7 +15,7 @@ backlog with every story lives in the developer workspace (`.development/`
 | M4 World and Author models | Codex, statements, worlds, canon views, author preferences | Done: entities, relationships, statements, the canon view, the timeline, the codex pages and the author model |
 | M5 Act model | Actions, proposals, autonomy levels, execution records | Done: the catalog, proposals, autonomy levels, runs, plans and feedback |
 | M6 Agentic intelligence | AI providers, extraction, finding creative opportunities | Done except a real AI provider, which waits on the owner's choice |
-| M7 Advanced narrative engineering | Possible worlds, what each character knows, semantic search | Started: nested compositions and possible worlds |
+| M7 Advanced narrative engineering | Possible worlds, what each character knows, semantic search | Started: nested compositions, possible worlds and what each character knows |
 
 The first release, R1, is M0 + M1 + M2. Its exit test is the end-to-end
 script for the 15 steps of spec §41, run with no network: it passes
@@ -39,7 +39,7 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N9 Author model | M4 | 3 of 3 (confirmed preferences, intentions and constraints; private material kept from AI tools unless the author allows it; a page to edit the model) |
 | N10 Act model and autonomy | M5 | 6 of 6 (the catalog of actions; proposals and the inbox; levels and policies; runs with limits and cancel; plans with approval gates; feedback and contradiction listing) |
 | N11 AI providers | M6 | 5 of 6 (the provider interface and an offline mock; `summarize` runs with it; `extract` holds what a model finds in a conversation as candidates for review; creative opportunities found by fixed rules; subscriptions that compare new material when it arrives; inferences about the author, which never override what the author confirmed) |
-| N12 Advanced narrative engineering | M7 | 2 of 4 (nested compositions, with cycles refused; possible worlds kept out of canon views) |
+| N12 Advanced narrative engineering | M7 | 3 of 4 (nested compositions, with cycles refused; possible worlds kept out of canon views; what characters and the reader know against the fiction) |
 
 ## Left before R1
 

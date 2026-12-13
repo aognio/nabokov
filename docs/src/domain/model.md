@@ -131,6 +131,15 @@ marked as supporting or contradicting it. Changes make revisions; a
 different claim supersedes it. Statements are never deleted, and they are
 optional: artifacts never need to be turned into statements.
 
+A statement in a belief world or the reader's knowledge may have a
+*basis*: how it was learned (told, witnessed, inferred, suspects, could
+discover). A told statement may name its teller, a character or person of
+the project other than the holder. Comparing a holder's statements with the
+fiction's (the `knowledge` command) sorts them into known, mistaken,
+unconfirmed and within reach, and lists the fiction's statements they do
+not know; two statements match when they share subject, predicate, object
+or value, and overlapping periods.
+
 ## Contradictions
 
 A read-only finding over the current statements (FR-STM-005), stored

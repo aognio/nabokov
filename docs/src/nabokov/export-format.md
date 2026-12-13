@@ -150,7 +150,9 @@ Ordered by number. Fields: `alias` (such as `STM-000001`), `id`, `number`,
 `subject` (an entity alias) with `subject_id`, `predicate`, `object` (an
 entity alias) with `object_id`, or `value` (plain text), the other being
 `null`; `negated` (`true` when the statement says something does not
-hold), `world`, `context`, `valid_from`, `valid_to`, `status`,
+hold), `world`, `basis` (how a belief was learned, or `null`),
+`told_by` (the teller's alias, or `null`) with `told_by_id`, `context`,
+`valid_from`, `valid_to`, `status`,
 `confidence`, `superseded_by` with `superseded_by_id`, `revision`,
 `created_by`, `created_at`, `updated_at`, and `evidence` in order
 (`stance`: `supports` or `contradicts`, `kind`, `alias`, `id`).

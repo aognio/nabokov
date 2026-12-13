@@ -113,6 +113,15 @@ or `possible:<name>` (a possible world).
 in canon views or default context packages; they are shown only when the
 world is named or asked for.
 
+**Basis.** How a character or the reader came to hold a statement: told
+(by a named character or person), witnessed, inferred, suspects, or could
+discover. Only belief and reader statements have one.
+
+**Knowledge comparison.** What a character, a person or the reader holds,
+set against the fiction: what they know, where they are mistaken, what the
+fiction does not settle, what they could find out, and what they do not
+know. Worked out each time, never stored.
+
 **Epistemic status.** How certain a piece of knowledge is: `unverified`,
 `hypothetical`, `supported`, `contested`, `contradicted`,
 `author_confirmed` or `fictionally_established`.
