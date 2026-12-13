@@ -36,6 +36,7 @@
         "EntityMentioned",
         "EntityNamesChanged",
         "EntityUnmentioned",
+        "FeedbackRecorded",
         "PlanCreated",
         "PlanFinished",
         "PlanGateApproved",

@@ -81,6 +81,11 @@ q plan create --title "Tag the pier, then make it canon" --step '{"action":"anno
 q plan run PLN-000001
 q plan create --title "Link the two" --step '{"action":"link","input":{"from":"2","type":"references","to":"1"}}'
 q plan cancel PLN-000002 --reason "not now"
+# Feedback: the declined proposal above is feedback already; one accepted,
+# then modified and revoked.
+q proposal accept PRP-000002 --reason "worth checking"
+q feedback give PRP-000002 modified --note "check the logbook too"
+q feedback give PRP-000002 revoked --note "found it myself"
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -127,6 +132,8 @@ j plan_get plan get PLN-000001
 j plan_get@cancelled plan get PLN-000002
 j plan_list plan list
 j contradictions contradictions
+j feedback_get feedback get FBK-000002
+j feedback_list feedback list
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

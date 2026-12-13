@@ -175,6 +175,37 @@ nabokov plan get PLN-000001
   --replay` rebuilds the plans and finds an approval written behind its
   back.
 
+## Feedback on suggestions
+
+Feedback (FR-AUT-004) records what the author made of something an AI tool
+suggested, so the tool, or the author later, can see what worked. Each
+piece keeps the suggestion's context: its targets, and its motivation or
+what authorized the run.
+
+```sh
+nabokov proposal accept PRP-000001 --reason "yes"     # feedback: accepted
+nabokov proposal decline PRP-000002 --reason "no"     # feedback: rejected
+nabokov feedback give PRP-000001 modified --note "kept the idea, changed the kind"
+nabokov feedback give RUN-000001 corrected --note "the title was wrong"
+nabokov feedback give PRP-000001 revoked --note "I changed my mind"
+nabokov feedback list --kind revoked
+nabokov feedback list --about PRP-000001
+nabokov feedback get FBK-000003
+```
+
+- Accepting or declining an agent's proposal records `accepted` or
+  `rejected` feedback by itself, with the reason as its note. The decision
+  is the feedback, so `feedback give` does not take those two kinds.
+- `modified`, `corrected` and `revoked` need a note. `modified` and
+  `revoked` are for an accepted proposal; `corrected` is for an accepted
+  proposal or a finished run.
+- `revoked` is given once. A revoked proposal authorizes no further run;
+  runs already done stay as they were.
+- Only the author gives feedback, and only on what an AI tool suggested,
+  not on the author's own proposals or runs.
+- Each piece is a `FeedbackRecorded` event, so `doctor --replay` rebuilds
+  it. Feedback is on the command line only; there is no MCP tool for it.
+
 ## Not built yet
 
 - Runs of actions that call a model, such as `summarize`; they still go

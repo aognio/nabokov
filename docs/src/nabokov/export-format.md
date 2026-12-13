@@ -30,6 +30,7 @@ DIR/
   policies.jsonl       the author's autonomy policies, revoked ones included
   runs.jsonl           runs of catalog actions and their steps
   plans.jsonl          plans: runs in order with approval gates
+  feedback.jsonl       the author's feedback on what AI tools suggested
   events.jsonl         the append-only log of every change
 ```
 
@@ -202,6 +203,17 @@ Ordered by number. One line for each plan. Fields: `plan_id`, `number`,
 `reason`, `finished_at` (`null` until then), `revision`, `created_at`,
 `updated_at`. With `--exclude-private`, a plan whose steps name private
 material is left out.
+
+## feedback.jsonl
+
+Ordered by number. One line for each piece of feedback. Fields:
+`feedback_id`, `number`, `alias` (such as `FBK-000001`), `subject_kind`
+(`proposal` or `run`), `subject_id`, `subject_alias`, `action`,
+`suggested_by`, `kind` (`accepted`, `rejected`, `modified`, `corrected` or
+`revoked`), `note`, `context` (the suggestion's `targets` as aliases, and
+its `motivation`, or `authorized_by` and `reason` for a run, and its
+`status` then), `given_by`, `created_at`. With `--exclude-private`,
+feedback on private material is left out.
 
 ## events.jsonl
 

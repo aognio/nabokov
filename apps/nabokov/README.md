@@ -408,6 +408,16 @@ nabokov plan approve PLN-000001 --step 2
 nabokov plan run PLN-000001
 ```
 
+The author's feedback on what an AI tool suggested is kept with its
+context. Accepting or declining an agent's proposal records it by itself.
+See [the act model](../../docs/src/nabokov/actions.md#feedback-on-suggestions).
+
+```sh
+nabokov feedback give PRP-000001 modified --note "kept the idea, changed the kind"
+nabokov feedback give PRP-000001 revoked --note "I changed my mind"
+nabokov feedback list
+```
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how

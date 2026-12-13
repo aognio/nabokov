@@ -1,0 +1,112 @@
+{
+  "metadata": {
+    "description": "The author gave feedback on what an AI tool suggested: accepted, rejected, modified, corrected or revoked (FR-AUT-004)."
+  },
+  "properties": {
+    "feedback_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "FBK-000001"
+      }
+    },
+    "subject_kind": {
+      "enum": [
+        "proposal",
+        "run"
+      ]
+    },
+    "subject_id": {
+      "type": "string",
+      "metadata": {
+        "description": "the id of the proposal or run the feedback is about"
+      }
+    },
+    "subject_alias": {
+      "type": "string",
+      "metadata": {
+        "description": "PRP-000001 or RUN-000001"
+      }
+    },
+    "action": {
+      "type": "string",
+      "metadata": {
+        "description": "the catalog id of the suggested action, such as link"
+      }
+    },
+    "suggested_by": {
+      "type": "string",
+      "metadata": {
+        "description": "the AI tool that suggested it, such as agent:helper"
+      }
+    },
+    "kind": {
+      "enum": [
+        "accepted",
+        "corrected",
+        "modified",
+        "rejected",
+        "revoked"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "metadata": {
+        "description": "what changed, what was wrong, or why; may be empty for accepted and rejected"
+      }
+    },
+    "context": {
+      "optionalProperties": {
+        "targets": {
+          "elements": {
+            "type": "string"
+          },
+          "metadata": {
+            "description": "aliases of the material it was about"
+          }
+        },
+        "motivation": {
+          "type": "string",
+          "metadata": {
+            "description": "why the tool proposed it (proposals)"
+          }
+        },
+        "authorized_by": {
+          "type": "string",
+          "metadata": {
+            "description": "what authorized the run (runs)"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why the run stopped, if it did (runs)"
+          }
+        },
+        "status": {
+          "type": "string",
+          "metadata": {
+            "description": "the proposal's or run's status when the feedback was given"
+          }
+        }
+      },
+      "metadata": {
+        "description": "what the suggestion looked like when the author gave the feedback"
+      }
+    },
+    "given_by": {
+      "type": "string",
+      "metadata": {
+        "description": "always author"
+      }
+    },
+    "created_at": {
+      "type": "string"
+    }
+  }
+}

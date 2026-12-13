@@ -36,7 +36,7 @@ script for the 15 steps of spec §41, run with no network: it passes
 | N7 Web interface | M3 | done (6 of 6), local only; remote access waits on authentication |
 | N8 Codex: entities, relationships, statements | M4 | 6 of 6 (entities with names and promoted tags; relationships with worlds, periods and evidence; statements with evidence for and against; the canon and its decision history; the timeline; the codex pages; MCP tools for entities, relationships and statements) |
 | N9 Author model | M4 | 3 of 3 (confirmed preferences, intentions and constraints; private material kept from AI tools unless the author allows it; a page to edit the model) |
-| N10 Act model and autonomy | M5 | 5 of 6 (the catalog of actions; proposals and the inbox; levels and policies; runs with limits and cancel; plans with approval gates) |
+| N10 Act model and autonomy | M5 | 6 of 6 (the catalog of actions; proposals and the inbox; levels and policies; runs with limits and cancel; plans with approval gates; feedback and contradiction listing) |
 | N11 to N12 | M6 to M7 | not started |
 
 ## Left before R1
@@ -58,5 +58,5 @@ script for the 15 steps of spec §41, run with no network: it passes
 - Building a context package grows with the square of the number of
   candidates; fine for hundreds, slow for thousands.
 - A project's autonomy level and policies apply to every AI client alike,
-  and nothing runs actions under a policy until N10.4
-  ([Agent autonomy](../design/autonomy.md)).
+  and an AI tool cannot yet start a run or a plan over MCP; runs start on
+  the command line ([Agent autonomy](../design/autonomy.md)).

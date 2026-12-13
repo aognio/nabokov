@@ -140,6 +140,10 @@ it: the action, its targets, why, what was observed, the benefit, cost and
 risks. It stays pending until the author accepts or declines it, or its
 proposer withdraws it. Accepting does not run it; a run does. Alias `PRP-000001`.
 
+**Feedback.** What the author made of something an AI tool suggested: a
+proposal accepted, rejected, modified or revoked, or a run corrected, with a
+note and what the suggestion looked like then. Alias `FBK-000001`.
+
 **Plan.** Up to 20 steps, each a run of one action, with dependencies and
 approval gates. It stops before a gated step until the author approves it.
 Alias `PLN-000001`.

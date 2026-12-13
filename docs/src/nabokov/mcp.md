@@ -80,7 +80,7 @@ at `advisory` only `action_propose` may change anything. Reading works at
 every level. The level is the author's to set, on the command line; see
 [Agent autonomy](../design/autonomy.md). There is no MCP tool to start a
 run or a plan yet: an AI tool proposes, and a run or plan is started on the
-command line.
+command line. Feedback on suggestions is on the command line only too.
 
 Private material (autobiographical memories and items tagged
 `privacy:private`) is left out of every answer and resource unless the

@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 19. The migrations, in order:
+Schema version 20. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -35,6 +35,7 @@ Schema version 19. The migrations, in order:
 | 17 | autonomy policies |
 | 18 | execution records |
 | 19 | plans with approval gates |
+| 20 | feedback on suggestions |
 
 ## Tables
 
@@ -66,7 +67,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -614,6 +615,31 @@ CREATE TABLE plans (
   UNIQUE (project_id, number)
 );
 CREATE INDEX plans_status ON plans(project_id, status);
+```
+
+### `feedback`
+
+Feedback on suggestions (FR-AUT-004): what the author made of a proposal or run an AI tool suggested (`subject_kind`, `subject_id`, `subject_alias`, `action`, `suggested_by`). `kind` is accepted, rejected, modified, corrected or revoked; the last three need a `note`. `context` keeps what the suggestion looked like then, and `targets` holds the machine ids of the material, so a private export can leave the feedback out. Accepting or declining an agent's proposal records feedback by itself.
+
+```sql
+CREATE TABLE feedback (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  subject_kind TEXT NOT NULL CHECK (subject_kind IN ('proposal', 'run')),
+  subject_id TEXT NOT NULL,
+  subject_alias TEXT NOT NULL,
+  action TEXT NOT NULL,
+  suggested_by TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('accepted', 'rejected', 'modified', 'corrected', 'revoked')),
+  note TEXT NOT NULL,
+  context TEXT NOT NULL CHECK (json_valid(context) AND json_type(context) = 'object'),
+  targets TEXT NOT NULL CHECK (json_valid(targets) AND json_type(targets) = 'array'),
+  given_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX feedback_subject ON feedback(subject_id);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the
