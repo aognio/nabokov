@@ -274,6 +274,23 @@ the export (`statements.jsonl`) and in `doctor`. Not built yet: statement
 tools over MCP (N8.2a), statements in `doctor --replay` (N5.9a), and
 listing contradictions (FR-STM-005, M5).
 
+## The canon and its decisions
+
+`canon` lists the approved material, the book as it stands, and says how
+many artifacts were superseded or rejected. It takes the same `--kind` and
+`--tag` filters as `list` (use `list --canon STATUS` for any other status).
+`canon history` lists every canon decision, oldest first: when, who (the
+author or `agent:NAME`), which artifact, the move and the reason. A change an
+agent asked for but may not make is listed too, marked `REFUSED` with why, so
+you can see what agents proposed. `--artifact REF` keeps one artifact's
+decisions. Both take `--json`; the web view has the same on the project's
+Canon page (FR-CAN-006).
+
+```sh
+nabokov canon --kind scene_draft
+nabokov canon history --artifact SCN-000001
+```
+
 ## Comparing and restoring revisions
 
 `diff REF [FROM [TO]]` shows what changed between two revisions as a
@@ -330,7 +347,8 @@ page lists them, and each one reads in order: a contents list, then each
 item's text as the composition shows it (pinned revision or latest). The
 context inspector builds the context package an agent would get for an
 objective and some artifacts, and shows why each item is in it and what was
-left out. Private artifacts are never included from the web pages.
+left out. Private artifacts are never included from the web pages. A Canon page
+lists the approved artifacts and the history of canon decisions.
 
 Two pages change the repository: under each message of a conversation, a
 form makes an artifact from the part you select (its "where it came from"
