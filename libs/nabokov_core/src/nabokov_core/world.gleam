@@ -4,6 +4,7 @@
 //// Keeping them apart lets "Ilse trusts Marek" be true in Ilse's beliefs
 //// and false in the fiction at the same time.
 
+import gleam/option
 import gleam/string
 import nabokov_core/text
 
@@ -87,5 +88,41 @@ fn possible_name(name: String) -> Result(String, String) {
   case ok {
     True -> Ok(folded)
     False -> Error("a possible world needs a short name, such as possible:draft-b")
+  }
+}
+
+/// A possible world is an experiment (spec §15.6): an alternative ending,
+/// another decision, a different meeting. It never counts as canon.
+pub fn is_possible(w: World) -> Bool {
+  case w {
+    Possible(_) -> True
+    _ -> False
+  }
+}
+
+/// Which worlds a view shows (FR-STM-003). Canon views and default
+/// context packages use `CanonWorlds`: every world but the possible ones.
+/// Asking for one world by name shows it, possible or not.
+pub type Scope {
+  CanonWorlds
+  AllWorlds
+  OnlyWorld(World)
+}
+
+pub fn in_scope(w: World, scope: Scope) -> Bool {
+  case scope {
+    CanonWorlds -> !is_possible(w)
+    AllWorlds -> True
+    OnlyWorld(wanted) -> w == wanted
+  }
+}
+
+/// The scope a view asks for: a world by name, or none. With no world,
+/// possible worlds are shown only when the caller asks for them.
+pub fn scope(wanted: option.Option(World), with_possible: Bool) -> Scope {
+  case wanted, with_possible {
+    option.Some(w), _ -> OnlyWorld(w)
+    option.None, True -> AllWorlds
+    option.None, False -> CanonWorlds
   }
 }
