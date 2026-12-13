@@ -1,0 +1,6 @@
+one and a half
+a tenth, 32 bits
+not a float
+minus two, little
+another float
+not a float
