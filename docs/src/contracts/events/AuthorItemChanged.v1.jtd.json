@@ -1,0 +1,34 @@
+{
+  "properties": {
+    "item_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "changed": {
+      "optionalProperties": {
+        "kind": {
+          "enum": [
+            "preference",
+            "current_intention",
+            "long_term_intention",
+            "constraint"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        }
+      },
+      "metadata": {
+        "description": "only the parts that changed, with their new values"
+      }
+    }
+  },
+  "metadata": {
+    "description": "The author changed an item's kind, text or scope."
+  }
+}

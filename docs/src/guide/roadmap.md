@@ -35,7 +35,8 @@ script for the 15 steps of spec §41, run with no network: it passes
 | G1 Glust for networking (HTTP) | M3 | 1 of 3 |
 | N7 Web interface | M3 | done (6 of 6), local only; remote access waits on authentication |
 | N8 Codex: entities, relationships, statements | M4 | 6 of 6 (entities with names and promoted tags; relationships with worlds, periods and evidence; statements with evidence for and against; the canon and its decision history; the timeline; the codex pages; MCP tools for entities, relationships and statements) |
-| N9 to N12 | M4 to M7 | not started |
+| N9 Author model | M4 | 1 of 3 (confirmed preferences, intentions and constraints) |
+| N10 to N12 | M5 to M7 | not started |
 
 ## Left before R1
 

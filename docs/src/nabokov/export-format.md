@@ -25,6 +25,7 @@ DIR/
   entities.jsonl       entities, their other names and their mentions
   relationships.jsonl  relationships between entities, with their evidence
   statements.jsonl     statements about entities, with evidence for and against
+  author.jsonl         the author's confirmed preferences, intentions and constraints
   events.jsonl         the append-only log of every change
 ```
 
@@ -142,6 +143,15 @@ hold), `world`, `context`, `valid_from`, `valid_to`, `status`,
 `confidence`, `superseded_by` with `superseded_by_id`, `revision`,
 `created_by`, `created_at`, `updated_at`, and `evidence` in order
 (`stance`: `supports` or `contradicts`, `kind`, `alias`, `id`).
+
+## author.jsonl
+
+Ordered by number. One line for each preference, intention or constraint
+the author confirmed, removed ones included. Fields: `item_id`, `number`,
+`alias` (such as `AUT-000001`), `kind` (`preference`, `current_intention`,
+`long_term_intention` or `constraint`), `text`, `scope` (where it applies;
+empty for the whole work), `removed` (the reason, or `null` while it
+holds), `revision`, `created_by`, `created_at`, `updated_at`.
 
 ## events.jsonl
 

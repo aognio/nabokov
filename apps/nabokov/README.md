@@ -296,6 +296,28 @@ Not yet: filters by location, storyline and epistemic status (the spec
 lists them too), and statements in a possible world are shown like any
 other world.
 
+## The author model
+
+The author model holds what the author has confirmed about the work: a
+`preference` ("Short chapters"), a `current_intention` or
+`long_term_intention`, or a `constraint` ("No one survives the ferry").
+Each gets an alias such as `AUT-000001` and an optional `--scope` for the
+part of the work it covers. Only the author records, changes or removes
+one; an agent is refused, because what an agent infers about the author is
+kept apart (FR-AUT-002). Removing keeps the item and its reason, so
+`author list --all` still shows it. Every change is an event, the replay
+check rebuilds the items, and an export writes them to `author.jsonl`.
+
+```sh
+nabokov author add --kind constraint --text "No one survives the ferry" --scope "part two"
+nabokov author change AUT-000002 --text "Only the keeper survives the ferry"
+nabokov author remove AUT-000002 --reason "changed my mind"
+nabokov author list --all --json
+```
+
+Not yet: an MCP tool to read the model, the guard on private material
+(N9.2) and a page to edit it (N9.3).
+
 ## The canon and its decisions
 
 `canon` lists the approved material, the book as it stands, and says how

@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 14. The migrations, in order:
+Schema version 15. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -30,6 +30,7 @@ Schema version 14. The migrations, in order:
 | 12 | entities |
 | 13 | relationships |
 | 14 | statements |
+| 15 | author model |
 
 ## Tables
 
@@ -61,7 +62,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -474,6 +475,27 @@ CREATE TABLE statement_evidence (
   PRIMARY KEY (statement_id, position),
   UNIQUE (statement_id, artifact_id),
   UNIQUE (statement_id, source_id)
+);
+```
+
+### `author_items`
+
+The author model (FR-AUT-001, FR-AUT-002): what the author confirmed, as a `preference`, `current_intention`, `long_term_intention` or `constraint`, with free `text` and an optional `scope` (empty for the whole work). Only the author writes them; `removed` holds the reason once one no longer applies, and the row stays.
+
+```sql
+CREATE TABLE author_items (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('preference', 'current_intention', 'long_term_intention', 'constraint')),
+  text TEXT NOT NULL CHECK (length(text) > 0),
+  scope TEXT NOT NULL,
+  removed TEXT,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
 );
 ```
 

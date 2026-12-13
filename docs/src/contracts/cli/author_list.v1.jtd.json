@@ -1,0 +1,65 @@
+{
+  "metadata": {
+    "description": "`author list [--kind K] [--all] --json`: author items in number order; removed ones only with --all"
+  },
+  "definitions": {
+    "item": {
+      "metadata": {
+        "description": "One confirmed author item (FR-AUT-001)"
+      },
+      "properties": {
+        "item_id": {
+          "type": "string"
+        },
+        "number": {
+          "type": "int32"
+        },
+        "alias": {
+          "type": "string",
+          "metadata": {
+            "description": "AUT-000001"
+          }
+        },
+        "kind": {
+          "enum": [
+            "preference",
+            "current_intention",
+            "long_term_intention",
+            "constraint"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "metadata": {
+            "description": "where it applies; empty for the whole work"
+          }
+        },
+        "removed": {
+          "type": "string",
+          "nullable": true,
+          "metadata": {
+            "description": "the reason it was removed; null while it holds"
+          }
+        },
+        "revision": {
+          "type": "int32"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "elements": {
+    "ref": "item"
+  }
+}

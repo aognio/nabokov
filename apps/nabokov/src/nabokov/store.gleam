@@ -2196,6 +2196,13 @@ pub fn export_lines(
         <> " ORDER BY ev.position))))"
         <> " FROM statements t WHERE t.project_id = ?1 ORDER BY t.number",
       )
+    "author.jsonl" ->
+      Ok(
+        "SELECT json_object('item_id', u.id, 'number', u.number, 'alias', printf('AUT-%06d', u.number),"
+        <> " 'kind', u.kind, 'text', u.text, 'scope', u.scope, 'removed', u.removed, 'revision', u.revision,"
+        <> " 'created_by', u.created_by, 'created_at', u.created_at, 'updated_at', u.updated_at)"
+        <> " FROM author_items u WHERE u.project_id = ?1 AND ?2 = ?2 AND ?3 = ?3 ORDER BY u.number",
+      )
     "events.jsonl" ->
       Ok(
         "SELECT json_object('seq', e.seq, 'id', e.id, 'type', e.event_type, 'aggregate_id', e.aggregate_id,"

@@ -16,7 +16,7 @@ boundaries, not separate databases: today all live in one SQLite file.
 | Composition | Arrangements: scenes, chapters, arcs, manuscripts | Compositions and their items; manuscript export | `composition`, `manuscript` |
 | Canon | What the author has approved | A canon status on each artifact, changed only by recorded decisions | `artifact` (canon rules), canon events |
 | Codex | Lasting knowledge of people, characters, places, events, objects | Planned (M4, world model) | none yet |
-| Author | An inspectable model of the author: preferences, intentions, constraints | Planned (M4, author model); constraints and principles exist as artifact kinds | none yet |
+| Author | An inspectable model of the author: preferences, intentions, constraints | Items the author confirmed (`AUT-000001`): preferences, current and long-term intentions, constraints, each with an optional scope; changed and removed only by the author, with events | `author` (core), `author_items` table |
 | Deliberation | The system's own working knowledge: observations, proposals, plans, results | Planned (M5, act model) | none yet |
 
 The context builder (`context`), the event log (`event`, `replay`) and the

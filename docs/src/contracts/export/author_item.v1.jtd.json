@@ -1,0 +1,55 @@
+{
+  "metadata": {
+    "description": "One line of `author.jsonl`: a confirmed author item, removed ones included (FR-AUT-001)"
+  },
+  "properties": {
+    "item_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "AUT-000001"
+      }
+    },
+    "kind": {
+      "enum": [
+        "preference",
+        "current_intention",
+        "long_term_intention",
+        "constraint"
+      ]
+    },
+    "text": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string",
+      "metadata": {
+        "description": "where it applies; empty for the whole work"
+      }
+    },
+    "removed": {
+      "type": "string",
+      "nullable": true,
+      "metadata": {
+        "description": "the reason it was removed; null while it holds"
+      }
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  }
+}

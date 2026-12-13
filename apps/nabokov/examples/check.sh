@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 14"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 15"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "25"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "27"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 14"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 15"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -527,7 +527,7 @@ for name in os.listdir(os.path.join(root, "artifacts")):
     assert last["revision"] == fields["revision"] and body.rstrip("\n") == last["content"].rstrip("\n"), name
 print(m["format"], m["format_version"], len(m["files"]), "files", "bad:", bad)
 PY
-)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 11 )) files bad: []"
+)" "nabokov-export 1 $(( $(ls "$tmp/exp/artifacts" | wc -l) + 12 )) files bad: []"
 check "export has no secret from the environment" "$(grep -rl 'sk-fake-export-key\|sk-ant-fake' "$tmp/exp" | wc -l)" 0
 "$n" export "$tmp/exp-again" >/dev/null
 check "export is the same twice but for the time" "$(diff -r -x manifest.json -x README.md "$tmp/exp" "$tmp/exp-again" && echo same)" same
@@ -863,10 +863,42 @@ check "replay finds a relationship changed by hand" "$(echo "$codex_fault" | gre
 check "replay finds a statement changed by hand" "$(echo "$codex_fault" | grep -o 'STM-000001: status is "author_confirmed"')" 'STM-000001: status is "author_confirmed"'
 check "the plain doctor misses those edits" "$(code "$n" doctor --db "$tmp/codex-tampered.db")" 0
 
+# FR-AUT-001, FR-AUT-002: the author's confirmed preferences, intentions
+# and constraints, kept apart from anything an agent infers.
+aut=(--db "$tmp/aut.db" --project Tide)
+"$n" init --db "$tmp/aut.db" >/dev/null; "$n" project create Tide --db "$tmp/aut.db" >/dev/null
+check "record a preference" "$("$n" author add --kind preference --text "Short chapters, under ten pages" "${aut[@]}")" \
+  "AUT-000001  preference           Short chapters, under ten pages"
+check "record a constraint with a scope" "$("$n" author add --kind constraint --text "No one survives the ferry" --scope "part two" "${aut[@]}")" \
+  "AUT-000002  constraint           (part two)  No one survives the ferry"
+"$n" author add --kind current_intention --text "Finish the harbour chapters this month" "${aut[@]}" >/dev/null
+check "an unknown kind is bad usage" "$(code "$n" author add --kind wish --text x "${aut[@]}")" 2
+check "text is needed" "$(code "$n" author add --kind preference "${aut[@]}")" 2
+check "an agent cannot record one" "$(code "$n" author add --kind preference --text "More dialogue" --as agent:researcher "${aut[@]}")" 1
+check "an agent cannot change one" "$(code "$n" author change 1 --text "Long chapters" --as agent:researcher "${aut[@]}")" 1
+check "change the text" "$("$n" author change 1 --text "Short chapters, under eight pages" "${aut[@]}" | head -1)" \
+  "AUT-000001  preference           Short chapters, under eight pages"
+check "list by kind" "$("$n" author list --kind constraint "${aut[@]}" | cut -c1-10)" "AUT-000002"
+check "remove keeps the item" "$("$n" author remove 3 --reason "done early" "${aut[@]}")" "removed AUT-000003; it stays readable with author list --all"
+check "remove keeps the reason" "$("$n" author list --all "${aut[@]}" | grep -o '\[removed: done early\]')" "[removed: done early]"
+check "removing twice is refused" "$(code "$n" author remove 3 --reason again "${aut[@]}")" 1
+check "a change that changes nothing is refused" "$(code "$n" author change 2 --scope "part two" "${aut[@]}")" 1
+check "removed ones are listed only with --all" "$("$n" author list "${aut[@]}" | wc -l | tr -d ' ')/$("$n" author list --all "${aut[@]}" | wc -l | tr -d ' ')" "2/3"
+check "a removed one does not change" "$(code "$n" author change 3 --text again "${aut[@]}")" 1
+check "author events" "$("$n" events "${aut[@]}" | awk '$4 ~ /^AuthorItem/ {print $4}' | sort | uniq -c | awk '{print $2"="$1}' | tr '\n' ' ')" "AuthorItemChanged=1 AuthorItemRecorded=3 AuthorItemRemoved=1 "
+check "doctor checks author items" "$("$n" doctor --db "$tmp/aut.db" | grep -c '^ok    author item')" 2
+check "replay rebuilds author items" "$("$n" doctor --replay --db "$tmp/aut.db" | grep -o '3 author items')" "3 author items"
+cp "$tmp/aut.db" "$tmp/aut-tampered.db"
+python3 -I -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"UPDATE author_items SET text = 'Edited by hand' WHERE number = 2\"); c.commit()" "$tmp/aut-tampered.db"
+check "replay finds an author item changed by hand" "$("$n" doctor --replay --db "$tmp/aut-tampered.db" | grep '^FAIL  replay' | grep -o 'AUT-000002: text is "Edited by hand"')" 'AUT-000002: text is "Edited by hand"'
+"$n" export "$tmp/exp-aut" "${aut[@]}" >/dev/null
+check "export has every author item, removed too" "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; print(len(r), r[0]["alias"], r[0]["revision"], r[2]["removed"])' "$tmp/exp-aut/author.jsonl")" \
+  "3 AUT-000001 2 done early"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -875,7 +907,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1

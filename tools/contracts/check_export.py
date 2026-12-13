@@ -23,7 +23,8 @@ KNOWN_VERSION = 1
 JSONL = {"revisions.jsonl": "revision", "links.jsonl": "link", "sources.jsonl": "source",
          "messages.jsonl": "message", "spans.jsonl": "span", "compositions.jsonl": "composition",
          "entities.jsonl": "entity", "relationships.jsonl": "relationship",
-         "statements.jsonl": "statement", "events.jsonl": "event"}
+         "statements.jsonl": "statement", "author.jsonl": "author_item",
+         "events.jsonl": "event"}
 
 
 def load(path):

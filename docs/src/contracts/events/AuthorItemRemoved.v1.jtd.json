@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "item_id": {
+      "type": "string"
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "removed": {
+      "type": "string",
+      "metadata": {
+        "description": "the reason; may be empty"
+      }
+    }
+  },
+  "metadata": {
+    "description": "The author removed an item. It stays readable with its reason."
+  }
+}

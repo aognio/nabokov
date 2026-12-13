@@ -53,6 +53,11 @@ q statement add PER-000001 lived_in --value "a harbour house" --world real --sup
 # Timeline: a period open at the end and one open at the start.
 q relation add CHR-000002 writes_to PER-000001 --from 1998
 q statement add CHR-000002 believes --value "the letters are from her mother" --world belief:CHR-000002 --to 1999
+# Author model: a preference, a scoped constraint, one removed.
+q author add --kind preference --text "Short chapters"
+q author add --kind constraint --text "No one survives the ferry" --scope "part two"
+q author add --kind current_intention --text "Finish the harbour chapters"
+q author remove AUT-000003 --reason "done early"
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
 j get get 1
@@ -79,6 +84,8 @@ j relation_get relation get REL-000001
 j relation_list relation list --all
 j statement_get statement get STM-000001
 j statement_list statement list --all
+j author_get author get AUT-000002
+j author_list author list --all
 j canon canon
 j timeline timeline
 j canon_history canon history

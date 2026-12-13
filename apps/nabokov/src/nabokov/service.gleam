@@ -2934,12 +2934,19 @@ pub fn record_author_item(
   }
 }
 
-/// An agent asking to speak for the author is refused; anything else wrong
-/// with the request is a usage error.
+/// An agent asking to speak for the author is refused, and so is a change
+/// that conflicts with the item's state (removed, or nothing new); anything
+/// else wrong with the request is a usage error.
 fn author_rule(outcome: Result(a, String), ctx: Context) -> Result(a, Failure) {
   case outcome, ctx.actor {
     Ok(value), _ -> Ok(value)
-    Error(message), kinds.Author -> Error(Usage(message))
+    Error(message), kinds.Author ->
+      case string.starts_with(message, "nothing to change") || string.ends_with(message, "removed")
+        || string.contains(message, " was removed;")
+      {
+        True -> Error(Refused(message))
+        False -> Error(Usage(message))
+      }
     Error(message), _ -> Error(Refused(message))
   }
 }
