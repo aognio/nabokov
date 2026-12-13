@@ -428,6 +428,7 @@ pub type Codex {
     feedback: List(#(String, List(#(String, Json)))),
     candidates: List(#(String, List(#(String, Json)))),
     opportunities: List(#(String, List(#(String, Json)))),
+    subscriptions: List(#(String, List(#(String, Json)))),
     applied: Int,
     problems: List(#(Int, String)),
   )
@@ -447,6 +448,7 @@ pub type StoredCodex {
     feedback: List(#(String, Json)),
     candidates: List(#(String, Json)),
     opportunities: List(#(String, Json)),
+    subscriptions: List(#(String, Json)),
   )
 }
 
@@ -608,8 +610,10 @@ pub fn codex(events: List(Logged)) -> Codex {
   let feedback = records(events, "feedback", "FeedbackRecorded", [])
   let candidates = records(events, "candidate", "CandidateExtracted", ["CandidateKept", "CandidateDiscarded"])
   let opportunities = records(events, "opportunity", "OpportunityFound", ["OpportunityAccepted", "OpportunityDismissed"])
+  let subscriptions = records(events, "subscription", "SubscriptionDeclared", ["SubscriptionCancelled"])
   let groups = [
     entities, relationships, statements, author_items, proposals, policies, runs, plans, feedback, candidates, opportunities,
+    subscriptions,
   ]
   Codex(
     entities: present(entities),
@@ -623,6 +627,7 @@ pub fn codex(events: List(Logged)) -> Codex {
     feedback: present(feedback),
     candidates: present(candidates),
     opportunities: present(opportunities),
+    subscriptions: present(subscriptions),
     applied: int.sum(list.map(groups, fn(g) { int.sum(list.map(g, fn(r) { r.1 })) })),
     problems: groups
       |> list.flat_map(fn(g) { list.flat_map(g, fn(r) { r.2 }) })
@@ -783,6 +788,7 @@ pub fn compare_codex(state: Codex, stored: StoredCodex) -> List(String) {
     compare_records("feedback", state.feedback, stored.feedback),
     compare_records("candidate", state.candidates, stored.candidates),
     compare_records("opportunity", state.opportunities, stored.opportunities),
+    compare_records("subscription", state.subscriptions, stored.subscriptions),
   ])
 }
 
