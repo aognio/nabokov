@@ -370,8 +370,10 @@ item's text as the composition shows it (pinned revision or latest). The
 context inspector builds the context package an agent would get for an
 objective and some artifacts, and shows why each item is in it and what was
 left out. Private artifacts are never included from the web pages. A Canon page
-lists the approved artifacts and the history of canon decisions, and a
-Timeline page lists dated material by world and character.
+lists the approved artifacts and the history of canon decisions, a
+Timeline page lists dated material by world and character, and the Codex
+lists the entities by kind or name, each with its names, mentions,
+relationships and statements.
 
 Two pages change the repository: under each message of a conversation, a
 form makes an artifact from the part you select (its "where it came from"
