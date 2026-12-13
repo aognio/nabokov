@@ -43,7 +43,7 @@ pub fn runnable() -> List(String) {
 /// The actions a run carries out with an AI model (N11). A run of one names
 /// its model, such as `mock/mock-small`, and has a token budget.
 pub fn model_actions() -> List(String) {
-  ["summarize"]
+  ["extract", "summarize"]
 }
 
 pub type Status {
