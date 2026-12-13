@@ -15,7 +15,7 @@
     "artifact": {
       "type": "string",
       "metadata": {
-        "description": "The artifact's alias (SCN-000012), number or id."
+        "description": "The artifact's alias (SCN-000012), number or id, or a composition's alias (CMP-000002) to hold that composition."
       }
     }
   },

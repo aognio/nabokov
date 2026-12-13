@@ -73,7 +73,11 @@ CALLS = [
         "note": "opening"}),
     ("composition_add_item@second", "composition_add_item", {
         "project": P, "composition": "CMP-000001", "artifact": "IDE-000001", "position": 1}),
+    ("composition_create@act", "composition_create", {"project": P, "title": "Act one", "form": "act"}),
+    ("composition_add_item@nested", "composition_add_item", {
+        "project": P, "composition": "CMP-000002", "artifact": "CMP-000001", "note": "a chapter inside"}),
     ("composition_get", "composition_get", {"project": P, "composition": "CMP-000001"}),
+    ("composition_get@nested", "composition_get", {"project": P, "composition": "CMP-000002"}),
     ("composition_get@all", "composition_get", {"project": P}),
     ("entity_create", "entity_create", {
         "project": P, "kind": "person", "name": "Vera Example", "reality": "real",

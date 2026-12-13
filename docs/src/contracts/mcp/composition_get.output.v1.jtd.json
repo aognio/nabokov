@@ -11,9 +11,6 @@
         "item_id": {
           "type": "string"
         },
-        "artifact_id": {
-          "type": "string"
-        },
         "alias": {
           "type": "string"
         },
@@ -32,7 +29,8 @@
             "creative_constraint",
             "authorial_decision",
             "unresolved_question",
-            "methodological_principle"
+            "methodological_principle",
+            "composition"
           ]
         },
         "title": {
@@ -50,6 +48,20 @@
         },
         "note": {
           "type": "string"
+        }
+      },
+      "optionalProperties": {
+        "artifact_id": {
+          "type": "string",
+          "metadata": {
+            "description": "present for an artifact"
+          }
+        },
+        "composition_id": {
+          "type": "string",
+          "metadata": {
+            "description": "present for a composition held inside this one (FR-CMP-005)"
+          }
         }
       }
     },
@@ -107,9 +119,6 @@
         "item_id": {
           "type": "string"
         },
-        "artifact_id": {
-          "type": "string"
-        },
         "pinned_revision": {
           "type": "int32",
           "nullable": true,
@@ -119,6 +128,20 @@
         },
         "note": {
           "type": "string"
+        }
+      },
+      "optionalProperties": {
+        "artifact_id": {
+          "type": "string",
+          "metadata": {
+            "description": "present for an artifact"
+          }
+        },
+        "composition_id": {
+          "type": "string",
+          "metadata": {
+            "description": "present for a composition held inside this one (FR-CMP-005)"
+          }
         }
       }
     }

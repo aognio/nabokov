@@ -32,6 +32,8 @@ q add --kind observation --title "Calm sea" --content "The sea was calm that nig
 for k in 3 4 5 6 7; do q link "$k" supports 2; done
 q link 8 contradicts 2 --note "the storm conversation says rough"
 q composition add 1 2; q composition add 1 1 --pin-current --note opening
+# A chapter held inside an act (FR-CMP-005).
+q composition create --title "Act one" --form act; q composition add 2 CMP-000001
 # Entities: a real person, a fictional character based on them, a tag
 # promoted to a place, one mention by hand.
 q tag 2 place:Grey-Harbour
@@ -104,6 +106,7 @@ j conversation_show conversation show SRC-000002
 j conversation_list conversation list
 j composition_list composition list
 j composition_show composition show CMP-000001
+j composition_show@nested composition show CMP-000002
 j entity_promote entity promote place:Grey-Harbour --reality fictional
 j entity_get entity get CHR-000002
 j entity_list entity list

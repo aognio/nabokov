@@ -47,10 +47,26 @@
             "type": "int32"
           },
           "artifact": {
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "metadata": {
+              "description": "null for a composition held inside this one"
+            }
           },
           "artifact_id": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "composition": {
+            "type": "string",
+            "nullable": true,
+            "metadata": {
+              "description": "the alias of a composition held inside this one (FR-CMP-005), or null for an artifact"
+            }
+          },
+          "composition_id": {
+            "type": "string",
+            "nullable": true
           },
           "pinned_revision": {
             "type": "int32",

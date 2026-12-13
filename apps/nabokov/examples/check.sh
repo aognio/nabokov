@@ -20,7 +20,7 @@ code() { "$@" >/dev/null 2>&1; echo $?; }
 check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 25"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 26"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -198,7 +198,7 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "45"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "46"
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -256,7 +256,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 25"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 26"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -1445,10 +1445,51 @@ check "export keeps each inference" "$(python3 -I -c 'import json,sys; print([js
   "['confirmed', 'rejected', 'revoked', 'held']"
 check "a public export leaves out an inference that rests on private material" "$(wc -l < "$tmp/exp-inf-public/author_inferences.jsonl" | tr -d ' ')" 3
 
+# Nested compositions (N12.4, FR-CMP-005): a composition holds another
+# (a chapter inside an act) by its CMP alias. A composition never holds
+# itself, directly or through the ones it holds, and is never pinned;
+# a manuscript made from the outer one reads the inner ones in order.
+nst=(--db "$tmp/nst.db" --project Loom)
+"$n" init --db "$tmp/nst.db" >/dev/null
+"$n" project create Loom --db "$tmp/nst.db" >/dev/null
+"$n" add --kind idea --title "Harbour" --content "Boats at dawn." "${nst[@]}" >/dev/null
+"$n" add --kind idea --title "Storm" --content "Rain on the sea." "${nst[@]}" >/dev/null
+"$n" composition create --title "Chapter one" --form chapter "${nst[@]}" >/dev/null
+"$n" composition create --title "Act one" --form act "${nst[@]}" >/dev/null
+"$n" composition create --title "The book" --form manuscript "${nst[@]}" >/dev/null
+"$n" composition add 1 1 "${nst[@]}" >/dev/null
+"$n" composition add 1 2 "${nst[@]}" >/dev/null
+check "a chapter goes inside an act" "$("$n" composition add 2 CMP-000001 --note opening "${nst[@]}" | sed -n 2p)" \
+  "  1. CMP-000001  Chapter one  (a composition)"
+check "an act inside its own chapter is refused" "$("$n" composition add 1 CMP-000002 "${nst[@]}" 2>&1 | head -1)" \
+  "nabokov: CMP-000002 already holds CMP-000001, so CMP-000001 cannot hold CMP-000002: that would be a cycle (FR-CMP-005)"
+"$n" composition add 3 CMP-000002 "${nst[@]}" >/dev/null
+check "a longer cycle is refused" "$(code "$n" composition add 1 CMP-000003 "${nst[@]}")" 1
+check "a composition never holds itself" "$("$n" composition add 1 CMP-000001 "${nst[@]}" 2>&1 | head -1)" \
+  "nabokov: CMP-000001 cannot hold itself"
+check "a nested composition takes no pin" "$(code "$n" composition add 3 CMP-000001 --pin-current "${nst[@]}")" 2
+check "a nested item is not pinned later" "$("$n" composition pin 2 1 current "${nst[@]}" 2>&1 | head -1)" \
+  "nabokov: item 1 is a composition; only artifacts are pinned"
+check "show says where a composition sits" "$("$n" composition show 1 "${nst[@]}" | sed -n 2p)" 'inside: CMP-000002 "Act one" at 1'
+check "show --json names the inner composition" "$("$n" composition show 2 --json "${nst[@]}" | python3 -I -c 'import json,sys; i=json.load(sys.stdin)["items"][0]; print(i["alias"], i["kind"], "artifact_id" in i)')" \
+  "CMP-000001 composition False"
+check "a manuscript reads nested compositions in order" "$("$n" composition export 3 "${nst[@]}" | grep '^  - ' | tr '\n' ';')" \
+  "  - IDE-000001@1;  - IDE-000002@1;"
+check "doctor checks nesting" "$("$n" doctor --db "$tmp/nst.db" | grep -c '^ok    nested compositions without cycles')" 1
+check "replay rebuilds nested compositions" "$("$n" doctor --replay --db "$tmp/nst.db" | grep -c '^ok    replay.* 3 compositions,')" 1
+"$n" export "$tmp/exp-nst" "${nst[@]}" >/dev/null
+check "export names the inner composition" "$(python3 -I -c 'import json,sys; c=[json.loads(l) for l in open(sys.argv[1])][1]; print(c["items"][0]["composition"], c["items"][0]["artifact"])' "$tmp/exp-nst/compositions.jsonl")" \
+  "CMP-000001 None"
+"$n" add --kind autobiographical_memory --title "A boat" --content "A private memory." "${nst[@]}" >/dev/null
+"$n" composition add 1 3 "${nst[@]}" >/dev/null
+"$n" export "$tmp/exp-nst-public" --exclude-private "${nst[@]}" >/dev/null
+check "a public export keeps nested items and leaves out private ones" "$(python3 -I -c 'import json,sys; print([len(json.loads(l)["items"]) for l in open(sys.argv[1])])' "$tmp/exp-nst-public/compositions.jsonl")" \
+  "[2, 1, 1]"
+
 # FR-CON-001: every event the runs above wrote matches its JTD contract
 # (docs/src/contracts/). The damaged copies made for doctor are left out.
 contract_dbs=()
-for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db; do
+for db in demo.db demo.db.mcp cmp.db conv.db ctx.db rev.db saffron.db other.db fresh.db ent.db aut.db prp.db pol.db run.db plan.db fbk.db mdl.db cnd.db opp.db sub.db inf.db nst.db; do
   [ -f "$tmp/$db" ] && contract_dbs+=("$tmp/$db")
 done
 contracts_out="$(python3 -I "$here/../../tools/contracts/jtd.py" && \
@@ -1457,7 +1498,7 @@ echo "$contracts_out"
 # FR-CON-004: every export made above matches the export contracts, and a
 # newer major format version is refused with a message.
 contract_exports=()
-for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public exp-inf exp-inf-public; do
+for e in exp exp-again exp-conv exp-cmp exp-rev exp-ctx exp-pub saffron-export exp-ent exp-rel exp-stm exp-aut exp-prp exp-pol exp-run exp-run-public exp-plan exp-plan-public exp-fbk exp-fbk-public exp-mdl exp-cnd exp-opp exp-opp-public exp-sub exp-sub-public exp-inf exp-inf-public exp-nst exp-nst-public; do
   [ -d "$tmp/$e" ] && contract_exports+=("$tmp/$e")
 done
 python3 -I "$here/../../tools/contracts/check_export.py" "$here/../../docs/src/contracts" "${contract_exports[@]}" || fail=1
