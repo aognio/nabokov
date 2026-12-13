@@ -1,0 +1,94 @@
+{
+  "metadata": {
+    "description": "The author declared that an artifact watches for new material with some of its themes or entities. Nothing runs by itself per artifact: one shared runtime compares new material when it arrives."
+  },
+  "properties": {
+    "subscription_id": {
+      "type": "string"
+    },
+    "number": {
+      "type": "int32"
+    },
+    "alias": {
+      "type": "string",
+      "metadata": {
+        "description": "SUB-000001"
+      }
+    },
+    "artifact_id": {
+      "type": "string",
+      "metadata": {
+        "description": "the watching artifact"
+      }
+    },
+    "artifact_alias": {
+      "type": "string",
+      "metadata": {
+        "description": "HYP-000001"
+      }
+    },
+    "watch": {
+      "elements": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "entity",
+              "theme"
+            ],
+            "metadata": {
+              "description": "a theme tag of the watching piece, or an entity it mentions"
+            }
+          },
+          "key": {
+            "type": "string",
+            "metadata": {
+              "description": "the theme value, or the entity id"
+            }
+          },
+          "label": {
+            "type": "string",
+            "metadata": {
+              "description": "theme:exile, or Irena (CHR-000001)"
+            }
+          }
+        }
+      },
+      "metadata": {
+        "description": "what the subscription watches for; never empty"
+      }
+    },
+    "since_seq": {
+      "type": "int32",
+      "metadata": {
+        "description": "material recorded after this event sequence is compared; older material is left alone"
+      }
+    },
+    "status": {
+      "enum": [
+        "active",
+        "cancelled"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "metadata": {
+        "description": "why it was declared, or why it was cancelled; may be empty"
+      }
+    },
+    "revision": {
+      "type": "int32"
+    },
+    "created_by": {
+      "type": "string",
+      "metadata": {
+        "description": "always author"
+      }
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    }
+  }
+}

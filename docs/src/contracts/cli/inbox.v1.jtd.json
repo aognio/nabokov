@@ -197,7 +197,8 @@
                     "overlapping_dates",
                     "shared_entity",
                     "shared_reference",
-                    "shared_theme"
+                    "shared_theme",
+                    "watched"
                   ],
                   "metadata": {
                     "description": "which fixed rule found it (FR-DEL-003)"

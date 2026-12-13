@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 23. The migrations, in order:
+Schema version 24. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -39,6 +39,7 @@ Schema version 23. The migrations, in order:
 | 21 | runs that call a model |
 | 22 | extraction candidates |
 | 23 | creative opportunities |
+| 24 | subscriptions |
 
 ## Tables
 
@@ -70,7 +71,7 @@ The last number given out in each project, for artifacts, sources and compositio
 CREATE TABLE counters (
   project_id TEXT PRIMARY KEY REFERENCES projects(id),
   last_number INTEGER NOT NULL
-, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0, last_candidate_number INTEGER NOT NULL DEFAULT 0, last_opportunity_number INTEGER NOT NULL DEFAULT 0);
+, last_source_number INTEGER NOT NULL DEFAULT 0, last_composition_number INTEGER NOT NULL DEFAULT 0, last_entity_number INTEGER NOT NULL DEFAULT 0, last_relationship_number INTEGER NOT NULL DEFAULT 0, last_statement_number INTEGER NOT NULL DEFAULT 0, last_author_item_number INTEGER NOT NULL DEFAULT 0, last_proposal_number INTEGER NOT NULL DEFAULT 0, last_policy_number INTEGER NOT NULL DEFAULT 0, last_run_number INTEGER NOT NULL DEFAULT 0, last_plan_number INTEGER NOT NULL DEFAULT 0, last_feedback_number INTEGER NOT NULL DEFAULT 0, last_candidate_number INTEGER NOT NULL DEFAULT 0, last_opportunity_number INTEGER NOT NULL DEFAULT 0, last_subscription_number INTEGER NOT NULL DEFAULT 0, last_evaluated_seq INTEGER NOT NULL DEFAULT 0);
 ```
 
 ### `artifacts`
@@ -714,6 +715,30 @@ CREATE TABLE opportunities (
   UNIQUE (project_id, first_id, second_id)
 );
 CREATE INDEX opportunities_status ON opportunities(project_id, status);
+```
+
+### `subscriptions`
+
+Subscriptions (FR-DEL-004): an artifact (`artifact_id`, `artifact_alias`) that watches for new material with some of its theme tags or the entities it mentions (`watch`, a JSON list of `kind`, `key` and `label`). New material recorded after `since_seq` that carries a watched thing is compared with the artifact when it arrives; a match becomes an opportunity with a `watched` basis. One shared runtime keeps its place with the `last_evaluated_seq` counter; nothing runs per artifact. `status` is active until the author cancels it; `reason` holds why it was declared, then why it was cancelled.
+
+```sql
+CREATE TABLE subscriptions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  number INTEGER NOT NULL,
+  artifact_id TEXT NOT NULL REFERENCES artifacts(id),
+  artifact_alias TEXT NOT NULL,
+  watch TEXT NOT NULL CHECK (json_valid(watch) AND json_type(watch) = 'array' AND json_array_length(watch) > 0),
+  since_seq INTEGER NOT NULL CHECK (since_seq >= 0),
+  status TEXT NOT NULL CHECK (status IN ('active', 'cancelled')),
+  reason TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number)
+);
+CREATE INDEX subscriptions_status ON subscriptions(project_id, status);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

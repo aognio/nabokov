@@ -415,6 +415,7 @@ pub fn catalog() -> List(Action) {
         [
           "MCP action_propose (an AI client suggests it)", "the MCP prompt propose_connections",
           "nabokov opportunity discover (fixed rules, no model)",
+          "nabokov subscription add (new material is compared when it arrives)",
         ],
         "suggestions from a model's reading of the text wait for a real AI provider (N11.2)",
       ),

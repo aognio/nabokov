@@ -140,7 +140,8 @@ candidates, open creative opportunities and recent decisions (FR-DEL-001). `nabo
 **Opportunity (creative).** Two artifacts that fixed rules found to share
 an entity, a source, a theme or a date, and that are not linked yet. It
 records why, what it might give, why it may be wrong and a next step, and
-waits in the inbox until the author accepts or dismisses it.
+waits in the inbox until the author accepts or dismisses it. It is found by
+`opportunity discover`, or by a subscription when new material arrives.
 
 **Port.** A small Rust function behind a Gleam `@external` declaration; the
 only place Rust code is written by hand.
@@ -190,6 +191,12 @@ and an object entity or a plain value, may say that something does *not*
 hold, and carries a period, an epistemic status, evidence that supports or
 contradicts it, and a confidence. Statements are optional: prose never has
 to be turned into them.
+
+**Subscription.** An artifact's standing request to be compared with new
+material that carries some of its themes or entities (FR-DEL-004). One
+shared runtime does the comparing when material arrives, and a match
+becomes an opportunity; no program runs per artifact. Only the author
+declares or cancels one.
 
 **Tag.** A `dimension:value` pair, such as `character:Vera`. Dimensions are
 open; `privacy:private` marks an artifact private.

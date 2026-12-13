@@ -71,7 +71,7 @@ widen "author only"; see [agent autonomy](../design/autonomy.md).
 | `detect_inconsistency` | Find material that disagrees: dates, statements, canon. | epistemic | author or agent | partial: nabokov contradictions; MCP contradictions_list; nabokov doctor (integrity). Not yet: it finds contradictions between statements; contradictions inside artifact text need a model |
 | `propose_composition` | Put artifacts in an order, as a scene, chapter or other composition. | pragmatic | author or agent | available: nabokov composition create; nabokov composition add; MCP composition_create; MCP composition_add_item |
 | `build_context` | Gather what a writing task needs into a ranked package within a token budget. | epistemic | author or agent | available: nabokov context build; MCP context_build; the context inspector page |
-| `suggest_connection` | Propose a link between two artifacts that are not yet linked. | epistemic | agent needs approval | partial: MCP action_propose (an AI client suggests it); the MCP prompt propose_connections; nabokov opportunity discover (fixed rules, no model). Not yet: suggestions from a model's reading of the text wait for a real AI provider (N11.2) |
+| `suggest_connection` | Propose a link between two artifacts that are not yet linked. | epistemic | agent needs approval | partial: MCP action_propose (an AI client suggests it); the MCP prompt propose_connections; nabokov opportunity discover (fixed rules, no model); nabokov subscription add (new material is compared when it arrives). Not yet: suggestions from a model's reading of the text wait for a real AI provider (N11.2) |
 | `request_approval` | Ask the author to decide something, such as making an artifact canon. | pragmatic | author or agent | available: nabokov canon REF candidate; MCP artifact_set_canon (candidate); nabokov action propose; MCP action_propose |
 | `promote_to_canon` | Approve an artifact as canon. Only the author decides this. | pragmatic | author only | available: nabokov canon REF approved |
 
@@ -234,6 +234,39 @@ nabokov opportunity dismiss OPP-000002 --reason "a coincidence"
   them against their events, replay rebuilds them, and export writes
   `opportunities.jsonl` (a pair with private material is left out of a
   public export).
+
+### Subscriptions
+
+A subscription (FR-DEL-004) lets an earlier piece watch for new material.
+The author declares that an artifact watches some of its own `theme:` tags
+or the entities it mentions (all of them when `--watch` is left out). From
+then on, each new or changed piece that carries a watched thing is compared
+with the watching artifact as soon as it arrives, by the same fixed rules
+as discover, and a match is recorded as an opportunity. The subscription
+itself counts as one more basis (`watched`, weight 1), so a single shared
+theme is enough.
+
+```sh
+nabokov subscription add HYP-000001 --reason "follow the exile idea"
+nabokov add --kind research_note --title "Port records" --content "..." --tag theme:exile
+#   ...
+#   found OPP-000001: HYP-000001 + NOT-000003 (SUB-000001 watches theme:exile for HYP-000001)
+nabokov subscription cancel SUB-000001 --reason "the idea is settled"
+```
+
+- Nothing runs per artifact. One shared runtime keeps its place in the event
+  log and, after `add`, `tag`, `span add` and `entity mention`, compares
+  only what arrived since. `subscription check` runs it by hand, for
+  material that came another way (a revision, an import, an AI client).
+- Material older than the subscription is left alone; run `opportunity
+  discover` for that. A pair already found is not found again.
+- Only the author declares or cancels a subscription, because it decides
+  what the program looks at on its own. Cancelling needs a reason, and the
+  opportunities it found stay.
+- `subscription list` takes `--status` (active or cancelled) and
+  `--about ART`. Doctor checks subscriptions against their events, replay
+  rebuilds them, and export writes `subscriptions.jsonl` (the subscription
+  of a private artifact is left out of a public export).
 
 ## Plans
 

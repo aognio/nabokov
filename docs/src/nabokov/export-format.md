@@ -33,6 +33,7 @@ DIR/
   feedback.jsonl       the author's feedback on what AI tools suggested
   candidates.jsonl     what a model found in conversations, and the author's decisions
   opportunities.jsonl  pairs of artifacts fixed rules found, and the author's decisions
+  subscriptions.jsonl  artifacts that watch for new material with their themes or entities
   events.jsonl         the append-only log of every change
 ```
 
@@ -236,12 +237,23 @@ that fixed rules found to share something (FR-DEL-002, FR-DEL-003).
 Fields: `opportunity_id`, `number`, `alias` (such as `OPP-000001`),
 `artifacts` (the two, each with `artifact_id`, `alias` and `title` as they
 were when found), `bases` (each with `mechanism`: `shared_entity`,
-`shared_reference`, `shared_theme` or `overlapping_dates`, a `key` and a
+`shared_reference`, `shared_theme`, `overlapping_dates` or `watched`, a `key` and a
 `label`), `score`, `explanation`, `benefit`, `uncertainty`, `next_action`,
 `next_step`, `status` (`open`, `accepted` or `dismissed`), `decision` (the
 note or the reason, or empty), `decided_by`, `revision`, `created_by`,
 `created_at`, `updated_at`. With `--exclude-private`, a pair with a private
 artifact is left out.
+
+## subscriptions.jsonl
+
+Ordered by number. One line for each subscription: an artifact that
+watches for new material with some of its themes or entities (FR-DEL-004).
+Fields: `subscription_id`, `number`, `alias` (such as `SUB-000001`),
+`artifact_id`, `artifact_alias`, `watch` (each with `kind`: `theme` or
+`entity`, a `key` and a `label`), `since_seq` (material recorded after this
+event is compared), `status` (`active` or `cancelled`), `reason`,
+`revision`, `created_by`, `created_at`, `updated_at`. With
+`--exclude-private`, the subscription of a private artifact is left out.
 
 ## events.jsonl
 

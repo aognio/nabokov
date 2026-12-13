@@ -153,6 +153,15 @@ j opportunity_get opportunity get OPP-000001
 j inbox@opportunities inbox
 j opportunity_get@accepted opportunity accept OPP-000001 --note "a pair for the ferry chapter"
 j opportunity_discover@none opportunity discover
+# Subscriptions (N11.6): the keeper watches its theme; a revision of a
+# piece written earlier is compared only when checked.
+lost=$("$n" add --kind idea --title "Lost letters" --content "Letters lost in the post." --tag theme:loss --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["alias"])')
+j subscription_get subscription add 1 --reason "follow the keeper"
+j subscription_check@none subscription check
+q revise "$lost" --content "Letters lost in the post, found years later."
+j subscription_check subscription check
+j subscription_list subscription list
+j subscription_get@cancelled subscription cancel SUB-000001 --reason "settled"
 j action_list action list
 j action_list@partial action list --status partial
 j action_show action show build_context

@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "description": "The author cancelled a subscription, with a reason. Opportunities it found stay."
+  },
+  "properties": {
+    "subscription_id": {
+      "type": "string"
+    },
+    "changed": {
+      "properties": {
+        "status": {
+          "enum": [
+            "cancelled"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "metadata": {
+            "description": "why it was cancelled; never empty"
+          }
+        }
+      }
+    },
+    "revision": {
+      "type": "int32"
+    }
+  }
+}

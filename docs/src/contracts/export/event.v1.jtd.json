@@ -64,7 +64,9 @@
         "SourceSpanAttached",
         "StatementAsserted",
         "StatementChanged",
-        "StatementSuperseded"
+        "StatementSuperseded",
+        "SubscriptionCancelled",
+        "SubscriptionDeclared"
       ]
     },
     "aggregate_id": {

@@ -430,6 +430,16 @@ nabokov opportunity accept OPP-000001 --note "a pair for chapter 3"
 nabokov opportunity dismiss OPP-000002 --reason "a coincidence"
 ```
 
+`subscription add` lets an earlier piece watch its themes or entities. New
+material that carries one is compared with it when it arrives, and a match
+waits in the inbox as an opportunity. See
+[subscriptions](../../docs/src/nabokov/actions.md#subscriptions).
+
+```sh
+nabokov subscription add HYP-000001 --reason "follow the exile idea"
+nabokov subscription cancel SUB-000001 --reason "the idea is settled"
+```
+
 A plan runs several actions in order, and stops before a gated step until
 the author approves it. See
 [the act model](../../docs/src/nabokov/actions.md#plans).
