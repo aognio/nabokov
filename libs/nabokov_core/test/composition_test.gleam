@@ -3,7 +3,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import nabokov_core/composition.{
-  ByNumber, Chapter, FollowLatest, PinCurrent, PinRevision, Target,
+  Act, ByNumber, Chapter, Child, FollowLatest, PinCurrent, PinRevision, Target,
 }
 import nabokov_core/event.{Context}
 import nabokov_core/json
@@ -122,4 +122,46 @@ pub fn forms_and_references_parse_test() {
   let assert Ok(ByNumber(3)) = composition.parse_reference("CMP-000003")
   let assert Ok(ByNumber(12)) = composition.parse_reference("12")
   let assert Error(_) = composition.parse_reference("CMP-x")
+}
+
+// FR-CMP-005: a chapter inside an act works; the act inside its own
+// chapter is refused, directly or further down.
+pub fn a_chapter_goes_inside_an_act_and_a_cycle_is_refused_test() {
+  let chapter = with_three()
+  let assert Ok(#(act, _)) = composition.create(ctx(), "p1", 2, "k2", "Act one", Act, "", "e0")
+  let as_child = fn(c: composition.Composition, holds) { Child(id: c.id, alias: composition.alias(c), holds: holds) }
+  let assert Ok(#(act, e)) = composition.add_child(ctx(), act, "i9", as_child(chapter, []), "the opening", None, "e9")
+  let assert ["k1"] = composition.children(act)
+  let assert [nested] = act.items
+  let assert Some("k1") = nested.child
+  let assert "" = nested.artifact_id
+  let assert None = nested.pin
+  let assert "CompositionItemAdded" = e.event_type
+  let payload = json.to_string(e.payload)
+  let assert True = string.contains(payload, "\"composition_id\":\"k1\"")
+  let assert False = string.contains(payload, "artifact_id")
+  // The act inside its own chapter: the act already holds the chapter.
+  let assert Error(cycle) = composition.add_child(ctx(), chapter, "i10", as_child(act, ["k1"]), "", None, "e10")
+  let assert "CMP-000002 already holds CMP-000001, so CMP-000001 cannot hold CMP-000002: that would be a cycle (FR-CMP-005)" =
+    cycle
+  // Further down: the act holds a part that holds the chapter.
+  let assert Error(_) = composition.add_child(ctx(), chapter, "i11", as_child(act, ["k3", "k1"]), "", None, "e11")
+  let assert Error("CMP-000001 cannot hold itself") =
+    composition.add_child(ctx(), chapter, "i12", as_child(chapter, []), "", None, "e12")
+  let assert Error(_) = composition.add_child(ctx(), act, "i13", as_child(chapter, []), "", Some(5), "e13")
+}
+
+pub fn a_nested_composition_moves_and_is_not_pinned_test() {
+  let chapter = with_three()
+  let assert Ok(#(act, _)) = composition.create(ctx(), "p1", 2, "k2", "Act one", Act, "", "e0")
+  let assert Ok(#(act, _)) = composition.add_item(ctx(), act, "i8", target(7), FollowLatest, "", None, "e8")
+  let child = Child(id: chapter.id, alias: composition.alias(chapter), holds: [])
+  let assert Ok(#(act, _)) = composition.add_child(ctx(), act, "i9", child, "", Some(1), "e9")
+  let assert [Some("k1"), None] = list.map(act.items, fn(i) { i.child })
+  let assert Ok(#(act, _)) = composition.move_item(ctx(), act, 1, 2, "e10")
+  let assert [None, Some("k1")] = list.map(act.items, fn(i) { i.child })
+  let assert Error("item 2 is a composition; only artifacts are pinned") =
+    composition.pin_item(ctx(), act, 2, target(7), PinCurrent, "e11")
+  let assert Ok(#(act, _)) = composition.annotate_item(ctx(), act, 2, "the first chapter", "e12")
+  let assert [_, Some("k1")] = list.map(act.items, fn(i) { i.child })
 }

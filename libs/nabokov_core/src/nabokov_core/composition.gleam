@@ -1,4 +1,4 @@
-//// Compositions (spec §23, FR-CMP-001 to 004): an ordered arrangement of
+//// Compositions (spec §23, FR-CMP-001 to 005): an ordered arrangement of
 //// references to artifacts, such as a chapter or a scene sequence.
 ////
 //// A composition never copies artifact text. Each item points at an
@@ -7,6 +7,11 @@
 //// only; the artifacts and their history stay as they are. One artifact can
 //// be in many compositions, so alternative versions of a chapter can share
 //// fragments.
+////
+//// A composition can also hold other compositions (FR-CMP-005): an act
+//// holds its chapters, a chapter its scenes, in order among its fragments.
+//// A composition never holds itself, directly or through the ones it
+//// holds; that cycle is refused.
 ////
 //// Items are named by their position, from 1, as the author sees them.
 //// Compositions have their own number series, shown as CMP-000001.
@@ -71,9 +76,18 @@ pub fn parse_form(code: String) -> Result(Form, String) {
 }
 
 /// One entry: an artifact, the revision it is pinned to (None follows the
-/// latest), and the author's note on why it is here.
+/// latest), and the author's note on why it is here. An entry that holds
+/// another composition has its id in `child`, an empty `artifact_id` and
+/// no pin.
 pub type Item {
-  Item(id: String, artifact_id: String, pin: Option(Int), note: String)
+  Item(id: String, artifact_id: String, pin: Option(Int), note: String, child: Option(String))
+}
+
+/// What the shell knows about a composition being placed inside another:
+/// its id and alias, and the ids of every composition it already holds,
+/// at any depth, so a cycle can be refused.
+pub type Child {
+  Child(id: String, alias: String, holds: List(String))
 }
 
 pub type Composition {
@@ -184,7 +198,7 @@ pub fn add_item(
     _, _, Error(e), _ -> Error(e)
     _, _, _, Error(e) -> Error(e)
     False, False, Ok(pinned), Ok(clean) -> {
-      let item = Item(id: item_id, artifact_id: target.artifact_id, pin: pinned, note: clean)
+      let item = Item(id: item_id, artifact_id: target.artifact_id, pin: pinned, note: clean, child: None)
       let items = insert_at(c.items, position, item)
       let changed = touch(ctx, Composition(..c, items: items))
       Ok(#(
@@ -205,6 +219,69 @@ pub fn add_item(
       ))
     }
   }
+}
+
+/// Place a composition inside this one, at a position (None adds at the
+/// end). Refused when it would hold itself, directly or through the
+/// compositions it holds (FR-CMP-005).
+pub fn add_child(
+  ctx: Context,
+  c: Composition,
+  item_id: String,
+  child: Child,
+  note: String,
+  at: Option(Int),
+  event_id: String,
+) -> Result(#(Composition, DomainEvent), String) {
+  let count = list.length(c.items)
+  let position = option.unwrap(at, count + 1)
+  let cycle = case child.id == c.id, list.contains(child.holds, c.id) {
+    True, _ -> Error(alias(c) <> " cannot hold itself")
+    _, True ->
+      Error(
+        child.alias
+        <> " already holds "
+        <> alias(c)
+        <> ", so "
+        <> alias(c)
+        <> " cannot hold "
+        <> child.alias
+        <> ": that would be a cycle (FR-CMP-005)",
+      )
+    False, False -> Ok(Nil)
+  }
+  case count >= max_items, position < 1 || position > count + 1, cycle, check_note(note) {
+    True, _, _, _ -> Error(alias(c) <> " already has " <> int.to_string(max_items) <> " items, the most it can hold")
+    _, True, _, _ ->
+      Error("--at must be from 1 to " <> int.to_string(count + 1) <> " for " <> alias(c) <> "; got " <> int.to_string(position))
+    _, _, Error(e), _ -> Error(e)
+    _, _, _, Error(e) -> Error(e)
+    False, False, Ok(Nil), Ok(clean) -> {
+      let item = Item(id: item_id, artifact_id: "", pin: None, note: clean, child: Some(child.id))
+      let changed = touch(ctx, Composition(..c, items: insert_at(c.items, position, item)))
+      Ok(#(
+        changed,
+        event.new(
+          ctx,
+          event_id,
+          "CompositionItemAdded",
+          c.project_id,
+          c.id,
+          JObject([
+            #("composition", JString(alias(c))),
+            #("position", JInt(position)),
+            #("item", item_json(item)),
+            #("version", JInt(changed.version)),
+          ]),
+        ),
+      ))
+    }
+  }
+}
+
+/// The compositions this one holds directly, in order.
+pub fn children(c: Composition) -> List(String) {
+  list.filter_map(c.items, fn(item) { option.to_result(item.child, Nil) })
 }
 
 fn check_pin(target: Target, pin: PinChoice) -> Result(Option(Int), String) {
@@ -294,6 +371,8 @@ pub fn pin_item(
 ) -> Result(#(Composition, DomainEvent), String) {
   case item_at(c, position) {
     Error(e) -> Error(e)
+    Ok(Item(child: Some(_), ..)) ->
+      Error("item " <> int.to_string(position) <> " is a composition; only artifacts are pinned")
     Ok(item) ->
       case item.artifact_id == target.artifact_id, check_pin(target, pin) {
         False, _ -> Error("item " <> int.to_string(position) <> " is not " <> target.alias)
@@ -371,10 +450,16 @@ fn replace_at(items: List(Item), position: Int, item: Item) -> List(Item) {
   insert_at(remove_at(items, position), position, item)
 }
 
+/// An artifact item names `artifact_id`; an item that holds another
+/// composition names `composition_id` instead.
 pub fn item_json(item: Item) -> json.Json {
+  let what = case item.child {
+    Some(child) -> #("composition_id", JString(child))
+    None -> #("artifact_id", JString(item.artifact_id))
+  }
   JObject([
     #("item_id", JString(item.id)),
-    #("artifact_id", JString(item.artifact_id)),
+    what,
     #("pinned_revision", case item.pin {
       Some(r) -> JInt(r)
       None -> JNull
