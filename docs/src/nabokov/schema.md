@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 28. The migrations, in order:
+Schema version 29. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -44,6 +44,7 @@ Schema version 28. The migrations, in order:
 | 26 | nested compositions |
 | 27 | how a belief was learned |
 | 28 | search by meaning |
+| 29 | sign-in by link |
 
 ## Tables
 
@@ -790,6 +791,56 @@ CREATE TABLE embeddings (
   PRIMARY KEY (artifact_id, model)
 );
 CREATE INDEX embeddings_model ON embeddings(model);
+```
+
+### `signin_links`
+
+Sign-in links for remote mode (N13.2, FR-WEB-006; design/remote-access.md): the SHA-256 of each link's token, never the token, with the address and channel it went to, when it was made, when it expires (15 minutes later) and when it was used. Not part of the novel: no events, not exported. Links that can no longer be used are forgotten after a day.
+
+```sql
+CREATE TABLE signin_links (
+  token_hash TEXT PRIMARY KEY CHECK (length(token_hash) = 64),
+  channel TEXT NOT NULL CHECK (channel IN ('email', 'sms', 'whatsapp')),
+  address TEXT NOT NULL CHECK (address <> ''),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL CHECK (expires_at > created_at),
+  used_at INTEGER
+);
+CREATE INDEX signin_links_address ON signin_links(channel, address);
+```
+
+### `signin_sessions`
+
+Signed-in browsers in remote mode (N13.2, FR-WEB-007): the SHA-256 of each session's cookie token, never the token, with the address that signed in, when it started, when it was last used, when it ended and the device as the browser names it. Sessions end after 7 days without use or 30 days in all. Not exported.
+
+```sql
+CREATE TABLE signin_sessions (
+  number INTEGER PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE CHECK (length(token_hash) = 64),
+  channel TEXT NOT NULL CHECK (channel IN ('email', 'sms', 'whatsapp')),
+  address TEXT NOT NULL CHECK (address <> ''),
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL CHECK (last_used_at >= created_at),
+  ended_at INTEGER,
+  device TEXT NOT NULL DEFAULT ''
+);
+```
+
+### `signin_log`
+
+A short log of sign-ins (N13.2): a link asked for (with what happened: sent, not allowed, too often), a session started or ended, and the sending address. It never holds a token. Not exported.
+
+```sql
+CREATE TABLE signin_log (
+  number INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  what TEXT NOT NULL CHECK (what IN ('asked', 'started', 'ended')),
+  channel TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT '',
+  client TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX signin_log_asks ON signin_log(what, client, at);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

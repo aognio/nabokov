@@ -35,6 +35,7 @@ pub fn migrations() -> List(Migration) {
     Migration(26, "nested compositions", migration_0026),
     Migration(27, "how a belief was learned", migration_0027),
     Migration(28, "search by meaning", migration_0028),
+    Migration(29, "sign-in by link", migration_0029),
   ]
 }
 
@@ -744,4 +745,39 @@ CREATE TABLE embeddings (
   PRIMARY KEY (artifact_id, model)
 );
 CREATE INDEX embeddings_model ON embeddings(model);
+"
+
+// Sign-in by link for remote mode (N13.2; design/remote-access.md). Not
+// part of the novel: no events, never exported. Tokens are kept only as
+// their SHA-256 (64 hex digits); times are milliseconds since 1970.
+const migration_0029 = "
+CREATE TABLE signin_links (
+  token_hash TEXT PRIMARY KEY CHECK (length(token_hash) = 64),
+  channel TEXT NOT NULL CHECK (channel IN ('email', 'sms', 'whatsapp')),
+  address TEXT NOT NULL CHECK (address <> ''),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL CHECK (expires_at > created_at),
+  used_at INTEGER
+);
+CREATE INDEX signin_links_address ON signin_links(channel, address);
+CREATE TABLE signin_sessions (
+  number INTEGER PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE CHECK (length(token_hash) = 64),
+  channel TEXT NOT NULL CHECK (channel IN ('email', 'sms', 'whatsapp')),
+  address TEXT NOT NULL CHECK (address <> ''),
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL CHECK (last_used_at >= created_at),
+  ended_at INTEGER,
+  device TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE signin_log (
+  number INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  what TEXT NOT NULL CHECK (what IN ('asked', 'started', 'ended')),
+  channel TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT '',
+  client TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX signin_log_asks ON signin_log(what, client, at);
 "
