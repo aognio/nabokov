@@ -27,7 +27,7 @@ fn get(db, path: String, query: String) -> #(Int, String) {
 fn sample() {
   let assert Ok(db) = store.open(":memory:")
   let ctx = service.context(kinds.Author)
-  let assert Ok(project) = service.create_project(db, "Sea & Sky")
+  let assert Ok(project) = service.create_project(db, "Sea & Sky", service.context(kinds.Author))
   let assert Ok(#(dusk, _)) =
     service.capture(
       db,

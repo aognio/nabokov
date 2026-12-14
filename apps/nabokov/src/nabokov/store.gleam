@@ -109,11 +109,14 @@ pub fn schema_version(db: Connection) -> Int {
 
 // Projects ----------------------------------------------------------------
 
+/// Store a new project, its counter and its ProjectCreated event, in one
+/// transaction.
 pub fn create_project(
   db: Connection,
   id: String,
   name: String,
   now: String,
+  evt: DomainEvent,
 ) -> Result(Project, String) {
   let inserted =
     glust_sqlite.transaction(db, fn(tx) {
@@ -126,9 +129,14 @@ pub fn create_project(
       {
         Error(e) -> Error(e)
         Ok(_) ->
-          glust_sqlite.execute(tx, "INSERT INTO counters (project_id, last_number) VALUES (?, 0)", [
-            Text(id),
-          ])
+          case
+            glust_sqlite.execute(tx, "INSERT INTO counters (project_id, last_number) VALUES (?, 0)", [
+              Text(id),
+            ])
+          {
+            Error(e) -> Error(e)
+            Ok(_) -> append(tx, evt)
+          }
       }
     })
   case inserted {

@@ -54,6 +54,7 @@
           "PolicyGranted",
           "PolicyRevoked",
           "PrivacyPermissionChanged",
+          "ProjectCreated",
           "ProposalCreated",
           "ProposalDecided",
           "RelationshipChanged",

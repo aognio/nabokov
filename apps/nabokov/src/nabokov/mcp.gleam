@@ -961,7 +961,7 @@ fn dispatch(db: Connection, ctx: Context, name: String, arguments: Json) -> Tool
     "action_propose" ->
       with_project(db, arguments, fn(project) { action_propose(db, ctx, project, arguments) })
     "project_get" -> with_project(db, arguments, fn(project) { project_get(db, project) })
-    "project_create" -> project_create(db, arguments)
+    "project_create" -> project_create(db, ctx, arguments)
     "artifact_create" ->
       with_project(db, arguments, fn(project) { artifact_create(db, ctx, project, arguments) })
     "artifact_get" -> with_project(db, arguments, fn(project) { artifact_get(db, project, arguments) })
@@ -1031,9 +1031,9 @@ fn project_get(db: Connection, project: Project) -> ToolOutcome {
   )
 }
 
-fn project_create(db: Connection, arguments: Json) -> ToolOutcome {
+fn project_create(db: Connection, ctx: Context, arguments: Json) -> ToolOutcome {
   use name <- argument(required_string(arguments, "name"))
-  use project <- done(service.create_project(db, name))
+  use project <- done(service.create_project(db, name, ctx))
   structured("created project " <> project.name, project_json(project))
 }
 

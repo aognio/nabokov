@@ -181,9 +181,11 @@ change and never altered: `ArtifactCaptured`, `ArtifactRevised`,
 `CompositionItemPinned`, `CompositionItemAnnotated`, `EntityCreated`,
 `EntityNamesChanged`, `EntityMentioned`, `EntityUnmentioned`,
 `RelationshipRecorded`, `RelationshipChanged`, `RelationshipSuperseded`,
-`StatementAsserted`, `StatementChanged` and `StatementSuperseded`. Artifacts and links
-can be rebuilt from their events (`doctor --replay`). Creating a project is
-not an event yet.
+`StatementAsserted`, `StatementChanged`, `StatementSuperseded` and
+`ProjectCreated`, among others; the full list is the `event_type` enum in
+`contracts/envelope.v1.jtd.json`. Artifacts and links can be rebuilt from
+their events (`doctor --replay`). A project made before December 14, 2026
+has no `ProjectCreated` event: older logs are not filled in afterwards.
 
 ## Context package
 

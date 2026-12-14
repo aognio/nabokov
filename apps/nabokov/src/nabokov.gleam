@@ -388,7 +388,7 @@ fn run(a: Args) -> Result(String, Failure) {
         // FR-PRJ-003: a new database gets a project, so `add` works at once.
         case service.list_projects(db) {
           Ok([]) ->
-            case service.create_project(db, default_project) {
+            case service.create_project(db, default_project, context(a)) {
               Ok(project) ->
                 Ok(ready <> "\ncreated the project " <> project.name
                   <> "; commands use it while it is the only project")
@@ -398,7 +398,7 @@ fn run(a: Args) -> Result(String, Failure) {
           Error(failure) -> Error(failure)
         }
       })
-    ["project", "create", name] -> with_db(a, fn(db) { create_project(db, name) })
+    ["project", "create", name] -> with_db(a, fn(db) { create_project(db, name, a) })
     ["project", "list"] -> with_db(a, fn(db) { list_projects(db, a) })
     ["add"] -> with_project(a, fn(db, project) { add(db, project, a) |> reacting(db, project, a) })
     ["get", reference] -> with_project(a, fn(db, project) { get(db, project, reference, a) })
@@ -1186,8 +1186,8 @@ fn context(a: Args) -> Context {
 
 // Commands ------------------------------------------------------------------
 
-fn create_project(db: Connection, name: String) -> Result(String, Failure) {
-  case service.create_project(db, name) {
+fn create_project(db: Connection, name: String, a: Args) -> Result(String, Failure) {
+  case service.create_project(db, name, context(a)) {
     Ok(project) -> Ok("created project " <> project.name)
     Error(failure) -> Error(failure)
   }

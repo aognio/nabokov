@@ -1,12 +1,12 @@
 # Events each command of tools/contracts/cli_samples.sh writes (FR-EVT-001).
 # Made by tools/contracts/expected_events.py from a test-clock run of
 # tools/contracts/repeatable.sh. When a command's events change on purpose,
-# regenerate it and read the diff. Known gap: init and project create write
-# no event yet (N15.19).
+# regenerate it and read the diff. init and project create each write one
+# ProjectCreated event (N15.19).
   1  init
-     -> no events
+     -> ProjectCreated
   2  project create Samples
-     -> no events
+     -> ProjectCreated
   3  add --kind idea --title The keeper --content A keeper who answers l...
      -> ArtifactCaptured
   4  add --kind scene_draft --title Ferry --content The ferry came in la...

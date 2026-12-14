@@ -13,7 +13,7 @@ import nabokov_core/world
 
 fn book() {
   let assert Ok(db) = store.open(":memory:")
-  let assert Ok(project) = service.create_project(db, "Book")
+  let assert Ok(project) = service.create_project(db, "Book", service.context(kinds.Author))
   #(db, project)
 }
 

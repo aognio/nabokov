@@ -177,7 +177,7 @@ check "hash matches the stored text" "$("$n" history 2 --json | grep -o '"conten
 check "missing revision refused" "$(code "$n" show 2 9)" 1
 # Events (N3.4): the log in order, for the project or one artifact.
 check "events for one artifact" "$("$n" events --artifact 2 | awk '{print $4}' | tr '\n' ' ')" "ArtifactCaptured ArtifactRevised ArtifactTagged "
-check "events name the artifact" "$("$n" events | head -1 | awk '{print $5}')" "SCN-000001"
+check "events name the artifact" "$("$n" events | awk '$4 != "ProjectCreated"' | head -1 | awk '{print $5}')" "SCN-000001"
 check "events as json" "$("$n" events --artifact 2 --json | grep -o '"type":"ArtifactRevised"')" '"type":"ArtifactRevised"'
 check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
 # Requirements audit (2026-12-14), in a database of its own.
@@ -235,6 +235,14 @@ check "awkward search text never fails" "$(cat "$tmp/awkward")" ""
 "$n" project create Lighthouse "${aud[@]}" >/dev/null
 check "a second project with the same name is refused" "$("$n" project create Lighthouse "${aud[@]}" 2>&1)" \
   "nabokov: a project named Lighthouse already exists"
+# FR-EVT-001 (N15.19): making a project is one ProjectCreated event, and a
+# refused name writes none.
+check "creating a project is an event" "$("$n" events --project Lighthouse --db "$tmp/audit.db" --json | python3 -I -c '
+import json, sys
+print([(e["type"], e["payload"]["name"]) for e in json.load(sys.stdin)])')" "[('ProjectCreated', 'Lighthouse')]"
+check "a refused project name writes no event" "$(python3 -I -c '
+import sqlite3, sys
+print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM domain_events WHERE event_type = ?", ("ProjectCreated",)).fetchone()[0])' "$tmp/audit.db")" 2
 # FR-ART-006: after classify the old prefix still finds the artifact.
 check "the old prefix still finds a reclassified artifact" "$("$n" get IDE-000001 "${aud[@]}" | head -1)" "OBS-000001  Rain"
 check "an empty search is a usage error" "$(code "$n" search " " "${aud[@]}")" 2
@@ -462,7 +470,7 @@ check "standard input needs --format" "$(printf 'x' | "$n" conversation import -
   "nabokov: reading standard input needs --format markdown, text or json"
 check "conversations are not registered by hand" "$("$n" source add --type conversation --title X "${conv[@]}" 2>&1)" \
   "nabokov: conversations are imported, not registered: use conversation import"
-check "each import is one event" "$("$n" events --project Talks --db "$tmp/conv.db" | awk '{print $4}' | sort | uniq -c | tr -s ' ')" " 5 ConversationImported"
+check "each import is one event" "$("$n" events --project Talks --db "$tmp/conv.db" | awk '$4 != "ProjectCreated" {print $4}' | sort | uniq -c | tr -s ' ')" " 5 ConversationImported"
 check "conversations are sources" "$("$n" source get SRC-000002 "${conv[@]}" | head -1)" "SRC-000002  conversation  Winter visitors"
 
 # Source spans (M2 N5.2): an artifact points at the exact part of a source
@@ -1957,7 +1965,7 @@ check "import refuses a changed file" "$("$n" import "$tmp/samples-changed" --db
 "$n" project create Elsewhere --db "$tmp/busy.db" >/dev/null
 "$n" add --kind idea --title "Taken" --content "Uses event 1." --db "$tmp/busy.db" --project Elsewhere >/dev/null
 check "import refuses event numbers that are taken" "$("$n" import "$tmp/samples-export" --db "$tmp/busy.db" 2>&1 | grep -c 'import into a new database')" 1
-check "a refused import writes nothing" "$("$n" project list --db "$tmp/busy.db" | wc -l) $("$n" events --db "$tmp/busy.db" --project Elsewhere --json | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" "1 1"
+check "a refused import writes nothing" "$("$n" project list --db "$tmp/busy.db" | wc -l) $("$n" events --db "$tmp/busy.db" --project Elsewhere --json | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" "1 2"
 check "import needs a folder" "$(code "$n" import "$tmp/no-such-export" --db "$tmp/none.db") $([ -e "$tmp/none.db" ] && echo made || echo none)" "2 none"
 # FR-CON-003: every MCP tool's input and output match their contracts, the
 # input contracts agree with the server's published inputSchema, and input

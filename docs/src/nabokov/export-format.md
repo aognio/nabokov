@@ -308,7 +308,10 @@ apart from the export time, and `doctor --replay` passes. The word indexes
 and the counters are rebuilt. Meaning vectors are not in an export, so run
 `meaning index` again to search by meaning. Because ids and event numbers
 are kept, import into a new database; a database that already has the
-project, or uses those event numbers, is refused.
+project, or uses those event numbers, is refused. A database made with
+`nabokov init` is not new in this sense: its default project's
+`ProjectCreated` event already holds event number 1. Give `--db` a file
+that does not exist yet.
 
 Older exports, written before the fields marked "since 2026-12-14", still
 import. The project gets the import time as its creation time, mentions get

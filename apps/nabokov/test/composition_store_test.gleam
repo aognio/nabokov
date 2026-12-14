@@ -14,7 +14,7 @@ import nabokov_core/kinds
 pub fn a_stale_change_is_refused_test() {
   let assert Ok(db) = store.open(":memory:")
   let ctx = service.context(kinds.Author)
-  let assert Ok(project) = service.create_project(db, "Book")
+  let assert Ok(project) = service.create_project(db, "Book", service.context(kinds.Author))
   let assert Ok(c) = service.create_composition(db, project, "Chapter one", "chapter", "", ctx)
   let assert Ok(#(a, _)) =
     service.capture(

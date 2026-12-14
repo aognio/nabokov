@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "project_id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "metadata": {
+        "description": "the name the project was made with"
+      }
+    },
+    "created_at": {
+      "type": "timestamp"
+    }
+  },
+  "metadata": {
+    "description": "A new project (FR-PRJ-001, FR-EVT-001). The project is its own aggregate: project_id and aggregate_id are the project's id."
+  }
+}

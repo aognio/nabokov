@@ -26,6 +26,7 @@ import nabokov_core/artifact.{type Artifact, type NewArtifact, type Tag}
 import nabokov_core/act
 import nabokov_core/author
 import nabokov_core/autonomy.{type Level, type Policy, type Verdict}
+import nabokov_core/project as project_event
 import nabokov_core/proposal.{type Proposal}
 import nabokov_core/execution.{type Run}
 import nabokov_core/plan.{type Plan}
@@ -86,14 +87,18 @@ pub fn context(actor: Actor) -> Context {
   Context(actor: actor, now: ports.now(), correlation_id: ports.new_id())
 }
 
-pub fn create_project(db: Connection, name: String) -> Result(Project, Failure) {
+/// A new project, recorded as a ProjectCreated event (FR-EVT-001).
+pub fn create_project(db: Connection, name: String, ctx: Context) -> Result(Project, Failure) {
   case string.trim(name) {
     "" -> Error(Usage("a project needs a name"))
-    trimmed ->
-      case store.create_project(db, ports.new_id(), trimmed, ports.now()) {
+    trimmed -> {
+      let id = ports.new_id()
+      let evt = project_event.created(ctx, id, trimmed, ports.new_id())
+      case store.create_project(db, id, trimmed, ctx.now, evt) {
         Ok(project) -> Ok(project)
         Error(message) -> Error(Refused(message))
       }
+    }
   }
 }
 
