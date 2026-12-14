@@ -40,7 +40,7 @@ pub fn artifact_file_has_front_matter_then_text_test() {
 
 pub fn manifest_lists_every_file_with_its_hash_test() {
   let s =
-    Summary("p1", "Lamp", "2026-12-01T09:00:00Z", "2026-12-11T12:00:00Z", "nabokov 0.1.0", False, 2, 5, [
+    Summary("p1", "Lamp", "2026-12-01T09:00:00Z", 0, "2026-12-11T12:00:00Z", "nabokov 0.1.0", False, 2, 5, [
       Entry("events.jsonl", 9, "abc"),
       Entry("artifacts/SCN-000002.md", 1, "def"),
     ])

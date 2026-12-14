@@ -2386,7 +2386,7 @@ pub fn export_lines(
         <> " 'names', json((SELECT json_group_array(json_object('kind', x.kind, 'value', x.value)) FROM"
         <> " (SELECT kind, value FROM entity_names WHERE entity_id = n.id ORDER BY position) x)),"
         <> " 'mentions', json((SELECT json_group_array(json(m)) FROM (SELECT json_object('artifact', "
-        <> alias_of("em.artifact_id") <> ", 'artifact_id', em.artifact_id, 'via', em.via) AS m"
+        <> alias_of("em.artifact_id") <> ", 'artifact_id', em.artifact_id, 'via', em.via, 'created_at', em.created_at) AS m"
         <> " FROM entity_mentions em JOIN artifacts a ON a.id = em.artifact_id WHERE em.entity_id = n.id AND "
         <> kept("em.artifact_id") <> " ORDER BY a.number))))"
         <> " FROM entities n WHERE n.project_id = ?1 ORDER BY n.number",
@@ -2469,7 +2469,7 @@ pub fn export_lines(
     "plans.jsonl" ->
       Ok(
         "SELECT json_object('plan_id', p.id, 'number', p.number, 'alias', printf('PLN-%06d', p.number),"
-        <> " 'title', p.title, 'steps', json(p.steps), 'created_by', p.created_by, 'status', p.status,"
+        <> " 'title', p.title, 'steps', json(p.steps), 'targets', json(p.targets), 'created_by', p.created_by, 'status', p.status,"
         <> " 'reason', p.reason, 'finished_at', p.finished_at, 'revision', p.revision, 'created_at', p.created_at,"
         <> " 'updated_at', p.updated_at)"
         <> " FROM plans p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
@@ -2521,7 +2521,7 @@ pub fn export_lines(
         "SELECT json_object('feedback_id', f.id, 'number', f.number, 'alias', printf('FBK-%06d', f.number),"
         <> " 'subject_kind', f.subject_kind, 'subject_id', f.subject_id, 'subject_alias', f.subject_alias,"
         <> " 'action', f.action, 'suggested_by', f.suggested_by, 'kind', f.kind, 'note', f.note,"
-        <> " 'context', json(f.context), 'given_by', f.given_by, 'created_at', f.created_at)"
+        <> " 'context', json(f.context), 'targets', json(f.targets), 'given_by', f.given_by, 'created_at', f.created_at)"
         <> " FROM feedback f WHERE f.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
         <> " WHERE instr(f.targets, x.value) > 0) ORDER BY f.number",
       )
@@ -2563,11 +2563,16 @@ pub type ImportFile {
 
 /// Write a project from an export into this database in one transaction:
 /// every row keeps its id, so nothing else in the export has to change.
-/// Events keep their numbers when the database has none as high; otherwise
-/// all of them move up by the same amount, and the result says by how much.
-/// Each table is filled by one statement over `json_each`, the inverse of
+/// Events keep their numbers too, since a subscription's event names the
+/// event it started after; a database that already uses those numbers is
+/// refused before anything is written. Each table is filled by one statement over `json_each`, the inverse of
 /// `export_lines`. The caller has checked the manifest and every hash.
-pub fn import_project(db: Connection, project: Project, files: List(ImportFile)) -> Result(Int, String) {
+pub fn import_project(
+  db: Connection,
+  project: Project,
+  compared_through: Int,
+  files: List(ImportFile),
+) -> Result(Nil, String) {
   let records = fn(name) {
     case list.find(files, fn(f) { f.name == name }) {
       Ok(f) -> f.records
@@ -2671,16 +2676,209 @@ pub fn import_project(db: Connection, project: Project, files: List(ImportFile))
       "compositions.jsonl",
     ),
     #(
+      "entities.jsonl",
+      "INSERT INTO entities (id, project_id, number, kind, name, folded, reality, based_on, notes, created_by, created_at, updated_at)"
+        <> " SELECT " <> get("id") <> ", ?2, " <> get("number") <> ", " <> get("kind") <> ", " <> get("name") <> ", "
+        <> get("folded") <> ", " <> get("reality") <> ", " <> get("based_on") <> ", " <> get("notes") <> ", "
+        <> get("created_by") <> ", " <> get("created_at") <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "entities.jsonl",
+    ),
+    #(
+      "entity names",
+      "INSERT INTO entity_names (entity_id, position, kind, value, folded) SELECT json_extract(e.value, '$.id'),"
+        <> " n.key + 1, json_extract(n.value, '$.kind'), json_extract(n.value, '$.value'), json_extract(n.value, '$.folded')"
+        <> " FROM json_each(?1) e, json_each(e.value, '$.names') n WHERE ?2 = ?2",
+      "entities.jsonl",
+    ),
+    #(
+      "entity mentions",
+      // An export from before mentions had a time gets the entity's.
+      "INSERT INTO entity_mentions (entity_id, artifact_id, via, created_at) SELECT json_extract(e.value, '$.id'),"
+        <> " json_extract(m.value, '$.artifact_id'), json_extract(m.value, '$.via'),"
+        <> " coalesce(json_extract(m.value, '$.created_at'), json_extract(e.value, '$.created_at'))"
+        <> " FROM json_each(?1) e, json_each(e.value, '$.mentions') m WHERE ?2 = ?2",
+      "entities.jsonl",
+    ),
+    #(
+      "relationships.jsonl",
+      "INSERT INTO relationships (id, project_id, number, subject_id, predicate, object_id, direction, context, valid_from,"
+        <> " valid_from_low, valid_to, valid_to_high, world, status, confidence, superseded_by, revision, created_by,"
+        <> " created_at, updated_at) SELECT " <> get("id") <> ", ?2, " <> get("number") <> ", " <> get("subject_id")
+        <> ", " <> get("predicate") <> ", " <> get("object_id") <> ", " <> get("direction") <> ", " <> get("context")
+        <> ", " <> get("valid_from") <> ", " <> get("valid_from_low") <> ", " <> get("valid_to") <> ", "
+        <> get("valid_to_high") <> ", " <> get("world") <> ", " <> get("status") <> ", " <> get("confidence") <> ", "
+        <> get("superseded_by_id") <> ", " <> get("revision") <> ", " <> get("created_by") <> ", " <> get("created_at")
+        <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "relationships.jsonl",
+    ),
+    #(
+      "relationship evidence",
+      "INSERT INTO relationship_evidence (relationship_id, position, artifact_id, source_id) SELECT"
+        <> " json_extract(r.value, '$.id'), v.key + 1,"
+        <> " CASE json_extract(v.value, '$.kind') WHEN 'artifact' THEN json_extract(v.value, '$.id') END,"
+        <> " CASE json_extract(v.value, '$.kind') WHEN 'source' THEN json_extract(v.value, '$.id') END"
+        <> " FROM json_each(?1) r, json_each(r.value, '$.evidence') v WHERE ?2 = ?2",
+      "relationships.jsonl",
+    ),
+    #(
+      "statements.jsonl",
+      "INSERT INTO statements (id, project_id, number, subject_id, predicate, object_id, value, negated, world, context,"
+        <> " valid_from, valid_from_low, valid_to, valid_to_high, status, confidence, superseded_by, revision, created_by,"
+        <> " created_at, updated_at, basis, told_by_id) SELECT " <> get("id") <> ", ?2, " <> get("number") <> ", "
+        <> get("subject_id") <> ", " <> get("predicate") <> ", " <> get("object_id") <> ", " <> get("value") <> ", "
+        <> get("negated") <> ", " <> get("world") <> ", " <> get("context") <> ", " <> get("valid_from") <> ", "
+        <> get("valid_from_low") <> ", " <> get("valid_to") <> ", " <> get("valid_to_high") <> ", " <> get("status")
+        <> ", " <> get("confidence") <> ", " <> get("superseded_by_id") <> ", " <> get("revision") <> ", "
+        <> get("created_by") <> ", " <> get("created_at") <> ", " <> get("updated_at") <> ", " <> get("basis") <> ", "
+        <> get("told_by_id") <> " FROM json_each(?1)",
+      "statements.jsonl",
+    ),
+    #(
+      "statement evidence",
+      "INSERT INTO statement_evidence (statement_id, position, stance, artifact_id, source_id) SELECT"
+        <> " json_extract(t.value, '$.id'), v.key + 1, json_extract(v.value, '$.stance'),"
+        <> " CASE json_extract(v.value, '$.kind') WHEN 'artifact' THEN json_extract(v.value, '$.id') END,"
+        <> " CASE json_extract(v.value, '$.kind') WHEN 'source' THEN json_extract(v.value, '$.id') END"
+        <> " FROM json_each(?1) t, json_each(t.value, '$.evidence') v WHERE ?2 = ?2",
+      "statements.jsonl",
+    ),
+    #(
+      "author.jsonl",
+      "INSERT INTO author_items (id, project_id, number, kind, text, scope, removed, revision, created_by, created_at, updated_at)"
+        <> " SELECT " <> get("item_id") <> ", ?2, " <> get("number") <> ", " <> get("kind") <> ", " <> get("text") <> ", "
+        <> get("scope") <> ", " <> get("removed") <> ", " <> get("revision") <> ", " <> get("created_by") <> ", "
+        <> get("created_at") <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "author.jsonl",
+    ),
+    #(
+      "proposals.jsonl",
+      "INSERT INTO proposals (id, project_id, number, action, targets, motivation, observations, benefit, cost, risks,"
+        <> " authorization, status, reason, decided_by, revision, created_by, created_at, updated_at) SELECT "
+        <> get("proposal_id") <> ", ?2, " <> get("number") <> ", " <> get("action") <> ", " <> get("targets") <> ", "
+        <> get("motivation") <> ", " <> get("observations") <> ", " <> get("benefit") <> ", " <> get("cost") <> ", "
+        <> get("risks") <> ", " <> get("authorization") <> ", " <> get("status") <> ", " <> get("reason") <> ", "
+        <> get("decided_by") <> ", " <> get("revision") <> ", " <> get("created_by") <> ", " <> get("created_at") <> ", "
+        <> get("updated_at") <> " FROM json_each(?1)",
+      "proposals.jsonl",
+    ),
+    #(
+      "policies.jsonl",
+      "INSERT INTO policies (id, project_id, number, action, kinds, provider, max_tokens, until, private, max_depth, reason,"
+        <> " revoked, revoked_by, revision, created_by, created_at, updated_at) SELECT " <> get("policy_id") <> ", ?2, "
+        <> get("number") <> ", " <> get("action") <> ", " <> get("kinds") <> ", " <> get("provider") <> ", "
+        <> get("max_tokens") <> ", " <> get("until") <> ", " <> get("private") <> ", " <> get("max_depth") <> ", "
+        <> get("reason") <> ", " <> get("revoked") <> ", " <> get("revoked_by") <> ", " <> get("revision") <> ", "
+        <> get("created_by") <> ", " <> get("created_at") <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "policies.jsonl",
+    ),
+    #(
+      "runs.jsonl",
+      "INSERT INTO runs (id, project_id, number, action, inputs, targets, created_by, authorized_by, proposal_id, model,"
+        <> " max_steps, max_seconds, max_tokens, status, steps, tokens_used, reason, running_since, finished_at, revision,"
+        <> " created_at, updated_at) SELECT " <> get("run_id") <> ", ?2, " <> get("number") <> ", " <> get("action") <> ", "
+        <> get("inputs") <> ", " <> get("targets") <> ", " <> get("created_by") <> ", " <> get("authorized_by") <> ", "
+        <> get("proposal_id") <> ", " <> get("model") <> ", " <> get("max_steps") <> ", " <> get("max_seconds") <> ", "
+        <> get("max_tokens") <> ", " <> get("status") <> ", " <> get("steps") <> ", " <> get("tokens_used") <> ", "
+        <> get("reason") <> ", " <> get("running_since") <> ", " <> get("finished_at") <> ", " <> get("revision") <> ", "
+        <> get("created_at") <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "runs.jsonl",
+    ),
+    #(
+      "plans.jsonl",
+      // An export from before plans had targets gets none.
+      "INSERT INTO plans (id, project_id, number, title, steps, targets, created_by, status, reason, finished_at, revision,"
+        <> " created_at, updated_at) SELECT " <> get("plan_id") <> ", ?2, " <> get("number") <> ", " <> get("title") <> ", "
+        <> get("steps") <> ", coalesce(" <> get("targets") <> ", '[]'), " <> get("created_by") <> ", " <> get("status")
+        <> ", " <> get("reason") <> ", " <> get("finished_at") <> ", " <> get("revision") <> ", " <> get("created_at")
+        <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "plans.jsonl",
+    ),
+    #(
+      "feedback.jsonl",
+      "INSERT INTO feedback (id, project_id, number, subject_kind, subject_id, subject_alias, action, suggested_by, kind,"
+        <> " note, context, targets, given_by, created_at) SELECT " <> get("feedback_id") <> ", ?2, " <> get("number")
+        <> ", " <> get("subject_kind") <> ", " <> get("subject_id") <> ", " <> get("subject_alias") <> ", "
+        <> get("action") <> ", " <> get("suggested_by") <> ", " <> get("kind") <> ", " <> get("note") <> ", "
+        <> get("context") <> ", coalesce(" <> get("targets") <> ", '[]'), " <> get("given_by") <> ", "
+        <> get("created_at") <> " FROM json_each(?1)",
+      "feedback.jsonl",
+    ),
+    #(
+      "candidates.jsonl",
+      "INSERT INTO candidates (id, project_id, number, run_id, model, source_id, source_alias, message, message_id,"
+        <> " start_at, end_at, quote, kind, title, reason, status, artifact_id, decision, decided_by, revision, created_by,"
+        <> " created_at, updated_at) SELECT " <> get("candidate_id") <> ", ?2, " <> get("number") <> ", " <> get("run_id")
+        <> ", " <> get("model") <> ", " <> get("source_id") <> ", " <> get("source_alias") <> ", " <> get("message")
+        <> ", " <> get("message_id") <> ", " <> get("start") <> ", " <> get("end") <> ", " <> get("quote") <> ", "
+        <> get("kind") <> ", " <> get("title") <> ", " <> get("reason") <> ", " <> get("status") <> ", "
+        <> get("artifact_id") <> ", " <> get("decision") <> ", " <> get("decided_by") <> ", " <> get("revision") <> ", "
+        <> get("created_by") <> ", " <> get("created_at") <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "candidates.jsonl",
+    ),
+    #(
+      "opportunities.jsonl",
+      "INSERT INTO opportunities (id, project_id, number, first_id, first_alias, first_title, second_id, second_alias,"
+        <> " second_title, bases, score, explanation, benefit, uncertainty, next_action, next_step, status, decision,"
+        <> " decided_by, revision, created_by, created_at, updated_at) SELECT " <> get("opportunity_id") <> ", ?2, "
+        <> get("number") <> ", " <> get("artifacts[0].artifact_id") <> ", " <> get("artifacts[0].alias") <> ", "
+        <> get("artifacts[0].title") <> ", " <> get("artifacts[1].artifact_id") <> ", " <> get("artifacts[1].alias")
+        <> ", " <> get("artifacts[1].title") <> ", " <> get("bases") <> ", " <> get("score") <> ", "
+        <> get("explanation") <> ", " <> get("benefit") <> ", " <> get("uncertainty") <> ", " <> get("next_action")
+        <> ", " <> get("next_step") <> ", " <> get("status") <> ", " <> get("decision") <> ", " <> get("decided_by")
+        <> ", " <> get("revision") <> ", " <> get("created_by") <> ", " <> get("created_at") <> ", " <> get("updated_at")
+        <> " FROM json_each(?1)",
+      "opportunities.jsonl",
+    ),
+    #(
+      "author_inferences.jsonl",
+      "INSERT INTO author_inferences (id, project_id, number, kind, text, scope, evidence, differs_from, status, reason,"
+        <> " confirmed_as, revision, created_by, created_at, updated_at) SELECT " <> get("inference_id") <> ", ?2, "
+        <> get("number") <> ", " <> get("kind") <> ", " <> get("text") <> ", " <> get("scope") <> ", " <> get("evidence")
+        <> ", " <> get("differs_from") <> ", " <> get("status") <> ", " <> get("reason") <> ", " <> get("confirmed_as")
+        <> ", " <> get("revision") <> ", " <> get("created_by") <> ", " <> get("created_at") <> ", " <> get("updated_at")
+        <> " FROM json_each(?1)",
+      "author_inferences.jsonl",
+    ),
+    #(
       "counters",
-      "INSERT INTO counters (project_id, last_number, last_source_number, last_composition_number) SELECT ?2,"
-        <> " (SELECT coalesce(max(number), 0) FROM artifacts WHERE project_id = ?2),"
-        <> " (SELECT coalesce(max(number), 0) FROM sources WHERE project_id = ?2),"
-        <> " (SELECT coalesce(max(number), 0) FROM compositions WHERE project_id = ?2) WHERE ?1 = ?1",
+      "INSERT INTO counters (project_id, last_number, last_source_number, last_composition_number, last_entity_number,"
+        <> " last_relationship_number, last_statement_number, last_author_item_number, last_proposal_number,"
+        <> " last_policy_number, last_run_number, last_plan_number, last_feedback_number, last_candidate_number,"
+        <> " last_opportunity_number, last_subscription_number, last_inference_number) SELECT ?2"
+        <> string.concat(
+          list.map(
+            [
+              "artifacts", "sources", "compositions", "entities", "relationships", "statements", "author_items",
+              "proposals", "policies", "runs", "plans", "feedback", "candidates", "opportunities", "subscriptions",
+              "author_inferences",
+            ],
+            fn(table) { ", (SELECT coalesce(max(number), 0) FROM " <> table <> " WHERE project_id = ?2)" },
+          ),
+        )
+        <> " WHERE ?1 = ?1",
       "",
     ),
   ]
   let outcome =
     glust_sqlite.transaction(db, fn(tx) {
+      let events = records("events.jsonl")
+      use _ <- result.try(case
+        glust_sqlite.query(
+          tx,
+          "SELECT coalesce((SELECT max(seq) FROM domain_events), 0), coalesce((SELECT min(" <> get("seq")
+            <> ") FROM json_each(?1)), 0)",
+          [Text(events)],
+        )
+      {
+        Ok([[Int(used), Int(first)]]) if first > 0 && used >= first ->
+          Error(SqlError(
+            "this database already has events numbered up to " <> int.to_string(used)
+            <> " and the export's start at " <> int.to_string(first)
+            <> "; event numbers are kept because the project's own records refer to them, so import into a new database",
+          ))
+        Ok(_) -> Ok(Nil)
+        Error(e) -> Error(SqlError("events.jsonl: " <> e.message))
+      })
       use _ <- result.try(glust_sqlite.execute(
         tx,
         "INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)",
@@ -2693,36 +2891,45 @@ pub fn import_project(db: Connection, project: Project, files: List(ImportFile))
           |> result.map_error(fn(e) { SqlError(label <> ": " <> e.message) })
         }),
       )
-      // Keep the events' numbers unless this database already uses them.
-      let events = records("events.jsonl")
-      use shift <- result.try(case
-        glust_sqlite.query(
-          tx,
-          "SELECT max(0, coalesce((SELECT max(seq) FROM domain_events), 0) + 1 - coalesce((SELECT min("
-            <> get("seq") <> ") FROM json_each(?1)), 1))",
-          [Text(events)],
-        )
-      {
-        Ok([[Int(n)]]) -> Ok(n)
-        Ok(_) -> Error(SqlError("events.jsonl: cannot read the event numbers"))
-        Error(e) -> Error(SqlError("events.jsonl: " <> e.message))
-      })
       use _ <- result.try(
         glust_sqlite.execute(
           tx,
           "INSERT INTO domain_events (seq, id, event_type, project_id, aggregate_id, actor, occurred_at, schema_version,"
-            <> " correlation_id, causation_id, payload) SELECT " <> get("seq") <> " + ?3, " <> get("id") <> ", "
+            <> " correlation_id, causation_id, payload) SELECT " <> get("seq") <> ", " <> get("id") <> ", "
             <> get("type") <> ", ?2, " <> get("aggregate_id") <> ", " <> get("actor") <> ", " <> get("occurred_at")
             <> ", " <> get("schema_version") <> ", " <> get("correlation_id") <> ", " <> get("causation_id") <> ", "
             <> get("payload") <> " FROM json_each(?1) ORDER BY key",
-          [Text(events), Text(project.id), Int(shift)],
+          [Text(events), Text(project.id)],
         )
         |> result.map_error(fn(e) { SqlError("events.jsonl: " <> e.message) }),
       )
-      Ok(shift)
+      // A subscription names the event it started after, so it comes after the events.
+      use _ <- result.try(
+        glust_sqlite.execute(
+          tx,
+          "INSERT INTO subscriptions (id, project_id, number, artifact_id, artifact_alias, watch, since_seq, status, reason,"
+            <> " revision, created_by, created_at, updated_at) SELECT " <> get("subscription_id") <> ", ?2, "
+            <> get("number") <> ", " <> get("artifact_id") <> ", " <> get("artifact_alias") <> ", " <> get("watch")
+            <> ", " <> get("since_seq") <> ", " <> get("status") <> ", " <> get("reason") <> ", " <> get("revision")
+            <> ", " <> get("created_by") <> ", " <> get("created_at") <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+          [Text(records("subscriptions.jsonl")), Text(project.id)],
+        )
+        |> result.map_error(fn(e) { SqlError("subscriptions.jsonl: " <> e.message) }),
+      )
+      // Where the subscriptions stopped reading the log.
+      use _ <- result.try(
+        glust_sqlite.execute(
+          tx,
+          "UPDATE counters SET last_subscription_number = (SELECT coalesce(max(number), 0) FROM subscriptions"
+            <> " WHERE project_id = ?1), last_evaluated_seq = ?2"
+            <> " WHERE project_id = ?1",
+          [Text(project.id), Int(compared_through)],
+        ),
+      )
+      Ok(Nil)
     })
   case outcome {
-    Ok(shift) -> Ok(shift)
+    Ok(Nil) -> Ok(Nil)
     Error(SqlError(message)) -> Error(message)
   }
 }

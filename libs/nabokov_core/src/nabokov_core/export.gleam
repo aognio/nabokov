@@ -57,6 +57,8 @@ pub type Summary {
     project_id: String,
     project: String,
     project_created_at: String,
+    /// The last event the subscriptions were compared with (spec §20).
+    compared_through: Int,
     exported_at: String,
     generated_by: String,
     include_private: Bool,
@@ -78,6 +80,7 @@ pub fn manifest(s: Summary) -> Json {
         #("id", JString(s.project_id)),
         #("name", JString(s.project)),
         #("created_at", JString(s.project_created_at)),
+        #("compared_through", JInt(s.compared_through)),
       ]),
     ),
     #("exported_at", JString(s.exported_at)),
@@ -179,6 +182,8 @@ pub type Checked {
     project: String,
     /// None for an export written before the manifest named it.
     project_created_at: Option(String),
+    /// None for an export written before the manifest named it.
+    compared_through: Option(Int),
     format_version: Int,
     include_private: Bool,
     artifacts: List(String),
@@ -228,19 +233,27 @@ fn check_version(
         Ok(JObject(p)) ->
           case list.key_find(p, "id"), list.key_find(p, "name") {
             Ok(JString(id)), Ok(JString(name)) ->
-              Ok(#(id, name, case list.key_find(p, "created_at") {
-                Ok(JString(at)) -> Some(at)
-                _ -> None
-              }))
+              Ok(#(
+                id,
+                name,
+                case list.key_find(p, "created_at") {
+                  Ok(JString(at)) -> Some(at)
+                  _ -> None
+                },
+                case list.key_find(p, "compared_through") {
+                  Ok(JInt(seq)) -> Some(seq)
+                  _ -> None
+                },
+              ))
             _, _ -> Error("manifest.json has no project id and name")
           }
         _ -> Error("manifest.json has no project")
       }
       case project, text("exported_at"), list.key_find(fields, "include_private"), list.key_find(fields, "files") {
-        Ok(#(id, name, created_at)), Ok(_), Ok(JBool(include_private)), Ok(JArray(files)) ->
+        Ok(#(id, name, created_at, compared)), Ok(_), Ok(JBool(include_private)), Ok(JArray(files)) ->
           case list.try_map(files, listed_entry) {
             Error(message) -> Error(message)
-            Ok(entries) -> check_files(#(id, name, created_at), version, include_private, fields, entries, found)
+            Ok(entries) -> check_files(#(id, name, created_at, compared), version, include_private, fields, entries, found)
           }
         Error(message), _, _, _ -> Error(message)
         _, Error(message), _, _ -> Error(message)
@@ -281,7 +294,7 @@ fn expected_path(path: String) -> Bool {
 }
 
 fn check_files(
-  project: #(String, String, Option(String)),
+  project: #(String, String, Option(String), Option(Int)),
   version: Int,
   include_private: Bool,
   fields: List(#(String, Json)),
@@ -319,6 +332,7 @@ fn check_files(
             project_id: project.0,
             project: project.1,
             project_created_at: project.2,
+            compared_through: project.3,
             format_version: version,
             include_private: include_private,
             artifacts: list.map(artifacts, fn(e) { e.path }),

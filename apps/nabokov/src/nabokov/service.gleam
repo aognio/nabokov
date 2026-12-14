@@ -1446,6 +1446,7 @@ pub fn export_project(
     _ -> Error(Refused(dir <> " already exists; export writes a new folder"))
   })
   use everything <- then(store.list_artifacts(db, project.id, "") |> storage)
+  use compared_through <- then(store.evaluated_seq(db, project.id) |> storage)
   let #(private, public) = list.partition(everything, context.is_private)
   let kept = case include_private {
     True -> everything
@@ -1482,6 +1483,7 @@ pub fn export_project(
         project_id: project.id,
         project: project.name,
         project_created_at: project.created_at,
+        compared_through: compared_through,
         exported_at: ctx.now,
         generated_by: generated_by,
         include_private: include_private,
@@ -1510,9 +1512,9 @@ pub fn export_project(
 // Project import (FR-CON-004, N14) ------------------------------------------
 
 /// What an import brought in: the project and how many records of each
-/// export file, and how far the event numbers moved (0 when they were free).
+/// export file.
 pub type ImportSummary {
-  ImportSummary(project: Project, artifacts: Int, entries: List(export.Entry), event_shift: Int)
+  ImportSummary(project: Project, artifacts: Int, entries: List(export.Entry))
 }
 
 /// Read the export folder `dir` and write its project into this database.
@@ -1551,6 +1553,7 @@ pub fn import_project(db: Connection, dir: String, ctx: Context) -> Result(Impor
       case list.any(checked.entries, fn(e) { e.path == file }), read(file) {
         True, Ok(text) -> {
           let lines = list.filter(string.split(text, "\n"), fn(line) { line != "" })
+          use lines <- then(list.try_map(lines, fn(line) { with_derived_columns(file, line) }))
           Ok(store.ImportFile(file, "[" <> string.join(lines, ",") <> "]"))
         }
         True, Error(_) -> Error(Refused(file <> " cannot be read"))
@@ -1559,11 +1562,89 @@ pub fn import_project(db: Connection, dir: String, ctx: Context) -> Result(Impor
     }),
   )
   let project = store.Project(checked.project_id, checked.project, option.unwrap(checked.project_created_at, ctx.now))
-  use shift <- then(
-    store.import_project(db, project, [store.ImportFile("artifacts", json.to_string(json.JArray(artifacts))), ..records])
+  use _ <- then(
+    // An older export does not say how far the subscriptions were compared;
+    // comparing again from the start finds only pairs that are not known.
+    store.import_project(db, project, option.unwrap(checked.compared_through, 0), [
+      store.ImportFile("artifacts", json.to_string(json.JArray(artifacts))),
+      ..records
+    ])
     |> result.map_error(fn(m) { Refused("the export could not be imported, so nothing was written: " <> m) }),
   )
-  Ok(ImportSummary(project, list.length(artifacts), checked.entries, shift))
+  Ok(ImportSummary(project, list.length(artifacts), checked.entries))
+}
+
+/// Add what the database keeps beside a record but the export leaves out
+/// because it follows from the record: folded names for entity search, and
+/// the bounds of a fuzzy date for period filters.
+fn with_derived_columns(file: String, line: String) -> Result(String, Failure) {
+  case file {
+    "entities.jsonl" | "relationships.jsonl" | "statements.jsonl" -> {
+      use record <- then(
+        json_bridge.parse(line) |> result.map_error(fn(m) { Refused(file <> " has a line that is not JSON: " <> m) }),
+      )
+      case record {
+        json.JObject(fields) -> {
+          use fields <- then(case file {
+            "entities.jsonl" -> Ok(folded_names(fields))
+            _ -> period_bounds(file, fields) |> result.map(fn(added) { list.append(fields, added) })
+          })
+          Ok(json.to_string(json.JObject(fields)))
+        }
+        _ -> Error(Refused(file <> " has a line that is not a JSON object"))
+      }
+    }
+    _ -> Ok(line)
+  }
+}
+
+fn folded_names(fields: List(#(String, json.Json))) -> List(#(String, json.Json)) {
+  let name = case list.key_find(fields, "name") {
+    Ok(json.JString(name)) -> name
+    _ -> ""
+  }
+  let fold_value = fn(names) {
+    list.map(names, fn(n) {
+      case n {
+        json.JObject(f) ->
+          case list.key_find(f, "value") {
+            Ok(json.JString(value)) -> json.JObject(list.append(f, [#("folded", json.JString(entity.fold(value)))]))
+            _ -> n
+          }
+        _ -> n
+      }
+    })
+  }
+  let fields =
+    list.map(fields, fn(f) {
+      case f {
+        #("names", json.JArray(names)) -> #("names", json.JArray(fold_value(names)))
+        _ -> f
+      }
+    })
+  list.append(fields, [#("folded", json.JString(entity.fold(name)))])
+}
+
+fn period_bounds(file: String, fields: List(#(String, json.Json))) -> Result(List(#(String, json.Json)), Failure) {
+  let bound = fn(key, start) {
+    case list.key_find(fields, key) {
+      Ok(json.JString(code)) ->
+        case dates.parse(code) {
+          Ok(d) -> {
+            let #(low, high) = dates.bounds(d)
+            Ok(json.JString(case start {
+              True -> low
+              False -> high
+            }))
+          }
+          Error(m) -> Error(Refused(file <> ": " <> key <> " " <> code <> " is not a date: " <> m))
+        }
+      _ -> Ok(json.JNull)
+    }
+  }
+  use low <- then(bound("valid_from", True))
+  use high <- then(bound("valid_to", False))
+  Ok([#("valid_from_low", low), #("valid_to_high", high)])
 }
 
 /// One artifact file as its front matter with the text under "content".

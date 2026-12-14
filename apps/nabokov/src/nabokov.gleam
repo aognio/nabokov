@@ -772,9 +772,9 @@ Commands:
   subscription check   compare the new material now (also runs by itself)
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
-  import DIR       bring an export folder back as a new project; its
-      manifest and hashes are checked first, and ids are kept, so import
-      into a database that does not have the project yet
+  import DIR       bring an export folder back as a project in a new
+      database; its manifest and hashes are checked first, and ids and
+      event numbers are kept
   mcp              serve the database to an AI client over MCP (stdio)
   serve [--port N] [--requests N] [--read-only]
                    web pages on 127.0.0.1 (default port 8080; 0 picks a
@@ -2732,13 +2732,9 @@ fn import_project(db: Connection, dir: String, a: Args) -> Result(String, Failur
         False -> Error(Nil)
       }
     })
-  let shift = case summary.event_shift {
-    0 -> ""
-    n -> "; event numbers moved up by " <> int.to_string(n) <> " because this database already used them"
-  }
   Ok(
     "imported " <> summary.project.name <> " from " <> dir <> ": " <> int.to_string(summary.artifacts)
-    <> " artifacts" <> string.concat(list.map(counts, fn(c) { ", " <> c })) <> shift
+    <> " artifacts" <> string.concat(list.map(counts, fn(c) { ", " <> c }))
     <> ". Run nabokov doctor to check it",
   )
 }

@@ -132,5 +132,15 @@
     "updated_at": {
       "type": "string"
     }
+  },
+  "optionalProperties": {
+    "targets": {
+      "elements": {
+        "type": "string"
+      },
+      "metadata": {
+        "description": "the artifact ids the plan's steps name, for leaving private ones out of an export; written since 2026-12-14, so an older export has none"
+      }
+    }
   }
 }

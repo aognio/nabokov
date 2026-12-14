@@ -29,6 +29,12 @@
           "metadata": {
             "description": "when the project was created; written since 2026-12-14, so an older export has none"
           }
+        },
+        "compared_through": {
+          "type": "int32",
+          "metadata": {
+            "description": "the last event number the subscriptions were compared with; written since 2026-12-14, so an older export has none and the import compares again from the start"
+          }
         }
       }
     },
