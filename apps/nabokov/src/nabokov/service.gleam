@@ -1481,6 +1481,7 @@ pub fn export_project(
       export.Summary(
         project_id: project.id,
         project: project.name,
+        project_created_at: project.created_at,
         exported_at: ctx.now,
         generated_by: generated_by,
         include_private: include_private,

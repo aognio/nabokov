@@ -22,6 +22,14 @@
         "name": {
           "type": "string"
         }
+      },
+      "optionalProperties": {
+        "created_at": {
+          "type": "timestamp",
+          "metadata": {
+            "description": "when the project was created; written since 2026-12-14, so an older export has none"
+          }
+        }
       }
     },
     "exported_at": {

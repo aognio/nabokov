@@ -75,6 +75,14 @@
           "note": {
             "type": "string"
           }
+        },
+        "optionalProperties": {
+          "item_id": {
+            "type": "string",
+            "metadata": {
+              "description": "the item's own id, as composition events name it; written since 2026-12-14, so an older export has none"
+            }
+          }
         }
       }
     }

@@ -2367,7 +2367,7 @@ pub fn export_lines(
         "SELECT json_object('alias', printf('CMP-%06d', c.number), 'id', c.id, 'title', c.title, 'form', c.form,"
         <> " 'notes', c.notes, 'version', c.version, 'created_by', c.created_by, 'created_at', c.created_at,"
         <> " 'updated_at', c.updated_at, 'items', json((SELECT json_group_array(json(item)) FROM"
-        <> " (SELECT json_object('position', i.position, 'artifact', " <> alias_of("i.artifact_id") <> ","
+        <> " (SELECT json_object('item_id', i.id, 'position', i.position, 'artifact', " <> alias_of("i.artifact_id") <> ","
         <> " 'artifact_id', i.artifact_id, 'composition', (SELECT printf('CMP-%06d', h.number) FROM compositions h"
         <> " WHERE h.id = i.child_id), 'composition_id', i.child_id, 'pinned_revision', i.pinned_revision,"
         <> " 'note', i.note) AS item"

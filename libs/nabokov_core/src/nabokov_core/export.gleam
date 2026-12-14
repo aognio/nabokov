@@ -4,6 +4,8 @@
 //// names and text. Documented in docs/src/nabokov/export-format.md.
 
 import gleam/int
+import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/list
 import gleam/string
 import nabokov_core/artifact.{type Artifact}
@@ -54,6 +56,7 @@ pub type Summary {
   Summary(
     project_id: String,
     project: String,
+    project_created_at: String,
     exported_at: String,
     generated_by: String,
     include_private: Bool,
@@ -69,7 +72,14 @@ pub fn manifest(s: Summary) -> Json {
   JObject([
     #("format", JString(format)),
     #("format_version", JInt(format_version)),
-    #("project", JObject([#("id", JString(s.project_id)), #("name", JString(s.project))])),
+    #(
+      "project",
+      JObject([
+        #("id", JString(s.project_id)),
+        #("name", JString(s.project)),
+        #("created_at", JString(s.project_created_at)),
+      ]),
+    ),
     #("exported_at", JString(s.exported_at)),
     #("generated_by", JString(s.generated_by)),
     #("include_private", JBool(s.include_private)),
@@ -167,6 +177,8 @@ pub type Checked {
   Checked(
     project_id: String,
     project: String,
+    /// None for an export written before the manifest named it.
+    project_created_at: Option(String),
     format_version: Int,
     include_private: Bool,
     artifacts: List(String),
@@ -215,16 +227,20 @@ fn check_version(
       let project = case list.key_find(fields, "project") {
         Ok(JObject(p)) ->
           case list.key_find(p, "id"), list.key_find(p, "name") {
-            Ok(JString(id)), Ok(JString(name)) -> Ok(#(id, name))
+            Ok(JString(id)), Ok(JString(name)) ->
+              Ok(#(id, name, case list.key_find(p, "created_at") {
+                Ok(JString(at)) -> Some(at)
+                _ -> None
+              }))
             _, _ -> Error("manifest.json has no project id and name")
           }
         _ -> Error("manifest.json has no project")
       }
       case project, text("exported_at"), list.key_find(fields, "include_private"), list.key_find(fields, "files") {
-        Ok(#(id, name)), Ok(_), Ok(JBool(include_private)), Ok(JArray(files)) ->
+        Ok(#(id, name, created_at)), Ok(_), Ok(JBool(include_private)), Ok(JArray(files)) ->
           case list.try_map(files, listed_entry) {
             Error(message) -> Error(message)
-            Ok(entries) -> check_files(id, name, version, include_private, fields, entries, found)
+            Ok(entries) -> check_files(#(id, name, created_at), version, include_private, fields, entries, found)
           }
         Error(message), _, _, _ -> Error(message)
         _, Error(message), _, _ -> Error(message)
@@ -265,8 +281,7 @@ fn expected_path(path: String) -> Bool {
 }
 
 fn check_files(
-  id: String,
-  name: String,
+  project: #(String, String, Option(String)),
   version: Int,
   include_private: Bool,
   fields: List(#(String, Json)),
@@ -301,8 +316,9 @@ fn check_files(
         Error(message) -> Error(message)
         Ok(Nil) ->
           Ok(Checked(
-            project_id: id,
-            project: name,
+            project_id: project.0,
+            project: project.1,
+            project_created_at: project.2,
             format_version: version,
             include_private: include_private,
             artifacts: list.map(artifacts, fn(e) { e.path }),
@@ -319,5 +335,46 @@ pub fn records_in(path: String, text: String) -> Int {
   case string.ends_with(path, ".md") {
     True -> 1
     False -> list.length(list.filter(string.split(text, "\n"), fn(line) { line != "" }))
+  }
+}
+
+/// Split `artifacts/ALIAS.md` into its front matter, as `key` and the JSON
+/// text of its value, and the text below it. The inverse of
+/// `artifact_markdown`; the values are parsed by the caller.
+pub fn split_artifact(path: String, text: String) -> Result(#(List(#(String, String)), String), String) {
+  case string.split_once(text, "---\n") {
+    Ok(#("", rest)) ->
+      case string.split_once(rest, "\n---\n\n") {
+        Ok(#(head, body)) ->
+          list.try_map(string.split(head, "\n"), fn(line) {
+            case string.split_once(line, ": ") {
+              Ok(#(key, value)) if key != "" -> Ok(#(key, value))
+              _ -> Error(path <> ": a front matter line is not `key: value`: " <> line)
+            }
+          })
+          |> result.map(fn(fields) { #(fields, body) })
+        Error(Nil) -> Error(path <> ": the front matter does not end with a --- line and an empty line")
+      }
+    _ -> Error(path <> ": the file does not start with front matter (a --- line)")
+  }
+}
+
+/// The artifact's own text from the text below its front matter. The
+/// export adds a final newline when the text had none, so the one that
+/// matches `content_hash` is kept. `hash` is the app's SHA-256.
+pub fn artifact_content(
+  path: String,
+  body: String,
+  content_hash: String,
+  hash: fn(String) -> String,
+) -> Result(String, String) {
+  let without_newline = case string.ends_with(body, "\n") {
+    True -> string.drop_end(body, 1)
+    False -> body
+  }
+  case hash(body) == content_hash, hash(without_newline) == content_hash {
+    True, _ -> Ok(body)
+    _, True -> Ok(without_newline)
+    False, False -> Error(path <> ": the text does not match its content_hash")
   }
 }

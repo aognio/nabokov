@@ -40,7 +40,7 @@ pub fn artifact_file_has_front_matter_then_text_test() {
 
 pub fn manifest_lists_every_file_with_its_hash_test() {
   let s =
-    Summary("p1", "Lamp", "2026-12-11T12:00:00Z", "nabokov 0.1.0", False, 2, 5, [
+    Summary("p1", "Lamp", "2026-12-01T09:00:00Z", "2026-12-11T12:00:00Z", "nabokov 0.1.0", False, 2, 5, [
       Entry("events.jsonl", 9, "abc"),
       Entry("artifacts/SCN-000002.md", 1, "def"),
     ])
@@ -161,4 +161,32 @@ pub fn a_manifest_cannot_name_files_outside_the_export_test() {
   let assert 1 = export.records_in("artifacts/SCN-000001.md", "---\na\n---\n\nb\n")
   let assert 2 = export.records_in("links.jsonl", "{}\n{}\n")
   let assert 0 = export.records_in("links.jsonl", "")
+}
+
+// A stand-in for SHA-256: the tests only need different texts to differ.
+fn fake_hash(text: String) -> String {
+  "len" <> string.inspect(string.length(text)) <> ":" <> text
+}
+
+pub fn an_artifact_file_splits_back_into_front_matter_and_text_test() {
+  let a = scene("The lamp fails.\n---\nGulls.")
+  let assert Ok(#(fields, body)) = export.split_artifact("artifacts/SCN-000002.md", export.artifact_markdown(a))
+  let assert Ok("\"a1\"") = list.key_find(fields, "id")
+  let assert Ok("\"Dusk \\\"at sea\\\"\"") = list.key_find(fields, "title")
+  let assert Error(Nil) = list.key_find(fields, "content")
+  // The export added a final newline; the hash says it was not there.
+  let assert Ok("The lamp fails.\n---\nGulls.") =
+    export.artifact_content("x.md", body, fake_hash("The lamp fails.\n---\nGulls."), fake_hash)
+  let assert Ok("Ends.\n") = export.artifact_content("x.md", "Ends.\n", fake_hash("Ends.\n"), fake_hash)
+  let assert Error("x.md: the text does not match its content_hash") =
+    export.artifact_content("x.md", "Changed.\n", fake_hash("Ends.\n"), fake_hash)
+}
+
+pub fn a_file_without_front_matter_is_refused_test() {
+  let assert Error("a.md: the file does not start with front matter (a --- line)") =
+    export.split_artifact("a.md", "Just text.\n")
+  let assert Error("a.md: the front matter does not end with a --- line and an empty line") =
+    export.split_artifact("a.md", "---\nid: \"a1\"\nText.\n")
+  let assert Error("a.md: a front matter line is not `key: value`: oops") =
+    export.split_artifact("a.md", "---\nid: \"a1\"\noops\n---\n\nText.\n")
 }
