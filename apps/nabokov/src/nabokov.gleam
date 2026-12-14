@@ -363,7 +363,20 @@ fn run(a: Args) -> Result(String, Failure) {
     ["policy", "revoke", reference] -> with_project(a, fn(db, project) { revoke_policy(db, project, reference, a) })
     ["init"] ->
       with_db(a, fn(db) {
-        Ok("database ready: " <> db_path(a) <> " (schema version " <> int.to_string(store.schema_version(db)) <> ")")
+        let ready =
+          "database ready: " <> db_path(a) <> " (schema version " <> int.to_string(store.schema_version(db)) <> ")"
+        // FR-PRJ-003: a new database gets a project, so `add` works at once.
+        case service.list_projects(db) {
+          Ok([]) ->
+            case service.create_project(db, default_project) {
+              Ok(project) ->
+                Ok(ready <> "\ncreated the project " <> project.name
+                  <> "; commands use it while it is the only project")
+              Error(failure) -> Error(failure)
+            }
+          Ok(_) -> Ok(ready)
+          Error(failure) -> Error(failure)
+        }
       })
     ["project", "create", name] -> with_db(a, fn(db) { create_project(db, name) })
     ["project", "list"] -> with_db(a, fn(db) { list_projects(db, a) })
@@ -795,7 +808,9 @@ Commands:
   version          help
 
 Options: --db FILE (or NABOKOV_DB; default nabokov.db),
-         --project NAME (or NABOKOV_PROJECT), --as author|agent:NAME, --json
+         --project NAME (or NABOKOV_PROJECT; not needed while the database
+         has one project, and init makes one, My novel),
+         --as author|agent:NAME, --json
 REF is a number (184), an alias (SCN-000184) or a machine id."
 }
 
@@ -1106,7 +1121,21 @@ fn with_project(
     Error(_) -> process.get_env("NABOKOV_PROJECT")
   }
   case name {
-    Error(_) -> Error(Usage("say which project with --project NAME or NABOKOV_PROJECT"))
+    // FR-PRJ-004: without a name, the only project is the default.
+    Error(_) ->
+      with_db(a, fn(db) {
+        case service.list_projects(db) {
+          Error(failure) -> Error(failure)
+          Ok([project]) -> body(db, project)
+          Ok([]) ->
+            Error(Usage("this database has no project yet; run nabokov init, or nabokov project create NAME"))
+          Ok(projects) ->
+            Error(Usage(
+              "say which project with --project NAME or NABOKOV_PROJECT; this database has "
+              <> string.join(list.map(projects, fn(p) { p.name }), ", "),
+            ))
+        }
+      })
     Ok(name) ->
       with_db(a, fn(db) {
         case service.find_project(db, name) {
@@ -1116,6 +1145,9 @@ fn with_project(
       })
   }
 }
+
+/// The project `init` makes in a new database (FR-PRJ-003).
+const default_project = "My novel"
 
 fn context(a: Args) -> Context {
   service.context(kinds.parse_actor(args.flag_or(a, "as", "author")))

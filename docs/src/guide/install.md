@@ -68,12 +68,15 @@ builds from clean with no network.
 ## 4. First use
 
 ```sh
-export NABOKOV_DB=~/novel.db NABOKOV_PROJECT=Lighthouse
-nabokov init
-nabokov project create Lighthouse
+export NABOKOV_DB=~/novel.db
+nabokov init        # makes the database and a first project, My novel
 nabokov add --kind idea --title "The keeper's ledger" --content "The keeper writes the weather in a ledger nobody reads."
 nabokov search ledger
 ```
+
+While the database has one project, commands use it. Once you make a
+second one (`nabokov project create Lighthouse`), name the project with
+`--project NAME` or `NABOKOV_PROJECT`.
 
 `nabokov help` lists every command. [The program](../nabokov/app.md) has a
 longer tour, and [The MCP server](../nabokov/mcp.md) shows how to connect an

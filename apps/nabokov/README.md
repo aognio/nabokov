@@ -17,8 +17,8 @@ Try it (synthetic text only):
 
 ```sh
 bash tools/build.sh   # prints where the program is; put it on your PATH
-export NABOKOV_DB=/tmp/demo.db NABOKOV_PROJECT=Demo
-nabokov init && nabokov project create Demo
+export NABOKOV_DB=/tmp/demo.db
+nabokov init   # also makes a first project, used while it is the only one
 nabokov add --kind idea --title "The lighthouse keeper" --content "A keeper who collects lost letters." --tag theme:loss
 nabokov classify 1 scene_draft
 nabokov canon SCN-000001 approved --reason "keep it"

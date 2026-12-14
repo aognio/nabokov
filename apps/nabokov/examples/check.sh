@@ -21,6 +21,18 @@ check "version" "$("$n" version)" "nabokov 0.1.0"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
 check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 29"
+# FR-PRJ-003, FR-PRJ-004 (N15.1): init makes a project in a new database, and
+# a command without a project name uses it while it is the only one.
+check "init makes a first project" "$(env -u NABOKOV_PROJECT "$n" init --db "$tmp/first.db" | sed -n 2p)" \
+  "created the project My novel; commands use it while it is the only project"
+check "add needs no project name at first" \
+  "$(echo 'A first line.' | env -u NABOKOV_PROJECT "$n" add --kind idea --title First --db "$tmp/first.db" | head -1)" "IDE-000001  First"
+check "init again makes no second project" "$("$n" init --db "$tmp/first.db" >/dev/null; "$n" project list --db "$tmp/first.db" | wc -l)" 1
+"$n" project create Second --db "$tmp/first.db" >/dev/null
+check "with two projects a name is needed" "$(env -u NABOKOV_PROJECT "$n" list --db "$tmp/first.db" 2>&1 | head -1)" \
+  "nabokov: say which project with --project NAME or NABOKOV_PROJECT; this database has My novel, Second"
+check "with no project the message says how to make one" "$(env -u NABOKOV_PROJECT "$n" list --db "$tmp/empty.db" 2>&1 | head -1)" \
+  "nabokov: this database has no project yet; run nabokov init, or nabokov project create NAME"
 # NFR-010: the schema page in the book is made from a fresh database, so it
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
@@ -1709,7 +1721,12 @@ import sqlite3, sys
 a, b = sqlite3.connect(sys.argv[1]), sqlite3.connect(sys.argv[2])
 tables = [r[0] for r in a.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
           " AND name NOT LIKE '%search%' AND name NOT IN ('schema_migrations', 'embeddings')")]
-rows = lambda db, t: db.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall()
+pid = a.execute("SELECT id FROM projects WHERE name = 'Samples'").fetchone()[0]
+def rows(db, t):
+    # Only the Samples project: init also made My novel in the original.
+    cols = [c[1] for c in db.execute(f"PRAGMA table_info({t})")]
+    where = " WHERE id = ?" if t == "projects" else " WHERE project_id = ?" if "project_id" in cols else ""
+    return db.execute(f"SELECT * FROM {t}{where} ORDER BY 1, 2", (pid,) if where else ()).fetchall()
 print(len(tables) > 25, [t for t in tables if rows(a, t) != rows(b, t)])
 PY
 )" "True []"
