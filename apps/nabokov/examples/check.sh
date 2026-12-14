@@ -202,6 +202,10 @@ check "same details is no change" "$("$n" set "$dn" --importance essential 2>&1 
 check "empty value clears" "$("$n" set "$dn" --subtype "" | sed -n 4p | cut -d, -f1)" "importance: essential"
 check "bad importance is a usage error" "$(code "$n" set "$dn" --importance huge)" 2
 check "bad language refused" "$(code "$n" set "$dn" --language english)" 1
+# FR-SRCH-006: a refused capture leaves nothing in the search index.
+check "a refused capture is not searchable" \
+  "$(code "$n" add --kind idea --title Lost --language english --content "Zyxwvut quokka paragraph."; "$n" search quokka)" "1
+no artifacts"
 check "metadata must be an object" "$("$n" set "$dn" --metadata '[1]' 2>&1 >/dev/null)" \
   'nabokov: custom metadata must be a JSON object, like {"pov": "Vera"}'
 check "broken JSON is a usage error" "$(code "$n" set "$dn" --metadata '{pov')" 2
