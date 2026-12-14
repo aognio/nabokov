@@ -1,0 +1,10 @@
+1.0 3C00
+-2.5 C100
+0.0999755859375 2E66
+65504.0 7BFF
+1.1920928955078125e-7 0002
+one and a half
+0.25
+no finite float
+no finite float
+#(258, 1.5)

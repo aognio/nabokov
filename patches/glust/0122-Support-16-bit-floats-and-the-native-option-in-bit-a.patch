@@ -1,0 +1,211 @@
+From bc4a9e3279c176562cd0041e1992901d7a002c05 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 00:00:42 +0000
+Subject: [PATCH] Support 16-bit floats and the native option in bit arrays
+
+float-size(16) segments were refused. Building rounds to the nearest
+16-bit float, ties to even, and stops when the value is too large, as
+Erlang raises badarg; reading refuses the infinities and NaN, and a float
+literal in a 16-bit pattern is compared after the same rounding. native
+is the byte order of the machine Glust builds for.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-codegen/src/typed.rs        | 42 +++++++++++---
+ crates/glust-stdlib/src/gleam_inspect.rs | 71 ++++++++++++++++++++++++
+ 2 files changed, 105 insertions(+), 8 deletions(-)
+
+diff --git a/crates/glust-codegen/src/typed.rs b/crates/glust-codegen/src/typed.rs
+index 18c887b..29380bf 100644
+--- a/crates/glust-codegen/src/typed.rs
++++ b/crates/glust-codegen/src/typed.rs
+@@ -208,7 +208,7 @@ fn generate_typed_module_inner(
+         out.push_line_indented("let (head, rest) = bytes.split_at_checked(size)?;".to_string());
+         out.push_line_indented("let mut head = head.to_vec();".to_string());
+         out.push_line_indented("if little { head.reverse(); }".to_string());
+-        out.push_line_indented("let value = if size == 4 { f32::from_be_bytes(head.try_into().ok()?) as f64 } else { f64::from_be_bytes(head.try_into().ok()?) };".to_string());
++        out.push_line_indented("let value = match size { 2 => crate::gleam_inspect::f16_value(u16::from_be_bytes(head.try_into().ok()?)), 4 => f32::from_be_bytes(head.try_into().ok()?) as f64, _ => f64::from_be_bytes(head.try_into().ok()?) };".to_string());
+         out.push_line_indented("value.is_finite().then_some((value, rest))".to_string());
+         out.push_line("}");
+     }
+@@ -3780,10 +3780,10 @@ impl<'a> PatternRender<'a> {
+                     Pattern::Float { value, .. } => {
+                         let binder = format!("__fll{}", self.counter);
+                         self.counter += 1;
+-                        let literal = if bytes == 4 {
+-                            format!("(({value}) as f32 as f64)")
+-                        } else {
+-                            format!("({value})")
++                        let literal = match bytes {
++                            2 => format!("crate::gleam_inspect::f16_bits({value}).map_or(f64::NAN, crate::gleam_inspect::f16_value)"),
++                            4 => format!("(({value}) as f32 as f64)"),
++                            _ => format!("({value})"),
+                         };
+                         self.guards.push(format!("{binder} == {literal}"));
+                         binder
+@@ -5662,6 +5662,20 @@ mod tests {
+         assert!(code.contains("__bytes_split(__vsr1, (*std::borrow::Borrow::<i64>::borrow(&n) * 2i64) - 1i64)"), "{code}");
+     }
+ 
++    /// G0.18: 16-bit float segments and the `native` option were refused.
++    #[test]
++    fn sixteen_bit_floats_and_native_segments() {
++        let code = compile(
++            "pub fn f(x: Float) -> BitArray {\n  <<x:float-size(16), 1:size(16)-native>>\n}\n\npub fn g(b: BitArray) -> Float {\n  case b {\n    <<y:float-size(16)-little, _:bytes>> -> y\n    _ -> 0.0\n  }\n}\n",
++        );
++        assert!(code.contains("crate::gleam_inspect::f16_bits((x) as f64)"), "{code}");
++        assert!(code.contains("__float_split(__flr"), "{code}");
++        assert!(code.contains(", 2, true)"), "{code}");
++        assert!(code.contains("2 => crate::gleam_inspect::f16_value("), "{code}");
++        let native = if cfg!(target_endian = "little") { "to_le_bytes())[..2]" } else { "to_be_bytes())[6..]" };
++        assert!(code.contains(native), "{code}");
++    }
++
+     /// G0.18: a float literal in a bit array pattern was refused. It
+     /// matches through a guard; at 32 bits the literal is first rounded to
+     /// 32 bits, as Erlang builds the literal's bytes at the segment's size.
+@@ -6090,7 +6104,12 @@ fn bit_segment_kind<V>(
+         _ => {}
+     }
+     // `utf16` and `utf32` take only an endianness (the Gleam typer checks).
+-    let little = options.iter().any(|o| matches!(o, BitArrayOption::Little { .. }));
++    // `native` is the endianness of the machine that runs the program;
++    // Glust builds for the machine it runs on.
++    let native_little = cfg!(target_endian = "little");
++    let little = options.iter().any(|o| {
++        matches!(o, BitArrayOption::Little { .. }) || (native_little && matches!(o, BitArrayOption::Native { .. }))
++    });
+     for option in options {
+         match option {
+             BitArrayOption::Utf16 { .. } => return Ok(BitSegment::Utf16Or32 { wide: false, little }),
+@@ -6107,7 +6126,7 @@ fn bit_segment_kind<V>(
+     let unsupported = || {
+         anyhow::anyhow!(
+             "bit array segments with a size that is not a constant whole number of bytes \
+-             (up to 64 bits), 16-bit floats, or the native option, are not supported yet"
++             (up to 64 bits) are not supported yet"
+         )
+     };
+     let (mut size, mut unit, mut little, mut signed) = (8i64, 1i64, false, false);
+@@ -6120,6 +6139,7 @@ fn bit_segment_kind<V>(
+             BitArrayOption::Float { .. } => {}
+             BitArrayOption::Int { .. } | BitArrayOption::Big { .. } | BitArrayOption::Unsigned { .. } => {}
+             BitArrayOption::Little { .. } => little = true,
++            BitArrayOption::Native { .. } => little = native_little,
+             BitArrayOption::Signed { .. } => signed = true,
+             BitArrayOption::Size { value, .. } => size = size_of(value).ok_or_else(unsupported)?,
+             BitArrayOption::Unit { value, .. } => unit = i64::from(*value),
+@@ -6133,7 +6153,7 @@ fn bit_segment_kind<V>(
+     let bytes = (bits / 8) as usize;
+     if float {
+         return match bytes {
+-            4 | 8 => Ok(BitSegment::Float { bytes, little }),
++            2 | 4 | 8 => Ok(BitSegment::Float { bytes, little }),
+             _ => Err(unsupported()),
+         };
+     }
+@@ -6207,6 +6227,12 @@ fn render_bit_array(parts: &[(String, BitSegment)]) -> String {
+                 });
+             }
+             // A 32-bit float that does not fit is an error on Erlang.
++            BitSegment::Float { bytes: 2, little } => {
++                let order = if *little { "le" } else { "be" };
++                out.push_str(&format!(
++                    "{{ let __h = crate::gleam_inspect::f16_bits(({value}) as f64).unwrap_or_else(|| panic!(\"the float does not fit a 16 bit segment\")); __bits.extend_from_slice(&__h.to_{order}_bytes()); }} "
++                ));
++            }
+             BitSegment::Float { bytes, little } => {
+                 let (ty, order) = (if *bytes == 4 { "f32" } else { "f64" }, if *little { "le" } else { "be" });
+                 out.push_str(&format!(
+diff --git a/crates/glust-stdlib/src/gleam_inspect.rs b/crates/glust-stdlib/src/gleam_inspect.rs
+index 4ac3cd5..6bf0f62 100644
+--- a/crates/glust-stdlib/src/gleam_inspect.rs
++++ b/crates/glust-stdlib/src/gleam_inspect.rs
+@@ -155,6 +155,50 @@ pub fn crashed() -> bool {
+     CRASHED.load(std::sync::atomic::Ordering::SeqCst)
+ }
+ 
++/// The 16-bit float (IEEE 754 binary16) nearest to `x`, rounding ties to
++/// even, for a `float-size(16)` bit array segment; `None` when `x` is too
++/// large for 16 bits (Erlang raises `badarg` there).
++pub fn f16_bits(x: f64) -> Option<u16> {
++    if !x.is_finite() {
++        return None;
++    }
++    let sign: u16 = if x.is_sign_negative() { 0x8000 } else { 0 };
++    let a = x.abs();
++    if a == 0.0 {
++        return Some(sign);
++    }
++    // 65504 is the largest 16-bit float; from 65520 up, rounding gives inf.
++    if a >= 65520.0 {
++        return None;
++    }
++    if a < 6.103_515_625e-5 {
++        // Below the smallest normal (2^-14): a count of 2^-24 steps. A count
++        // of 1024 is the smallest normal's bits, which is right.
++        return Some(sign | (a * 16_777_216.0).round_ties_even() as u16);
++    }
++    let mut exponent = ((a.to_bits() >> 52) & 0x7ff) as i32 - 1023;
++    let mut fraction = ((a / 2f64.powi(exponent) - 1.0) * 1024.0).round_ties_even() as u16;
++    if fraction == 1024 {
++        exponent += 1;
++        fraction = 0;
++    }
++    Some(sign | (((exponent + 15) as u16) << 10) | fraction)
++}
++
++/// The value of a 16-bit float; infinities and NaN come back as they are,
++/// so a reader can refuse them as Erlang does.
++pub fn f16_value(bits: u16) -> f64 {
++    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
++    let exponent = i32::from((bits >> 10) & 0x1f);
++    let fraction = f64::from(bits & 0x3ff);
++    match exponent {
++        0 => sign * fraction * 2f64.powi(-24),
++        31 if fraction == 0.0 => sign * f64::INFINITY,
++        31 => f64::NAN,
++        _ => sign * (1.0 + fraction / 1024.0) * 2f64.powi(exponent - 15),
++    }
++}
++
+ pub fn bool(value: bool) -> String {
+     if value { "True" } else { "False" }.to_string()
+ }
+@@ -401,6 +445,33 @@ mod crash_tests {
+         assert_eq!(default_message("todo"), "`todo` expression evaluated. This code has not yet been implemented.");
+     }
+ 
++    /// G0.18: 16-bit floats in bit arrays.
++    #[test]
++    fn sixteen_bit_floats_round_and_read_back() {
++        for (x, bits) in [
++            (1.0, 0x3c00u16),
++            (-2.0, 0xc000),
++            (0.5, 0x3800),
++            (65504.0, 0x7bff),
++            (0.1, 0x2e66),
++            (1.0e-7, 0x0002),
++            (6.0e-8, 0x0001),
++            (0.0, 0x0000),
++            (1.0 + 1.0 / 2048.0, 0x3c00), // a tie rounds to even
++            (1.0 + 3.0 / 2048.0, 0x3c02),
++        ] {
++            assert_eq!(f16_bits(x), Some(bits), "{x}");
++        }
++        assert_eq!(f16_bits(65520.0), None);
++        assert_eq!(f16_bits(1.0e10), None);
++        assert_eq!(f16_value(0x3c00), 1.0);
++        assert_eq!(f16_value(0x2e66), 0.0999755859375);
++        assert_eq!(f16_value(0x0001), 2f64.powi(-24));
++        assert_eq!(f16_value(0x7bff), 65504.0);
++        assert!(f16_value(0x7c00).is_infinite());
++        assert!(f16_value(0x7e00).is_nan());
++    }
++
+     /// G0.100: a Float operator's overflow is `badarith` on Erlang, which
+     /// `gleam run` reports as an error outside Gleam, the operator's frame
+     /// first.
+-- 
+2.43.0
+
