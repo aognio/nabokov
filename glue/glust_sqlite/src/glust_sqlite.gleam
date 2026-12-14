@@ -125,3 +125,20 @@ fn wrap(result: Result(a, String)) -> Result(a, SqlError) {
     Error(message) -> Error(SqlError(message))
   }
 }
+
+/// The version of the SQLite library this program was built with, such as
+/// `3.50.2`, asked of a private in-memory database.
+pub fn library_version() -> Result(String, SqlError) {
+  case open(":memory:") {
+    Error(error) -> Error(error)
+    Ok(connection) -> {
+      let answer = query(connection, "SELECT sqlite_version()", [])
+      let _ = close(connection)
+      case answer {
+        Ok([[Text(version)]]) -> Ok(version)
+        Ok(_) -> Error(SqlError("sqlite_version() gave no text"))
+        Error(error) -> Error(error)
+      }
+    }
+  }
+}

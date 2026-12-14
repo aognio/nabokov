@@ -1,0 +1,113 @@
+From 78e6250d933bb664e1b42f571d228cc0340c41f1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 01:16:12 +0000
+Subject: [PATCH] glust --version, and GLUST_VERSION in every generated crate
+
+Glust had no way to say which version it is, so a program could not
+report the Glust that built it. glust --version now prints the crate
+version and, when built from a git checkout, the commit; the same text
+is written into each generated lib.rs as crate::GLUST_VERSION, for a
+port to read.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/glust-cli/build.rs            | 27 +++++++++++++++++++++++++++
+ crates/glust-cli/src/main.rs         |  8 +++++++-
+ crates/glust-cli/tests/glust_test.rs | 24 ++++++++++++++++++++++++
+ 3 files changed, 58 insertions(+), 1 deletion(-)
+ create mode 100644 crates/glust-cli/build.rs
+
+diff --git a/crates/glust-cli/build.rs b/crates/glust-cli/build.rs
+new file mode 100644
+index 0000000..a0dd279
+--- /dev/null
++++ b/crates/glust-cli/build.rs
+@@ -0,0 +1,27 @@
++//! Records which Glust built a program: the crate version and, when built
++//! from a git checkout, the commit. Without git the version stands alone.
++//! Changes not yet committed are not marked: cargo reruns this script only
++//! when the commit changes.
++use std::process::Command;
++
++fn main() {
++    let git = |args: &[&str]| {
++        Command::new("git")
++            .args(args)
++            .output()
++            .ok()
++            .filter(|out| out.status.success())
++            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
++    };
++    let commit = git(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_default();
++    let version = if commit.is_empty() {
++        env!("CARGO_PKG_VERSION").to_string()
++    } else {
++        format!("{} ({commit})", env!("CARGO_PKG_VERSION"))
++    };
++    println!("cargo:rustc-env=GLUST_VERSION={version}");
++    if let Some(dir) = git(&["rev-parse", "--git-dir"]) {
++        println!("cargo:rerun-if-changed={dir}/HEAD");
++        println!("cargo:rerun-if-changed={dir}/refs/heads");
++    }
++}
+diff --git a/crates/glust-cli/src/main.rs b/crates/glust-cli/src/main.rs
+index c87e6fe..7c903d7 100644
+--- a/crates/glust-cli/src/main.rs
++++ b/crates/glust-cli/src/main.rs
+@@ -13,6 +13,7 @@ use tracing::info;
+ #[derive(Parser)]
+ #[command(name = "glust")]
+ #[command(about = "Gleam transpiler to native targets")]
++#[command(version = env!("GLUST_VERSION"))]
+ struct Cli {
+     #[command(subcommand)]
+     command: Commands,
+@@ -170,7 +171,12 @@ fn build_package(root: &Path, mode: Mode) -> Result<()> {
+ 
+     // One Rust module per Gleam module, plus a `lib.rs` declaring them all.
+     // Stdlib modules are copied in as hand-written Rust implementations.
+-    let mut lib = String::new();
++    // `crate::GLUST_VERSION` says which Glust made the program, so a port
++    // can report it (Nabokov's `version` does).
++    let mut lib = format!(
++        "/// The Glust that generated this crate.\npub const GLUST_VERSION: &str = {:?};\n",
++        env!("GLUST_VERSION")
++    );
+     let config = merged_config(&root, &packages)?;
+     // `[ffi.mappings.<ext>] module = "ports_x"` routes wrappers that call
+     // `ext::*` to the local port module instead (`crate::ports_x::*`).
+diff --git a/crates/glust-cli/tests/glust_test.rs b/crates/glust-cli/tests/glust_test.rs
+index 1d54684..0c8bd98 100644
+--- a/crates/glust-cli/tests/glust_test.rs
++++ b/crates/glust-cli/tests/glust_test.rs
+@@ -700,3 +700,27 @@ fn a_debug_build_says_it_only_checks() {
+     assert!(log.contains("no binary was built"), "{log}");
+     assert!(!log.contains("cargo debug"), "{log}");
+ }
++
++/// `glust --version` says which Glust this is, and every generated crate
++/// carries the same text as `crate::GLUST_VERSION`, so a program can report
++/// the Glust that built it (Nabokov's `version` command does).
++#[test]
++fn the_version_is_printed_and_written_into_the_generated_crate() {
++    let output = Command::new(env!("CARGO_BIN_EXE_glust")).arg("--version").output().expect("run glust");
++    let printed = String::from_utf8_lossy(&output.stdout).trim().to_string();
++    assert!(output.status.success(), "{printed}");
++    let version = printed.strip_prefix("glust ").expect("starts with glust");
++    assert!(version.starts_with(env!("CARGO_PKG_VERSION")), "{version}");
++
++    let work = copy_fixture("testing");
++    let project = work.path().join("testing");
++    let output = Command::new(env!("CARGO_BIN_EXE_glust"))
++        .args(["build", "--path"])
++        .arg(&project)
++        .env("GLUST_BUILD_DIR", work.path().join("build"))
++        .output()
++        .expect("run glust");
++    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
++    let lib = std::fs::read_to_string(work.path().join("build/src/lib.rs")).unwrap();
++    assert!(lib.contains(&format!("pub const GLUST_VERSION: &str = {version:?};")), "{lib}");
++}
+-- 
+2.43.0
+

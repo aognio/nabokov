@@ -9,12 +9,13 @@ never call a crate themselves.
 | Package | Need | Crate | State |
 |---|---|---|---|
 | `glust_json` | Encode and decode JSON | serde_json | done, 8 tests |
-| `glust_sqlite` | SQLite with transactions and full-text search | rusqlite (bundled) | done, 9 tests |
+| `glust_sqlite` | SQLite with transactions and full-text search | rusqlite (bundled) | done, 12 tests |
 | `glust_fs` | Files, stdin, arguments, environment, exit codes | Rust std | done, 9 tests + 6 checks |
 | `glust_time` | Current time, RFC 3339 text | Rust std | done, 6 tests |
 | `glust_uuid` | UUIDv7 ids that sort by time | uuid | done, 4 tests |
 | `glust_hash` | SHA-256 of text and bytes; random keys | sha2, Rust std | done, 4 tests |
 | `glust_http` | A small HTTP/1.1 server on localhost (spike for the web interface) | Rust std | spike, 16 tests + 8 checks |
+| `glust_build` | The version of the Glust that built the program | none (reads `GLUST_VERSION`) | done, 1 test |
 
 Each package has its own `gleam.toml`, `glust.toml`, `src/`, `ports/`,
 `test/` and README. Apps depend on them by path:

@@ -7,6 +7,7 @@ import gleam/list
 import gleam/result
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import glust_build
 import glust_fs
 import glust_fs/process
 import glust_hash
@@ -60,6 +61,16 @@ import nabokov_core/text
 
 pub const version = "0.1.0"
 
+/// What `nabokov version` prints: this program, the Glust that built it and
+/// the SQLite inside it (FR-CLI-007), one per line.
+fn version_lines() -> String {
+  let sqlite = case glust_sqlite.library_version() {
+    Ok(number) -> number
+    Error(_) -> "unknown"
+  }
+  "nabokov " <> version <> "\nglust " <> glust_build.glust_version() <> "\nsqlite " <> sqlite
+}
+
 pub fn main() {
   let code = case args.parse(process.arguments()) {
     Error(message) -> report(Usage(message))
@@ -101,7 +112,7 @@ fn run(a: Args) -> Result(String, Failure) {
     // `nabokov artifact add` is the long form of `nabokov add`.
     ["artifact", ..rest] -> run(args.Args(..a, words: rest))
     [] | ["help"] -> Ok(help())
-    ["version"] -> Ok("nabokov " <> version)
+    ["version"] -> Ok(version_lines())
     ["action", "list"] -> list_actions(a)
     ["action", "show", name] -> show_action(name, a)
     ["action", "propose", name] -> with_project(a, fn(db, project) { propose_action(db, project, name, a) })

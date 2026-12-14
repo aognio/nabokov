@@ -17,7 +17,10 @@ fail=0
 check() { if [ "$2" == "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$3], got [$2]"; fail=1; fi; }
 code() { "$@" >/dev/null 2>&1; echo $?; }
 
-check "version" "$("$n" version)" "nabokov 0.1.0"
+# FR-CLI-007 (N15.2): version names this program, the Glust that built it and its SQLite.
+check "version" "$("$n" version | head -1)" "nabokov 0.1.0"
+check "version names Glust and SQLite" "$("$n" version | sed -n '2,3p' | sed -E 's/^(glust|sqlite) [0-9]+\.[0-9]+\.[0-9]+.*$/\1 ok/')" "glust ok
+sqlite ok"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
 check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 29"

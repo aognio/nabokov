@@ -1,4 +1,5 @@
 import glust_sqlite.{Blob, Float, Int, Null, SqlError, Text}
+import gleam/string
 
 fn setup() -> glust_sqlite.Connection {
   let assert Ok(db) = glust_sqlite.open(":memory:")
@@ -134,4 +135,10 @@ fn list_length(items: List(a)) -> Int {
     [] -> 0
     [_, ..rest] -> 1 + list_length(rest)
   }
+}
+
+pub fn library_version_is_three_numbers_test() {
+  let assert Ok(version) = glust_sqlite.library_version()
+  let assert [major, _, _] = string.split(version, ".")
+  let assert "3" = major
 }

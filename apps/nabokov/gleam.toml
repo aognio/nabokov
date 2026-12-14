@@ -14,3 +14,4 @@ glust_time = { path = "../../glue/glust_time" }
 glust_uuid = { path = "../../glue/glust_uuid" }
 glust_hash = { path = "../../glue/glust_hash" }
 glust_http = { path = "../../glue/glust_http" }
+glust_build = { path = "../../glue/glust_build" }

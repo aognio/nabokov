@@ -1,0 +1,4 @@
+name = "glust_build"
+version = "0.1.0"
+description = "Which Glust built this program"
+target = "erlang"

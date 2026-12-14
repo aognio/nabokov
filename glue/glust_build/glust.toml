@@ -1,0 +1,7 @@
+[package]
+name = "glust_build"
+version = "0.1.0"
+
+# ports/ports_glust_build.rs reads a constant that Glust writes into every
+# generated crate (patch 0125); it uses no crate.
+[ffi.mappings]
