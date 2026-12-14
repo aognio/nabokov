@@ -2365,7 +2365,10 @@ pub fn export_lines(
     "compositions.jsonl" ->
       Ok(
         "SELECT json_object('alias', printf('CMP-%06d', c.number), 'id', c.id, 'title', c.title, 'form', c.form,"
-        <> " 'notes', c.notes, 'version', c.version, 'created_by', c.created_by, 'created_at', c.created_at,"
+        <> " 'notes', c.notes, 'version', CASE WHEN ?3 = '[]' THEN c.version ELSE 1 + (SELECT count(*)"
+        <> " FROM domain_events e WHERE e.aggregate_id = c.id AND e.event_type LIKE 'CompositionItem%' AND NOT EXISTS"
+        <> " (SELECT 1 FROM json_each(?3) x WHERE instr(e.payload, x.value) > 0)) END,"
+        <> " 'created_by', c.created_by, 'created_at', c.created_at,"
         <> " 'updated_at', c.updated_at, 'items', json((SELECT json_group_array(json(item)) FROM"
         <> " (SELECT json_object('item_id', i.id, 'position', i.position, 'artifact', " <> alias_of("i.artifact_id") <> ","
         <> " 'artifact_id', i.artifact_id, 'composition', (SELECT printf('CMP-%06d', h.number) FROM compositions h"
@@ -2444,7 +2447,7 @@ pub fn export_lines(
         <> " 'authorization', p.authorization, 'status', p.status, 'reason', p.reason, 'decided_by', p.decided_by,"
         <> " 'revision', p.revision, 'created_by', p.created_by, 'created_at', p.created_at, 'updated_at', p.updated_at)"
         <> " FROM proposals p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
-        <> " WHERE instr(p.targets, x.value) > 0) ORDER BY p.number",
+        <> " WHERE x.value = p.id OR instr(p.targets, x.value) > 0) ORDER BY p.number",
       )
     "policies.jsonl" ->
       Ok(
@@ -2464,7 +2467,7 @@ pub fn export_lines(
         <> " 'tokens_used', r.tokens_used, 'reason', r.reason, 'running_since', r.running_since,"
         <> " 'finished_at', r.finished_at, 'revision', r.revision, 'created_at', r.created_at, 'updated_at', r.updated_at)"
         <> " FROM runs r WHERE r.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
-        <> " WHERE instr(r.targets, x.value) > 0) ORDER BY r.number",
+        <> " WHERE x.value = r.id OR instr(r.targets, x.value) > 0) ORDER BY r.number",
       )
     "plans.jsonl" ->
       Ok(
@@ -2473,7 +2476,7 @@ pub fn export_lines(
         <> " 'reason', p.reason, 'finished_at', p.finished_at, 'revision', p.revision, 'created_at', p.created_at,"
         <> " 'updated_at', p.updated_at)"
         <> " FROM plans p WHERE p.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
-        <> " WHERE instr(p.targets, x.value) > 0) ORDER BY p.number",
+        <> " WHERE x.value = p.id OR instr(p.targets, x.value) > 0) ORDER BY p.number",
       )
     "candidates.jsonl" ->
       Ok(
@@ -2484,7 +2487,7 @@ pub fn export_lines(
         <> " 'decision', x.decision, 'decided_by', x.decided_by, 'revision', x.revision, 'created_by', x.created_by,"
         <> " 'created_at', x.created_at, 'updated_at', x.updated_at)"
         <> " FROM candidates x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
-        <> " WHERE p.value = x.artifact_id) ORDER BY x.number",
+        <> " WHERE p.value = x.id OR p.value = x.artifact_id) ORDER BY x.number",
       )
     "opportunities.jsonl" ->
       Ok(
@@ -2496,7 +2499,7 @@ pub fn export_lines(
         <> " 'decision', x.decision, 'decided_by', x.decided_by, 'revision', x.revision, 'created_by', x.created_by,"
         <> " 'created_at', x.created_at, 'updated_at', x.updated_at)"
         <> " FROM opportunities x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
-        <> " WHERE p.value = x.first_id OR p.value = x.second_id) ORDER BY x.number",
+        <> " WHERE p.value = x.id OR p.value = x.first_id OR p.value = x.second_id) ORDER BY x.number",
       )
     "author_inferences.jsonl" ->
       Ok(
@@ -2505,7 +2508,8 @@ pub fn export_lines(
         <> " 'status', x.status, 'reason', x.reason, 'confirmed_as', json(x.confirmed_as), 'revision', x.revision,"
         <> " 'created_by', x.created_by, 'created_at', x.created_at, 'updated_at', x.updated_at)"
         <> " FROM author_inferences x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
-        <> " JOIN json_each(x.evidence) v ON json_extract(v.value, '$.id') = p.value) ORDER BY x.number",
+        <> " JOIN json_each(x.evidence) v ON json_extract(v.value, '$.id') = p.value)"
+        <> " AND x.id NOT IN (SELECT value FROM json_each(?3)) ORDER BY x.number",
       )
     "subscriptions.jsonl" ->
       Ok(
@@ -2514,7 +2518,7 @@ pub fn export_lines(
         <> " 'since_seq', x.since_seq, 'status', x.status, 'reason', x.reason, 'revision', x.revision,"
         <> " 'created_by', x.created_by, 'created_at', x.created_at, 'updated_at', x.updated_at)"
         <> " FROM subscriptions x WHERE x.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) p"
-        <> " WHERE p.value = x.artifact_id) ORDER BY x.number",
+        <> " WHERE p.value = x.id OR p.value = x.artifact_id) ORDER BY x.number",
       )
     "feedback.jsonl" ->
       Ok(
@@ -2523,7 +2527,7 @@ pub fn export_lines(
         <> " 'action', f.action, 'suggested_by', f.suggested_by, 'kind', f.kind, 'note', f.note,"
         <> " 'context', json(f.context), 'targets', json(f.targets), 'given_by', f.given_by, 'created_at', f.created_at)"
         <> " FROM feedback f WHERE f.project_id = ?1 AND ?2 = ?2 AND NOT EXISTS (SELECT 1 FROM json_each(?3) x"
-        <> " WHERE instr(f.targets, x.value) > 0) ORDER BY f.number",
+        <> " WHERE x.value = f.id OR instr(f.targets, x.value) > 0) ORDER BY f.number",
       )
     "events.jsonl" ->
       Ok(
@@ -2549,6 +2553,29 @@ pub fn export_lines(
             }
           })
       }
+  }
+}
+
+/// The ids a public export leaves out: the private artifacts given, and
+/// every aggregate whose first event is left out because it names one of
+/// them (a run started on a private artifact, a proposal about one, an
+/// opportunity that pairs one), and so on for what names those in turn.
+/// Leaving out the first event and keeping the later ones would make an
+/// export whose events describe records it does not have (N14.5).
+pub fn left_out_closure(db: Connection, project_id: String, left_out: String) -> Result(String, String) {
+  let sql =
+    "WITH RECURSIVE gone(id) AS (SELECT value FROM json_each(?2)"
+    <> " UNION SELECT t.id FROM (SELECT id, project_id, targets FROM proposals UNION ALL SELECT id, project_id, targets"
+    <> " FROM runs UNION ALL SELECT id, project_id, targets FROM plans UNION ALL SELECT id, project_id, targets"
+    <> " FROM feedback) t JOIN json_each(?2) x ON instr(t.targets, x.value) > 0 WHERE t.project_id = ?1 UNION"
+    <> " SELECT e.aggregate_id FROM domain_events e JOIN gone g ON e.aggregate_id = g.id"
+    <> " OR instr(e.payload, g.id) > 0 WHERE e.project_id = ?1 AND e.seq = (SELECT min(f.seq)"
+    <> " FROM domain_events f WHERE f.project_id = ?1 AND f.aggregate_id = e.aggregate_id))"
+    <> " SELECT json_group_array(id) FROM gone"
+  case glust_sqlite.query(db, sql, [Text(project_id), Text(left_out)]) {
+    Ok([[Text(ids)]]) -> Ok(ids)
+    Ok(_) -> Error("unexpected result while listing what a public export leaves out")
+    Error(SqlError(message)) -> Error(message)
   }
 }
 

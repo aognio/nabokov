@@ -1689,17 +1689,14 @@ check "export contract refuses a newer format version" \
 bash "$here/../../tools/contracts/cli_samples.sh" "$n" "$tmp/cli-samples" || fail=1
 python3 -I "$here/../../tools/contracts/check_cli.py" "$here/../../docs/src/contracts" "$tmp/cli-samples" || fail=1
 # FR-CON-004 (N14): an export comes back with nabokov import. Every export
-# above imports into a new database, and every full export then passes
-# doctor --replay. An export made with --exclude-private (the -public ones)
-# is a reading copy: it still keeps some events about private material that
-# it leaves out, so its import is not checked against replay (TASKS N14.5).
-# The sample project, which has every kind of record, exports again to the
+# above imports into a new database and passes doctor --replay, also the
+# ones made with --exclude-private (the -public ones), which leave out every
+# record and event about private material (N14.5). The sample project, which has every kind of record, exports again to the
 # same files and its tables come back row for row (meaning vectors are not
 # exported).
 for e in "${contract_exports[@]}"; do
   name="$(basename "$e")"
   check "import $name" "$(code "$n" import "$e" --db "$tmp/back-$name.db")" 0
-  case "$name" in *-public) continue ;; esac
   check "imported $name passes doctor --replay" "$("$n" doctor --replay --db "$tmp/back-$name.db" | grep -c '^FAIL')" 0
 done
 "$n" export "$tmp/samples-export" --db "$tmp/cli-samples/samples.db" --project Samples >/dev/null

@@ -1458,7 +1458,10 @@ pub fn export_project(
   }
   let aliases =
     json.to_string(json.JObject(list.map(kept, fn(a) { #(a.id, json.JString(artifact.alias(a))) })))
-  let left_out_ids = json.to_string(json.string_list(list.map(left_out, fn(a) { a.id })))
+  use left_out_ids <- then(
+    store.left_out_closure(db, project.id, json.to_string(json.string_list(list.map(left_out, fn(a) { a.id }))))
+    |> storage,
+  )
   let staging = dir <> ".partial-" <> glust_uuid.v7()
   let outcome = {
     use _ <- then(written(glust_fs.make_dirs(glust_fs.join(staging, "artifacts"))))

@@ -317,12 +317,11 @@ subscriptions compare all new material again (pairs already found or
 dismissed are not found again). Their composition items get new ids, so
 `doctor --replay` reports those items.
 
-An export made with `--exclude-private` is a reading copy, not a backup. It
-imports, but it leaves out private material while still keeping some events
-about it: for example the later steps of a run, a decision on a proposal or
-the dismissal of an opportunity, and the version count of a composition that
-holds private items. So `doctor` and `doctor --replay` on the imported
-project can report those. To move or back up a project, export it whole.
+An export made with `--exclude-private` imports too, and the imported
+project passes `doctor --replay`: such an export leaves out every record and
+every event about private material, not only the private artifacts (see
+Private material below). It is still a reading copy, not a backup, since the
+private material is not in it. To move or back up a project, export it whole.
 
 The import is a command only. It reads a folder on this computer and
 writes a whole project, so it is not offered to AI clients over MCP.
@@ -343,7 +342,13 @@ every private artifact (an autobiographical memory, or anything tagged
 `privacy:private`): its Markdown file, its revisions, links that touch it,
 its spans, composition items that point at it (so positions may skip a
 number), proposals that name it and every event whose subject is it or whose payload names its id.
-The manifest says how many were left out.
+It also leaves out, whole, what was started on private material: a run,
+plan, proposal or feedback whose targets include a private artifact, an
+opportunity that pairs one, and anything whose first event names one of
+those in turn, with every later event about them. A composition that holds
+private items shows the version its other changes give, so the export
+agrees with its own events. The manifest says how many artifacts were left
+out.
 
 ## Secrets
 
