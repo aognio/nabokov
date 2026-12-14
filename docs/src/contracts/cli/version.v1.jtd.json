@@ -1,0 +1,16 @@
+{
+  "metadata": {
+    "description": "`version --json`"
+  },
+  "properties": {
+    "nabokov": {
+      "type": "string"
+    },
+    "glust": {
+      "type": "string"
+    },
+    "sqlite": {
+      "type": "string"
+    }
+  }
+}

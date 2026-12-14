@@ -95,6 +95,8 @@ q feedback give PRP-000002 modified --note "check the logbook too"
 q feedback give PRP-000002 revoked --note "found it myself"
 j() { name="$1"; shift; "$n" "$@" --json > "$out/$name.json"; }
 j project_list project list
+j version version
+j privacy privacy
 j get get 1
 j list list
 j search search keeper

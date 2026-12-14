@@ -1,0 +1,16 @@
+{
+  "metadata": {
+    "description": "`privacy --json`"
+  },
+  "properties": {
+    "project": {
+      "type": "string"
+    },
+    "agents_may_read_private": {
+      "type": "boolean"
+    },
+    "private_items": {
+      "type": "uint32"
+    }
+  }
+}

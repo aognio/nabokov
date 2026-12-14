@@ -63,12 +63,21 @@ pub const version = "0.1.0"
 
 /// What `nabokov version` prints: this program, the Glust that built it and
 /// the SQLite inside it (FR-CLI-007), one per line.
-fn version_lines() -> String {
+fn version_lines(a: Args) -> String {
   let sqlite = case glust_sqlite.library_version() {
     Ok(number) -> number
     Error(_) -> "unknown"
   }
-  "nabokov " <> version <> "\nglust " <> glust_build.glust_version() <> "\nsqlite " <> sqlite
+  case args.has(a, "json") {
+    // FR-CLI-003: the same three versions as an object.
+    True ->
+      json.to_string(json.JObject([
+        #("nabokov", json.JString(version)),
+        #("glust", json.JString(glust_build.glust_version())),
+        #("sqlite", json.JString(sqlite)),
+      ]))
+    False -> "nabokov " <> version <> "\nglust " <> glust_build.glust_version() <> "\nsqlite " <> sqlite
+  }
 }
 
 pub fn main() {
@@ -112,7 +121,7 @@ fn run(a: Args) -> Result(String, Failure) {
     // `nabokov artifact add` is the long form of `nabokov add`.
     ["artifact", ..rest] -> run(args.Args(..a, words: rest))
     [] | ["help"] -> Ok(help())
-    ["version"] -> Ok(version_lines())
+    ["version"] -> Ok(version_lines(a))
     ["action", "list"] -> list_actions(a)
     ["action", "show", name] -> show_action(name, a)
     ["action", "propose", name] -> with_project(a, fn(db, project) { propose_action(db, project, name, a) })
@@ -576,7 +585,7 @@ fn run(a: Args) -> Result(String, Failure) {
           Error(f) -> Error(f)
         }
       })
-    ["privacy"] -> with_project(a, fn(db, project) { show_privacy(db, project) })
+    ["privacy"] -> with_project(a, fn(db, project) { show_privacy(db, project, a) })
     ["privacy", "allow-agents"] -> with_project(a, fn(db, project) { set_privacy(db, project, True, a) })
     ["privacy", "keep-private"] -> with_project(a, fn(db, project) { set_privacy(db, project, False, a) })
     ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
@@ -4059,17 +4068,31 @@ fn show_inbox(db: Connection, project: store.Project, a: Args) -> Result(String,
 
 // Private material and AI tools (FR-AUT-005) --------------------------------
 
-fn show_privacy(db: Connection, project: store.Project) -> Result(String, Failure) {
+fn show_privacy(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
   use allowed <- result_then(service.agents_may_read_private(db, project))
   use ids <- result_then(service.private_ids(db, project))
-  Ok(
-    privacy.state_words(allowed)
-    <> " in "
-    <> project.name
-    <> " ("
-    <> int.to_string(list.length(ids))
-    <> " private items)",
-  )
+  let count = list.length(ids)
+  case args.has(a, "json") {
+    // FR-CLI-003
+    True ->
+      Ok(json.to_string(json.JObject([
+        #("project", json.JString(project.name)),
+        #("agents_may_read_private", json.JBool(allowed)),
+        #("private_items", json.JInt(count)),
+      ])))
+    False ->
+      Ok(
+        privacy.state_words(allowed)
+        <> " in "
+        <> project.name
+        <> " ("
+        <> int.to_string(count)
+        <> case count {
+          1 -> " private item)"
+          _ -> " private items)"
+        },
+      )
+  }
 }
 
 fn set_privacy(db: Connection, project: store.Project, allow: Bool, a: Args) -> Result(String, Failure) {

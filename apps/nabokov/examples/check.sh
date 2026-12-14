@@ -18,6 +18,7 @@ check() { if [ "$2" == "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected
 code() { "$@" >/dev/null 2>&1; echo $?; }
 
 # FR-CLI-007 (N15.2): version names this program, the Glust that built it and its SQLite.
+check "version --json has the same three" "$("$n" version --json | python3 -I -c 'import json,sys; v=json.load(sys.stdin); print(" ".join(k + " " + v[k] for k in ("nabokov", "glust", "sqlite")))')" "$("$n" version | tr '\n' ' ' | sed 's/ $//')"
 check "version" "$("$n" version | head -1)" "nabokov 0.1.0"
 check "version names Glust and SQLite" "$("$n" version | sed -n '2,3p' | sed -E 's/^(glust|sqlite) [0-9]+\.[0-9]+\.[0-9]+.*$/\1 ok/')" "glust ok
 sqlite ok"
@@ -1031,6 +1032,8 @@ check "export has every author item, removed too" "$(python3 -I -c 'import json,
 "$n" add --kind autobiographical_memory --title "The kitchen in winter" --content "A synthetic memory." "${aut[@]}" >/dev/null
 "$n" add --kind idea --title "Ferry plan" --content "x" --tag privacy:private "${aut[@]}" >/dev/null
 check "private by default" "$("$n" privacy "${aut[@]}")" "private material is kept from AI tools in Tide (2 private items)"
+# FR-CLI-003
+check "privacy --json" "$("$n" privacy --json "${aut[@]}")" '{"project":"Tide","agents_may_read_private":false,"private_items":2}'
 check "allowing needs a reason" "$(code "$n" privacy allow-agents "${aut[@]}")" 2
 check "an agent cannot allow itself" "$(code "$n" privacy allow-agents --reason please --as agent:helper "${aut[@]}")" 1
 check "an agent's context package cannot include private items" "$(code "$n" context build --objective x --include-private --as agent:helper "${aut[@]}")" 1
