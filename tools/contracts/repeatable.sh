@@ -18,6 +18,7 @@ for run in a b; do
 #!/usr/bin/env bash
 state="$work/$run/commands"
 c=\$(( \$(cat "\$state" 2>/dev/null || echo 0) + 1 )); echo "\$c" >"\$state"
+printf '%s\\t%s\\n' "\$c" "\$*" >>"$work/$run/commands.log"
 [ "\${NO_TEST_CLOCK:-}" = 1 ] || export NABOKOV_TEST_CLOCK="\$(date -u -d "@\$((1767225600 + c * 3600))" +%Y-%m-%dT%H:%M:%SZ)"
 exec "$n" "\$@"
 WRAP

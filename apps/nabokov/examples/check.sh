@@ -1911,6 +1911,12 @@ check "the same script twice on the test clock writes the same data" "$(echo "$r
 check "the test clock starts where the script set it" "$(python3 -I -c '
 import sqlite3, sys
 print(sqlite3.connect(sys.argv[1]).execute("SELECT min(occurred_at) FROM domain_events").fetchone()[0][:11])' "$tmp/repeat/a/out/samples.db")" "2026-01-01T"
+# FR-EVT-001 (N15.17): each command of the sample script writes exactly
+# the events listed in tools/contracts/expected-events.txt; read commands
+# write none.
+repo="$(cd "$here/../.." && pwd)"
+check "each sample command writes the expected events" \
+  "$(python3 -I "$repo/tools/contracts/expected_events.py" "$tmp/repeat/a" "$repo" | diff - <(grep -v '^#' "$repo/tools/contracts/expected-events.txt") | head -6)" ""
 # FR-CON-004 (N14): an export comes back with nabokov import. Every export
 # above imports into a new database and passes doctor --replay, also the
 # ones made with --exclude-private (the -public ones), which leave out every

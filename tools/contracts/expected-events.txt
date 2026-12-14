@@ -1,0 +1,349 @@
+# Events each command of tools/contracts/cli_samples.sh writes (FR-EVT-001).
+# Made by tools/contracts/expected_events.py from a test-clock run of
+# tools/contracts/repeatable.sh. When a command's events change on purpose,
+# regenerate it and read the diff. Known gap: init and project create write
+# no event yet (N15.19).
+  1  init
+     -> no events
+  2  project create Samples
+     -> no events
+  3  add --kind idea --title The keeper --content A keeper who answers l...
+     -> ArtifactCaptured
+  4  add --kind scene_draft --title Ferry --content The ferry came in la...
+     -> ArtifactCaptured
+  5  revise 2 --content The ferry came in late, lights counted twice.
+     -> ArtifactRevised
+  6  link 2 expands 1 --note same harbour
+     -> ArtifactLinked
+  7  canon 1 candidate --reason a strong start
+     -> CanonDecisionRecorded
+  8  source add --type book --title A Synthetic Atlas --author Ada Examp...
+     -> SourceRegistered
+  9  conversation import $REPO/apps/nabokov/examples/fixtures/conversati...
+     -> ConversationImported
+ 10  span add 1 --from SRC-000002 --message 1
+     -> SourceSpanAttached
+ 11  composition create --title Chapter one --form chapter
+     -> CompositionCreated
+ 12  canon 1 approved --reason the book's start
+     -> CanonDecisionRecorded
+ 13  canon 2 approved --reason agents may not --as agent:researcher
+     -> CanonChangeRefused
+ 14  add --kind character_insight --title Vera --content Vera counts thi...
+     -> ArtifactCaptured
+ 15  add --kind creative_constraint --title No dates --content Never nam...
+     -> ArtifactCaptured
+ 16  add --kind authorial_decision --title One night --content The ferry...
+     -> ArtifactCaptured
+ 17  add --kind unresolved_question --title Who wrote? --content Who wro...
+     -> ArtifactCaptured
+ 18  add --kind research_note --title Ferry times --content Night ferrie...
+     -> ArtifactCaptured
+ 19  add --kind observation --title Calm sea --content The sea was calm ...
+     -> ArtifactCaptured
+ 20  link 3 supports 2
+     -> ArtifactLinked
+ 21  link 4 supports 2
+     -> ArtifactLinked
+ 22  link 5 supports 2
+     -> ArtifactLinked
+ 23  link 6 supports 2
+     -> ArtifactLinked
+ 24  link 7 supports 2
+     -> ArtifactLinked
+ 25  link 8 contradicts 2 --note the storm conversation says rough
+     -> ArtifactLinked
+ 26  composition add 1 2
+     -> CompositionItemAdded
+ 27  composition add 1 1 --pin-current --note opening
+     -> CompositionItemAdded
+ 28  composition create --title Act one --form act
+     -> CompositionCreated
+ 29  composition add 2 CMP-000001
+     -> CompositionItemAdded
+ 30  tag 2 place:Grey-Harbour
+     -> ArtifactTagged
+ 31  entity add --kind person --name Vera Example --reality real --alias...
+     -> EntityCreated
+ 32  entity add --kind character --name Vera --reality fictional --based...
+     -> EntityCreated
+ 33  entity mention CHR-000002 3
+     -> EntityMentioned
+ 34  relation add CHR-000002 is modelled on PER-000001 --from 1990 --to ...
+     -> RelationshipRecorded
+ 35  relation add CHR-000002 trusts PER-000001 --world belief:CHR-000002...
+     -> RelationshipRecorded
+ 36  relation add CHR-000002 admires PER-000001 --supersedes REL-000001 ...
+     -> RelationshipRecorded, RelationshipSuperseded
+ 37  statement add PER-000001 lived_in --value a lighthouse --world real...
+     -> StatementAsserted
+ 38  statement add CHR-000002 trusts PER-000001 --status fictionally_est...
+     -> StatementAsserted
+ 39  statement add CHR-000002 trusts PER-000001 --not --world belief:CHR...
+     -> StatementAsserted
+ 40  statement add PER-000001 lived_in --value a harbour house --world r...
+     -> StatementAsserted, StatementSuperseded
+ 41  relation add CHR-000002 writes_to PER-000001 --from 1998
+     -> RelationshipRecorded
+ 42  statement add CHR-000002 believes --value the letters are from her ...
+     -> StatementAsserted
+ 43  statement add CHR-000002 trusts PER-000001 --not
+     -> StatementAsserted
+ 44  statement add PER-000001 born_in --value 1950 --world real --contra...
+     -> StatementAsserted
+ 45  statement add PER-000001 born_in --value 1952 --world real
+     -> StatementAsserted
+ 46  statement add PER-000001 born_in --value 1949 --world possible:othe...
+     -> StatementAsserted
+ 47  statement add PER-000001 born_in --value 1950 --world belief:CHR-00...
+     -> StatementAsserted
+ 48  statement add CHR-000002 trusts PER-000001 --world reader --basis s...
+     -> StatementAsserted
+ 49  author add --kind preference --text Short chapters
+     -> AuthorItemRecorded
+ 50  author add --kind constraint --text No one survives the ferry --sco...
+     -> AuthorItemRecorded
+ 51  author add --kind current_intention --text Finish the harbour chapters
+     -> AuthorItemRecorded
+ 52  author remove AUT-000003 --reason done early
+     -> AuthorItemRemoved
+ 53  action propose link --target 1 --target 2 --motivation Both mention...
+     -> ProposalCreated
+ 54  action propose research --target 2 --motivation Check when the lamp...
+     -> ProposalCreated
+ 55  action propose promote_to_canon --target 1 --motivation It is settl...
+     -> ProposalCreated
+ 56  proposal decline 1 --reason a coincidence
+     -> ProposalDecided, FeedbackRecorded
+ 57  autonomy set delegated --reason trying policies
+     -> AutonomyLevelChanged
+ 58  policy grant summarize --kind scene_draft --provider mock --max-tok...
+     -> PolicyGranted
+ 59  policy grant summarize --max-tokens 500 --private --max-depth 2 --r...
+     -> PolicyGranted
+ 60  policy revoke POL-000002 --reason too wide
+     -> PolicyRevoked
+ 61  run start annotate --input {"artifact":"1","tags":["theme:sea"]} --...
+     -> RunStarted, ArtifactTagged, RunStepRecorded, ArtifactTagged, RunStepRecorded, RunFinished
+ 62  run start annotate --input {"artifact":"2","tags":["mood:quiet"]} -...
+     -> RunStarted
+ 63  run cancel RUN-000002 --reason not now
+     -> RunFinished
+ 64  plan create --title Tag the pier, then make it canon --step {"actio...
+     -> PlanCreated
+ 65  plan run PLN-000001
+     -> RunStarted, ArtifactTagged, RunStepRecorded, RunFinished, PlanStepFinished, PlanWaiting
+ 66  plan create --title Link the two --step {"action":"link","input":{"...
+     -> PlanCreated
+ 67  plan cancel PLN-000002 --reason not now
+     -> PlanFinished
+ 68  proposal accept PRP-000002 --reason worth checking
+     -> ProposalDecided, FeedbackRecorded
+ 69  feedback give PRP-000002 modified --note check the logbook too
+     -> FeedbackRecorded
+ 70  feedback give PRP-000002 revoked --note found it myself
+     -> FeedbackRecorded
+ 71  project list --json
+     -> no events
+ 72  version --json
+     -> no events
+ 73  privacy --json
+     -> no events
+ 74  get 1 --json
+     -> no events
+ 75  list --json
+     -> no events
+ 76  search keeper --json
+     -> no events
+ 77  history 2 --json
+     -> no events
+ 78  show 2 1 --json
+     -> no events
+ 79  events --json
+     -> no events
+ 80  diff 2 --json
+     -> no events
+ 81  related 1 --json
+     -> no events
+ 82  tags --json
+     -> no events
+ 83  source get SRC-000001 --json
+     -> no events
+ 84  source list --json
+     -> no events
+ 85  source search lamp --json
+     -> no events
+ 86  conversation show SRC-000002 --json
+     -> no events
+ 87  conversation list --json
+     -> no events
+ 88  composition list --json
+     -> no events
+ 89  composition show CMP-000001 --json
+     -> no events
+ 90  composition show CMP-000002 --json
+     -> no events
+ 91  entity promote place:Grey-Harbour --reality fictional --json
+     -> EntityCreated, EntityMentioned
+ 92  entity get CHR-000002 --json
+     -> no events
+ 93  entity list --json
+     -> no events
+ 94  entity search vera --json
+     -> no events
+ 95  relation get REL-000001 --json
+     -> no events
+ 96  relation list --all --json
+     -> no events
+ 97  statement get STM-000001 --json
+     -> no events
+ 98  statement list --all --json
+     -> no events
+ 99  statement list --with-possible --json
+     -> no events
+100  world list --json
+     -> no events
+101  knowledge CHR-000002 --json
+     -> no events
+102  knowledge reader --json
+     -> no events
+103  meaning status --json
+     -> no events
+104  meaning index --model mock/mock-embed --json
+     -> no events
+105  meaning status --json
+     -> no events
+106  meaning search keeper lighthouse --json
+     -> no events
+107  web sessions --json
+     -> no events
+108  web sessions --log --json
+     -> no events
+109  web sign-out --all --json
+     -> no events
+110  author get AUT-000002 --json
+     -> no events
+111  author list --all --json
+     -> no events
+112  proposal get PRP-000002 --json
+     -> no events
+113  proposal get PRP-000001 --json
+     -> no events
+114  proposal list --json
+     -> no events
+115  inbox --json
+     -> no events
+116  autonomy --json
+     -> no events
+117  autonomy check summarize --target 2 --provider mock --as agent:help...
+     -> no events
+118  autonomy check promote_to_canon --target 1 --as agent:helper --json
+     -> no events
+119  policy get POL-000001 --json
+     -> no events
+120  policy get POL-000002 --json
+     -> no events
+121  policy list --json
+     -> no events
+122  run get RUN-000001 --json
+     -> no events
+123  run get RUN-000002 --json
+     -> no events
+124  run start link --input {"from":"1","type":"references","to":"2"} --...
+     -> RunStarted, ArtifactLinked, RunStepRecorded, RunFinished
+125  run list --json
+     -> no events
+126  plan get PLN-000001 --json
+     -> no events
+127  plan get PLN-000002 --json
+     -> no events
+128  plan list --json
+     -> no events
+129  contradictions --json
+     -> no events
+130  feedback get FBK-000002 --json
+     -> no events
+131  feedback list --json
+     -> no events
+132  run start summarize --input {"artifact":"2"} --model mock/mock-smal...
+     -> RunStarted, ArtifactCaptured, ArtifactLinked, RunStepRecorded, RunFinished
+133  models --json
+     -> no events
+134  run start extract --input {"source":"SRC-000002"} --model mock/mock...
+     -> RunStarted, CandidateExtracted, CandidateExtracted, RunStepRecorded, RunFinished
+135  candidate list --json
+     -> no events
+136  candidate get CND-000001 --json
+     -> no events
+137  candidate keep CND-000001 --json
+     -> ArtifactCaptured, SourceSpanAttached, CandidateKept
+138  candidate discard CND-000002 --reason not needed
+     -> CandidateDiscarded
+139  candidate get CND-000002 --json
+     -> no events
+140  add --kind idea --title Unsent letters --content A drawer of letter...
+     -> ArtifactCaptured
+141  opportunity discover --json
+     -> OpportunityFound, OpportunityFound
+142  opportunity list --json
+     -> no events
+143  opportunity get OPP-000001 --json
+     -> no events
+144  inbox --json
+     -> no events
+145  opportunity accept OPP-000001 --note a pair for the ferry chapter -...
+     -> OpportunityAccepted
+146  opportunity discover --json
+     -> no events
+147  add --kind idea --title Lost letters --content Letters lost in the ...
+     -> ArtifactCaptured
+148  subscription add 1 --reason follow the keeper --json
+     -> SubscriptionDeclared
+149  subscription check --json
+     -> no events
+150  revise IDE-000012 --content Letters lost in the post, found years l...
+     -> ArtifactRevised
+151  subscription check --json
+     -> OpportunityFound
+152  subscription list --json
+     -> no events
+153  subscription cancel SUB-000001 --reason settled --json
+     -> SubscriptionCancelled
+154  inference add --text Prefers night scenes --evidence 2 --as agent:s...
+     -> AuthorInferenceRecorded
+155  inference add --text Long chapters --evidence 2 --differs-from AUT-...
+     -> AuthorInferenceRecorded
+156  inference reject INF-000002 --reason I said short chapters --json
+     -> AuthorInferenceRejected
+157  inference confirm INF-000001 --json
+     -> AuthorItemRecorded, AuthorInferenceConfirmed
+158  inference add --text Likes the harbour --evidence 1 --as agent:samples
+     -> AuthorInferenceRecorded
+159  inference add --text Wants long scenes --evidence 1 --differs-from ...
+     -> AuthorInferenceRecorded
+160  inference list --json
+     -> no events
+161  action list --json
+     -> no events
+162  action list --status partial --json
+     -> no events
+163  action show build_context --json
+     -> no events
+164  action show promote_to_canon --json
+     -> no events
+165  action show summarize --json
+     -> no events
+166  canon --json
+     -> no events
+167  timeline --json
+     -> no events
+168  timeline --with-possible --json
+     -> no events
+169  canon history --json
+     -> no events
+170  context build --objective Write the ferry scene --from 2 --json
+     -> no events
+171  context build --objective Write the ferry scene --from 2 --max-toke...
+     -> no events
+172  doctor --json
+     -> no events
