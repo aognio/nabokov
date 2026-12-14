@@ -27,6 +27,7 @@ import mcp_protocol.{
 import glust_time
 import nabokov/command_keys
 import nabokov/json_bridge
+import nabokov/log
 import nabokov/private_guard
 import nabokov/prompts
 import nabokov/service.{type Failure, Refused, Storage, Usage}
@@ -37,6 +38,7 @@ import nabokov_core/context as context_package
 import nabokov_core/composition
 import nabokov_core/conversation
 import nabokov_core/details
+import nabokov_core/event.{type Context}
 import nabokov_core/entity
 import nabokov_core/filter.{Filter}
 import nabokov_core/json as nabokov_json
@@ -630,13 +632,13 @@ pub fn tool_names() -> List(String) {
 
 /// Serve until standard input ends.
 pub fn serve(db: Connection, version: String) -> Nil {
-  io.println_error("nabokov mcp: ready on stdio")
+  log.info("mcp ready", [#("transport", glust_json.String("stdio")), #("version", glust_json.String(version))])
   serve_loop(db, server(version), mcp_protocol.new_session())
 }
 
 fn serve_loop(db: Connection, server: Server, session: Session) -> Nil {
   case process.read_line() {
-    Error(Nil) -> io.println_error("nabokov mcp: input closed, stopping")
+    Error(Nil) -> log.info("mcp stopping", [#("reason", glust_json.String("input closed"))])
     Ok("") -> serve_loop(db, server, session)
     Ok(line) -> {
       let #(session, reply) =
@@ -653,7 +655,18 @@ fn serve_loop(db: Connection, server: Server, session: Session) -> Nil {
 /// Answer one request: a tool call, a resource or a prompt.
 pub fn answer(db: Connection, session: Session, request: Call) -> Answer {
   case request {
-    CallTool(name, arguments) -> ToolAnswer(call_tool(db, session, name, arguments))
+    CallTool(name, arguments) -> {
+      let ctx = service.context(actor(session))
+      let started = glust_time.now_ms()
+      let outcome = call_tool_as(db, ctx, name, arguments)
+      log.info("tool call", [
+        #("tool", glust_json.String(name)),
+        #("correlation_id", glust_json.String(ctx.correlation_id)),
+        #("outcome", glust_json.String(outcome_name(outcome))),
+        #("ms", glust_json.Int(glust_time.now_ms() - started)),
+      ])
+      ToolAnswer(outcome)
+    }
     ListResources -> list_resources(db)
     ReadResource(uri) -> read_resource(db, uri)
     GetPrompt(name, arguments) ->
@@ -661,6 +674,16 @@ pub fn answer(db: Connection, session: Session, request: Call) -> Answer {
         Ok(#(description, messages)) -> PromptMessages(description, messages)
         Error(Nil) -> Invalid("unknown prompt: " <> name)
       }
+  }
+}
+
+/// The log's word for how a tool call ended (NFR-019).
+fn outcome_name(outcome: ToolOutcome) -> String {
+  case outcome {
+    mcp_protocol.ToolText(_, _) -> "ok"
+    mcp_protocol.ToolFailed(_) -> "failed"
+    mcp_protocol.BadArguments(_) -> "bad_arguments"
+    mcp_protocol.NoSuchTool -> "no_such_tool"
   }
 }
 
@@ -761,21 +784,27 @@ fn project_uri(p: Project) -> String {
 /// `idempotency_key` (FR-EVT-009): see `call_once`. Only those tools list
 /// it, so the argument check refuses it on the others first.
 pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
+  call_tool_as(db, service.context(actor(session)), name, arguments)
+}
+
+/// One tool call under one context, so every event it writes and its log
+/// line share one correlation id (NFR-019).
+pub fn call_tool_as(db: Connection, ctx: Context, name: String, arguments: Json) -> ToolOutcome {
   case command_keys.take_key(arguments) {
     Error(message) -> mcp_protocol.BadArguments(message)
     Ok(#(Some(key), rest)) ->
       case writes(name) {
-        True -> call_once(db, session, name, key, rest)
-        False -> run_tool(db, session, name, rest)
+        True -> call_once(db, ctx, name, key, rest)
+        False -> run_tool(db, ctx, name, rest)
       }
-    Ok(#(None, rest)) -> run_tool(db, session, name, rest)
+    Ok(#(None, rest)) -> run_tool(db, ctx, name, rest)
   }
 }
 
-fn run_tool(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
-  case level_gate(db, session, name, arguments) {
+fn run_tool(db: Connection, ctx: Context, name: String, arguments: Json) -> ToolOutcome {
+  case level_gate(db, ctx, name, arguments) {
     Error(refusal) -> refusal
-    Ok(Nil) -> call_allowed(db, session, name, arguments)
+    Ok(Nil) -> call_allowed(db, ctx, name, arguments)
   }
 }
 
@@ -789,7 +818,7 @@ type Once {
 /// gets that answer again, through today's privacy guard, and changes
 /// nothing. A failed call keeps nothing, so it can be tried again with the
 /// same key.
-fn call_once(db: Connection, session: Session, name: String, key: String, arguments: Json) -> ToolOutcome {
+fn call_once(db: Connection, ctx: Context, name: String, key: String, arguments: Json) -> ToolOutcome {
   let request = command_keys.request_hash(name, arguments)
   let once =
     glust_sqlite.transaction(db, fn(tx) {
@@ -797,7 +826,7 @@ fn call_once(db: Connection, session: Session, name: String, key: String, argume
         Error(message) -> Error(glust_sqlite.SqlError(message))
         Ok(Some(kept)) -> Ok(Repeat(kept))
         Ok(None) -> {
-          let outcome = run_tool(tx, session, name, arguments)
+          let outcome = run_tool(tx, ctx, name, arguments)
           case outcome {
             mcp_protocol.ToolText(text, structured) -> {
               let answer = glust_json.to_string(glust_json.Object([
@@ -854,13 +883,13 @@ fn repeat_answer(db: Connection, name: String, arguments: Json, answer: String) 
 /// FR-ACT-003: at the manual and advisory levels an AI tool changes
 /// nothing. Proposing is checked by the proposal itself (advisory allows
 /// it), and a new project belongs to no project's level.
-fn level_gate(db: Connection, session: Session, name: String, arguments: Json) -> Result(Nil, ToolOutcome) {
+fn level_gate(db: Connection, ctx: Context, name: String, arguments: Json) -> Result(Nil, ToolOutcome) {
   case writes(name) && name != "action_propose", required_string(arguments, "project") {
     True, Ok(project_name) ->
       case service.find_project(db, project_name) {
         Error(_) -> Ok(Nil)
         Ok(project) ->
-          case service.may_write(db, project.id, actor(session)) {
+          case service.may_write(db, project.id, ctx.actor) {
             Ok(Nil) -> Ok(Nil)
             Error(Refused(message)) -> Error(mcp_protocol.ToolFailed(message))
             Error(Usage(message)) -> Error(mcp_protocol.BadArguments(message))
@@ -871,8 +900,8 @@ fn level_gate(db: Connection, session: Session, name: String, arguments: Json) -
   }
 }
 
-fn call_allowed(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
-  guard(db, name, arguments, dispatch(db, session, name, arguments))
+fn call_allowed(db: Connection, ctx: Context, name: String, arguments: Json) -> ToolOutcome {
+  guard(db, name, arguments, dispatch(db, ctx, name, arguments))
 }
 
 fn guard(db: Connection, name: String, arguments: Json, outcome: ToolOutcome) -> ToolOutcome {
@@ -923,51 +952,51 @@ fn guard_private(db: Connection, project_id: String, wrote: Bool, outcome: ToolO
   }
 }
 
-fn dispatch(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
+fn dispatch(db: Connection, ctx: Context, name: String, arguments: Json) -> ToolOutcome {
   case name {
     "project_list" -> project_list(db)
     "action_list" -> action_list(arguments)
-    "author_infer" -> with_project(db, arguments, fn(project) { author_infer(db, session, project, arguments) })
+    "author_infer" -> with_project(db, arguments, fn(project) { author_infer(db, ctx, project, arguments) })
     "action_propose" ->
-      with_project(db, arguments, fn(project) { action_propose(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { action_propose(db, ctx, project, arguments) })
     "project_get" -> with_project(db, arguments, fn(project) { project_get(db, project) })
     "project_create" -> project_create(db, arguments)
     "artifact_create" ->
-      with_project(db, arguments, fn(project) { artifact_create(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { artifact_create(db, ctx, project, arguments) })
     "artifact_get" -> with_project(db, arguments, fn(project) { artifact_get(db, project, arguments) })
     "artifact_search" ->
       with_project(db, arguments, fn(project) { artifact_search(db, project, arguments) })
     "artifact_update" ->
-      with_project(db, arguments, fn(project) { artifact_update(db, session, project, arguments) })
-    "artifact_link" -> with_project(db, arguments, fn(project) { artifact_link(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { artifact_update(db, ctx, project, arguments) })
+    "artifact_link" -> with_project(db, arguments, fn(project) { artifact_link(db, ctx, project, arguments) })
     "artifact_get_related" ->
       with_project(db, arguments, fn(project) { artifact_get_related(db, project, arguments) })
     "artifact_get_history" ->
       with_project(db, arguments, fn(project) { artifact_get_history(db, project, arguments) })
     "artifact_set_canon" ->
-      with_project(db, arguments, fn(project) { artifact_set_canon(db, session, project, arguments) })
-    "source_create" -> with_project(db, arguments, fn(project) { source_create(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { artifact_set_canon(db, ctx, project, arguments) })
+    "source_create" -> with_project(db, arguments, fn(project) { source_create(db, ctx, project, arguments) })
     "capture_creative_contributions" ->
-      with_project(db, arguments, fn(project) { capture_contributions(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { capture_contributions(db, ctx, project, arguments) })
     "source_get" -> with_project(db, arguments, fn(project) { source_get(db, project, arguments) })
     "conversation_import" ->
-      with_project(db, arguments, fn(project) { conversation_import(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { conversation_import(db, ctx, project, arguments) })
     "composition_create" ->
-      with_project(db, arguments, fn(project) { composition_create(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { composition_create(db, ctx, project, arguments) })
     "composition_add_item" ->
-      with_project(db, arguments, fn(project) { composition_add_item(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { composition_add_item(db, ctx, project, arguments) })
     "composition_get" -> with_project(db, arguments, fn(project) { composition_get(db, project, arguments) })
-    "context_build" -> with_project(db, arguments, fn(project) { context_build(db, session, project, arguments) })
+    "context_build" -> with_project(db, arguments, fn(project) { context_build(db, ctx, project, arguments) })
     "entity_get" -> with_project(db, arguments, fn(project) { entity_get(db, project, arguments) })
-    "entity_create" -> with_project(db, arguments, fn(project) { entity_create(db, session, project, arguments) })
+    "entity_create" -> with_project(db, arguments, fn(project) { entity_create(db, ctx, project, arguments) })
     "entity_mention" ->
-      with_project(db, arguments, fn(project) { entity_mention(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { entity_mention(db, ctx, project, arguments) })
     "relationship_create" ->
-      with_project(db, arguments, fn(project) { relationship_create(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { relationship_create(db, ctx, project, arguments) })
     "relationship_get" -> with_project(db, arguments, fn(project) { relationship_get(db, project, arguments) })
     "relationship_list" -> with_project(db, arguments, fn(project) { relationship_list(db, project, arguments) })
     "statement_create" ->
-      with_project(db, arguments, fn(project) { statement_create(db, session, project, arguments) })
+      with_project(db, arguments, fn(project) { statement_create(db, ctx, project, arguments) })
     "statement_get" -> with_project(db, arguments, fn(project) { statement_get(db, project, arguments) })
     "statement_search" -> with_project(db, arguments, fn(project) { statement_search(db, project, arguments) })
     "contradictions_list" -> with_project(db, arguments, fn(project) { contradictions_list(db, project, arguments) })
@@ -1007,10 +1036,10 @@ fn project_create(db: Connection, arguments: Json) -> ToolOutcome {
   structured("created project " <> project.name, project_json(project))
 }
 
-fn artifact_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn artifact_create(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use input <- argument(new_artifact(arguments))
   use asks <- argument(span_asks(arguments))
-  use #(saved, same, spans) <- done(service.capture_with_spans(db, project, input, asks, service.context(actor(session))))
+  use #(saved, same, spans) <- done(service.capture_with_spans(db, project, input, asks, ctx))
   let saved_json = with_spans_json(artifact_json(saved), spans)
   let note = case same {
     [] -> ""
@@ -1169,15 +1198,15 @@ fn artifact_search(db: Connection, project: Project, arguments: Json) -> ToolOut
   }
 }
 
-fn artifact_update(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn artifact_update(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use reference <- argument(required_string(arguments, "reference"))
   use changes <- argument(changes(arguments))
   use current <- done(service.find(db, project, reference))
-  use changed <- done(service.update(db, current, changes, service.context(actor(session))))
+  use changed <- done(service.update(db, current, changes, ctx))
   structured("updated " <> artifact.alias(changed) <> "  " <> changed.title, artifact_json(changed))
 }
 
-fn artifact_link(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn artifact_link(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use from_reference <- argument(required_string(arguments, "from"))
   use to_reference <- argument(required_string(arguments, "to"))
   use link_type <- argument(result.try(required_string(arguments, "type"), link.parse_type))
@@ -1187,7 +1216,7 @@ fn artifact_link(db: Connection, session: Session, project: Project, arguments: 
   use from <- done(service.find(db, project, from_reference))
   use to <- done(service.find(db, project, to_reference))
   use made <- done(
-    service.link(db, from, link_type, to, option.unwrap(note, ""), epistemic, service.context(actor(session))),
+    service.link(db, from, link_type, to, option.unwrap(note, ""), epistemic, ctx),
   )
   structured(
     "linked " <> artifact.alias(from) <> " " <> link.type_code(link_type) <> " " <> artifact.alias(to),
@@ -1297,18 +1326,18 @@ fn artifact_get_history(db: Connection, project: Project, arguments: Json) -> To
   )
 }
 
-fn artifact_set_canon(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn artifact_set_canon(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use reference <- argument(required_string(arguments, "reference"))
   use status <- argument(result.try(required_string(arguments, "status"), kinds.parse_canon))
   use reason <- argument(required_string(arguments, "reason"))
   use current <- done(service.find(db, project, reference))
-  use changed <- done(service.change_canon(db, current, status, reason, service.context(actor(session))))
+  use changed <- done(service.change_canon(db, current, status, reason, ctx))
   structured(artifact.alias(changed) <> " is now " <> kinds.canon_code(changed.canon), artifact_json(changed))
 }
 
-fn source_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn source_create(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use draft <- argument(source_draft(arguments))
-  use made <- done(service.register_source(db, project, draft, service.context(actor(session))))
+  use made <- done(service.register_source(db, project, draft, ctx))
   structured("registered " <> source.alias(made) <> "  " <> made.title, json_bridge.to_glue(source.snapshot(made)))
 }
 
@@ -1327,7 +1356,7 @@ fn source_get(db: Connection, project: Project, arguments: Json) -> ToolOutcome 
   }
 }
 
-fn composition_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn composition_create(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use title <- argument(required_string(arguments, "title"))
   use form <- argument(required_string(arguments, "form"))
   use notes <- argument(optional_string(arguments, "notes"))
@@ -1337,12 +1366,12 @@ fn composition_create(db: Connection, session: Session, project: Project, argume
     title,
     form,
     option.unwrap(notes, ""),
-    service.context(actor(session)),
+    ctx,
   ))
   composition_result(db, project, "created " <> service.composition_line(made), made)
 }
 
-fn composition_add_item(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn composition_add_item(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use reference <- argument(required_string(arguments, "composition"))
   use artifact_ref <- argument(required_string(arguments, "artifact"))
   use at <- argument(optional_int(arguments, "position"))
@@ -1357,7 +1386,7 @@ fn composition_add_item(db: Connection, session: Session, project: Project, argu
     project,
     reference,
     service.AddItem(artifact_ref, choice, option.unwrap(note, ""), at),
-    service.context(actor(session)),
+    ctx,
   ))
   composition_result(db, project, service.composition_line(changed), changed)
 }
@@ -1381,9 +1410,9 @@ fn composition_get(db: Connection, project: Project, arguments: Json) -> ToolOut
   }
 }
 
-fn context_build(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn context_build(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use ask <- argument(context_ask(arguments))
-  use _ <- done(service.private_context_allowed(db, project, ask.include_private, service.context(actor(session))))
+  use _ <- done(service.private_context_allowed(db, project, ask.include_private, ctx))
   use package <- done(service.build_context(db, project, ask))
   structured(context_package.markdown(package), json_bridge.to_glue(context_package.to_json(package)))
 }
@@ -1436,7 +1465,7 @@ fn composition_result(db: Connection, project: Project, headline: String, c: com
   )
 }
 
-fn conversation_import(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn conversation_import(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use input <- argument(required_string(arguments, "text"))
   use code <- argument(required_string(arguments, "format"))
   use format <- argument(conversation.parse_format(code))
@@ -1447,7 +1476,7 @@ fn conversation_import(db: Connection, session: Session, project: Project, argum
     input,
     format,
     option.unwrap(title, ""),
-    service.context(actor(session)),
+    ctx,
   ))
   case result {
     service.AlreadyImported(first) ->
@@ -1482,9 +1511,9 @@ fn conversation_import(db: Connection, session: Session, project: Project, argum
   }
 }
 
-fn capture_contributions(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn capture_contributions(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use items <- argument(batch_items(arguments))
-  use saved <- done(service.capture_batch(db, project, items, service.context(actor(session))))
+  use saved <- done(service.capture_batch(db, project, items, ctx))
   let link_count = list.fold(items, 0, fn(total, item) { total + list.length(item.links) })
   structured(
     "saved "
@@ -1713,7 +1742,7 @@ fn entities_result(db: Connection, project: Project, found: List(#(entity.Entity
   structured(text, glust_json.Object([#("entities", json_bridge.to_glue(nabokov_json.JArray(views)))]))
 }
 
-fn entity_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn entity_create(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use kind <- argument(required_string(arguments, "kind"))
   use name <- argument(required_string(arguments, "name"))
   use reality <- argument(required_string(arguments, "reality"))
@@ -1731,14 +1760,14 @@ fn entity_create(db: Connection, session: Session, project: Project, arguments: 
       notes: option.unwrap(notes, ""),
       based_on: based_on,
     )
-  use made <- done(service.create_entity(db, project, ask, service.context(actor(session))))
+  use made <- done(service.create_entity(db, project, ask, ctx))
   entity_result(db, project, "created " <> service.entity_line(made), made)
 }
 
-fn entity_mention(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn entity_mention(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use reference <- argument(required_string(arguments, "entity"))
   use artifact_ref <- argument(required_string(arguments, "artifact"))
-  use #(e, a) <- done(service.mention_entity(db, project, reference, artifact_ref, service.context(actor(session))))
+  use #(e, a) <- done(service.mention_entity(db, project, reference, artifact_ref, ctx))
   entity_result(db, project, artifact.alias(a) <> " now mentions " <> entity.alias(e) <> " " <> e.name, e)
 }
 
@@ -1757,7 +1786,7 @@ fn percent_text(arguments: Json) -> Result(String, String) {
   optional_int(arguments, "confidence") |> result.map(fn(v) { option.unwrap(option.map(v, int.to_string), "") })
 }
 
-fn relationship_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn relationship_create(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use subject <- argument(required_string(arguments, "subject"))
   use predicate <- argument(required_string(arguments, "predicate"))
   use object <- argument(required_string(arguments, "object"))
@@ -1788,7 +1817,7 @@ fn relationship_create(db: Connection, session: Session, project: Project, argum
       confidence: confidence,
       supersedes: supersedes,
     )
-  use made <- done(service.record_relationship(db, project, ask, service.context(actor(session))))
+  use made <- done(service.record_relationship(db, project, ask, ctx))
   relationship_result(db, project, "recorded", made)
 }
 
@@ -1830,7 +1859,7 @@ fn relationship_list(db: Connection, project: Project, arguments: Json) -> ToolO
   structured(text, glust_json.Object([#("relationships", json_bridge.to_glue(nabokov_json.JArray(views)))]))
 }
 
-fn statement_create(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn statement_create(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use subject <- argument(required_string(arguments, "subject"))
   use predicate <- argument(required_string(arguments, "predicate"))
   use object <- argument(text_or_empty(arguments, "object"))
@@ -1866,7 +1895,7 @@ fn statement_create(db: Connection, session: Session, project: Project, argument
       basis: basis,
       told_by: told_by,
     )
-  use made <- done(service.record_statement(db, project, ask, service.context(actor(session))))
+  use made <- done(service.record_statement(db, project, ask, ctx))
   statement_result(db, project, "asserted", made)
 }
 
@@ -1893,7 +1922,7 @@ fn action_list(arguments: Json) -> ToolOutcome {
   )
 }
 
-fn author_infer(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn author_infer(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use text <- argument(required_string(arguments, "text"))
   use evidence <- argument(string_list(arguments, "evidence", Ok))
   use kind <- argument(text_or_empty(arguments, "kind"))
@@ -1904,7 +1933,7 @@ fn author_infer(db: Connection, session: Session, project: Project, arguments: J
     k -> k
   }
   use made <- done(
-    service.infer_preference(db, project, kind, text, scope, evidence, differs, service.context(actor(session))),
+    service.infer_preference(db, project, kind, text, scope, evidence, differs, ctx),
   )
   structured(
     "inferred " <> service.inference_line(made) <> " (not confirmed; the author decides)",
@@ -1912,7 +1941,7 @@ fn author_infer(db: Connection, session: Session, project: Project, arguments: J
   )
 }
 
-fn action_propose(db: Connection, session: Session, project: Project, arguments: Json) -> ToolOutcome {
+fn action_propose(db: Connection, ctx: Context, project: Project, arguments: Json) -> ToolOutcome {
   use action <- argument(required_string(arguments, "action"))
   use targets <- argument(string_list(arguments, "targets", Ok))
   use motivation <- argument(required_string(arguments, "motivation"))
@@ -1930,7 +1959,7 @@ fn action_propose(db: Connection, session: Session, project: Project, arguments:
       cost: cost,
       risks: risks,
     )
-  use made <- done(service.propose_action(db, project, draft, service.context(actor(session))))
+  use made <- done(service.propose_action(db, project, draft, ctx))
   structured(
     "proposed " <> service.proposal_line(db, project, made),
     glust_json.Object([#("proposal", json_bridge.to_glue(service.proposal_json(db, project, made)))]),

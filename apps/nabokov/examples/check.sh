@@ -820,6 +820,21 @@ print(d.execute("SELECT count(*) FROM artifacts").fetchone()[0], d.execute("SELE
 check "a key used for other arguments is refused" "$(echo "$keys_out" | sed -n 3p | grep -o 'already used for another artifact_create call with different arguments')" \
   "already used for another artifact_create call with different arguments"
 check "an empty key is refused" "$(echo "$keys_out" | sed -n 4p | grep -o '"code":-32602')" '"code":-32602'
+# NFR-019 (N15.15): the server logs JSON lines on stderr, one per tool call
+# with the correlation id its events carry, and never the story's text.
+log_db="$tmp/log.db"; "$n" init --db "$log_db" >/dev/null
+call 1 '{"project":"My novel","kind":"idea","title":"LOGSENTINEL title","content":"LOGSENTINEL content","idempotency_key":"LOGSENTINEL-key"}' \
+  | "$n" mcp --db "$log_db" >/dev/null 2>"$tmp/log.err"
+check "mcp logs are JSON lines" "$(python3 -I -c '
+import json, sys
+lines = open(sys.argv[1]).read().splitlines()
+print(len(lines), all(set(("time", "level", "msg")) <= set(json.loads(l)) for l in lines))' "$tmp/log.err")" "3 True"
+check "a tool call's log line carries its events' correlation id" "$(python3 -I -c '
+import json, sqlite3, sys
+line = [json.loads(l) for l in open(sys.argv[1]) if "tool call" in l][0]
+ids = {r[0] for r in sqlite3.connect(sys.argv[2]).execute("SELECT correlation_id FROM domain_events WHERE event_type LIKE ?", ("Artifact%",))}
+print(line["tool"], line["outcome"], ids == {line["correlation_id"]})' "$tmp/log.err" "$log_db")" "artifact_create ok True"
+check "the log holds no arguments or story text" "$(grep -c LOGSENTINEL "$tmp/log.err")" 0
 if command -v python3 >/dev/null; then
   mcp_db="$NABOKOV_DB.mcp"
   # A crash in the script fails the run with a line that says so (NFR-013).

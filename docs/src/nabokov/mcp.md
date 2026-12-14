@@ -5,6 +5,20 @@ the [Model Context Protocol](https://modelcontextprotocol.io)) work with a
 Nabokov database. It speaks JSON-RPC 2.0 over stdio: one JSON message per
 line on stdin, one reply per line on stdout. Logs go to stderr.
 
+The log is one JSON object per line: `time`, `level` and `msg` first. The
+server logs when it starts and stops, and once for each tool call, with the
+tool's name, how it ended (`ok`, `failed`, `bad_arguments` or
+`no_such_tool`), how many milliseconds it took and its `correlation_id`.
+Every event that call writes carries the same id, so a log line leads to
+its events and back. A line never holds the arguments or any text from the
+story, so the log can be kept and shared. A call the protocol refuses
+before any tool runs (an unknown tool, an argument of the wrong type) gets
+an error reply and no log line, since nothing happened.
+
+```text
+{"time":"2026-12-14T22:10:22.638Z","level":"info","msg":"tool call","tool":"artifact_create","correlation_id":"01a2769b-…","outcome":"ok","ms":3}
+```
+
 ```sh
 nabokov mcp --db novel.db
 ```
