@@ -24,6 +24,8 @@ import mcp_protocol.{
   NotFound, PromptMessages, ReadResource, Resource, ResourceList, ResourceTemplate, ResourceText, Server, ToolAnswer,
   ToolSpec,
 }
+import glust_time
+import nabokov/command_keys
 import nabokov/json_bridge
 import nabokov/private_guard
 import nabokov/prompts
@@ -58,7 +60,7 @@ pub fn server(version: String) -> Server {
     name: "nabokov",
     version: version,
     instructions: instructions,
-    tools: tools(),
+    tools: list.map(tools(), with_idempotency_key),
     resource_templates: [
       ResourceTemplate(
         "nabokov://projects/{id}",
@@ -755,12 +757,98 @@ fn project_uri(p: Project) -> String {
   "nabokov://projects/" <> p.id
 }
 
-/// Run one tool by name.
+/// Run one tool by name. A tool that changes something may carry
+/// `idempotency_key` (FR-EVT-009): see `call_once`. Only those tools list
+/// it, so the argument check refuses it on the others first.
 pub fn call_tool(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
+  case command_keys.take_key(arguments) {
+    Error(message) -> mcp_protocol.BadArguments(message)
+    Ok(#(Some(key), rest)) ->
+      case writes(name) {
+        True -> call_once(db, session, name, key, rest)
+        False -> run_tool(db, session, name, rest)
+      }
+    Ok(#(None, rest)) -> run_tool(db, session, name, rest)
+  }
+}
+
+fn run_tool(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
   case level_gate(db, session, name, arguments) {
     Error(refusal) -> refusal
     Ok(Nil) -> call_allowed(db, session, name, arguments)
   }
+}
+
+type Once {
+  First(ToolOutcome)
+  Repeat(command_keys.Kept)
+}
+
+/// FR-EVT-009: the first call with a key runs the tool and keeps its answer
+/// in the same transaction as its changes. A repeat with the same request
+/// gets that answer again, through today's privacy guard, and changes
+/// nothing. A failed call keeps nothing, so it can be tried again with the
+/// same key.
+fn call_once(db: Connection, session: Session, name: String, key: String, arguments: Json) -> ToolOutcome {
+  let request = command_keys.request_hash(name, arguments)
+  let once =
+    glust_sqlite.transaction(db, fn(tx) {
+      case command_keys.find(tx, key) {
+        Error(message) -> Error(glust_sqlite.SqlError(message))
+        Ok(Some(kept)) -> Ok(Repeat(kept))
+        Ok(None) -> {
+          let outcome = run_tool(tx, session, name, arguments)
+          case outcome {
+            mcp_protocol.ToolText(text, structured) -> {
+              let answer = glust_json.to_string(glust_json.Object([
+                #("text", glust_json.String(text)),
+                #("structured", option.unwrap(structured, glust_json.Null)),
+              ]))
+              case command_keys.keep(tx, key, command_keys.Kept(name, request, answer), glust_time.now_rfc3339()) {
+                Ok(Nil) -> Ok(First(outcome))
+                Error(message) -> Error(glust_sqlite.SqlError(message))
+              }
+            }
+            _ -> Ok(First(outcome))
+          }
+        }
+      }
+    })
+  case once {
+    Ok(First(outcome)) -> outcome
+    Ok(Repeat(kept)) if kept.command == name && kept.request_hash == request ->
+      repeat_answer(db, name, arguments, kept.answer)
+    Ok(Repeat(kept)) -> {
+      let first = case kept.command == name {
+        True -> "another " <> name <> " call with different arguments"
+        False -> "a " <> kept.command <> " call"
+      }
+      mcp_protocol.BadArguments(
+        "idempotency_key " <> key <> " was already used for " <> first <> "; send a new key for a new command",
+      )
+    }
+    // Another connection kept the same key first: its changes stand and
+    // ours were rolled back, so answer as a repeat.
+    Error(glust_sqlite.SqlError(message)) ->
+      case string.contains(message, "UNIQUE"), command_keys.find(db, key) {
+        True, Ok(Some(kept)) if kept.command == name && kept.request_hash == request ->
+          repeat_answer(db, name, arguments, kept.answer)
+        _, _ -> mcp_protocol.ToolFailed("storage: " <> message)
+      }
+  }
+}
+
+fn repeat_answer(db: Connection, name: String, arguments: Json, answer: String) -> ToolOutcome {
+  let outcome = case glust_json.parse(answer) {
+    Ok(kept) ->
+      case glust_json.field(kept, "text"), glust_json.field(kept, "structured") {
+        Ok(glust_json.String(text)), Ok(glust_json.Null) -> mcp_protocol.ToolText(text, None)
+        Ok(glust_json.String(text)), Ok(structured) -> mcp_protocol.ToolText(text, Some(structured))
+        _, _ -> mcp_protocol.ToolFailed("storage: a kept answer is damaged")
+      }
+    Error(_) -> mcp_protocol.ToolFailed("storage: a kept answer is damaged")
+  }
+  guard(db, name, arguments, outcome)
 }
 
 /// FR-ACT-003: at the manual and advisory levels an AI tool changes
@@ -784,7 +872,10 @@ fn level_gate(db: Connection, session: Session, name: String, arguments: Json) -
 }
 
 fn call_allowed(db: Connection, session: Session, name: String, arguments: Json) -> ToolOutcome {
-  let outcome = dispatch(db, session, name, arguments)
+  guard(db, name, arguments, dispatch(db, session, name, arguments))
+}
+
+fn guard(db: Connection, name: String, arguments: Json, outcome: ToolOutcome) -> ToolOutcome {
   case required_string(arguments, "project") {
     Error(_) -> outcome
     Ok(project_name) ->
@@ -2043,6 +2134,29 @@ fn list_text(lines: List(String)) -> String {
 }
 
 // Schemas --------------------------------------------------------------------
+
+/// A tool that changes something says it takes `idempotency_key`
+/// (FR-EVT-009).
+fn with_idempotency_key(tool: mcp_protocol.ToolSpec) -> mcp_protocol.ToolSpec {
+  case writes(tool.name), tool.input_schema {
+    True, glust_json.Object(fields) -> {
+      let key =
+        string_schema(
+          "A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing.",
+        )
+      let fields =
+        list.map(fields, fn(f) {
+          case f {
+            #("properties", glust_json.Object(properties)) ->
+              #("properties", glust_json.Object(list.append(properties, [#("idempotency_key", key)])))
+            other -> other
+          }
+        })
+      ToolSpec(..tool, input_schema: glust_json.Object(fields))
+    }
+    _, _ -> tool
+  }
+}
 
 fn object_schema(properties: List(#(String, Json)), required: List(String)) -> Json {
   glust_json.Object([

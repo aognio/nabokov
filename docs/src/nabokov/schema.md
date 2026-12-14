@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 29. The migrations, in order:
+Schema version 30. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -45,6 +45,7 @@ Schema version 29. The migrations, in order:
 | 27 | how a belief was learned |
 | 28 | search by meaning |
 | 29 | sign-in by link |
+| 30 | idempotency keys |
 
 ## Tables
 
@@ -841,6 +842,20 @@ CREATE TABLE signin_log (
   client TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX signin_log_asks ON signin_log(what, client, at);
+```
+
+### `command_keys`
+
+The first answer to each MCP call that carried an `idempotency_key` (FR-EVT-009, N15.3; see [Repeat-safe calls](mcp.md#repeat-safe-calls-idempotency-keys)). `request_hash` is the SHA-256 of the tool name and its arguments with object fields sorted; `answer` is `{"text": ..., "structured": ... or null}`. Not part of the novel: no events, not exported.
+
+```sql
+CREATE TABLE command_keys (
+  idempotency_key TEXT PRIMARY KEY CHECK (length(idempotency_key) BETWEEN 1 AND 200),
+  command TEXT NOT NULL CHECK (command <> ''),
+  request_hash TEXT NOT NULL CHECK (length(request_hash) = 64),
+  answer TEXT NOT NULL CHECK (json_valid(answer)),
+  created_at TEXT NOT NULL
+);
 ```
 
 SQLite also keeps `sqlite_sequence` (for `seq` in the event log) and the

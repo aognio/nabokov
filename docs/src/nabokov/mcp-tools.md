@@ -14,6 +14,7 @@ Create a new, empty project. The name must be new.
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | string | yes | A name for the project. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -85,6 +86,7 @@ Save a new artifact (a fragment of the novel or a note about it) in a project. R
 | `epistemic` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure it is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused. |
 | `tags` | array | no | Tags as dimension:value, such as theme:memory or character:vera. |
 | `source_span` | object | no | Where it came from. In an imported conversation: source and message, then start and end (characters counted from 0, end not included) or an exact quote found once in the message; neither means the whole message. The quoted text is always taken from the message. In another source (a book): an optional locator such as "p. 112" and quote. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -306,6 +308,7 @@ Change an artifact. A new title or text makes a new revision and keeps the old o
 | `kind` | one of `idea`, `observation`, `research_note`, `autobiographical_memory`, `historical_hypothesis`, `narrative_hypothesis`, `dialogue_fragment`, `scene_draft`, `character_insight`, `philosophical_concept`, `creative_constraint`, `authorial_decision`, `unresolved_question`, `methodological_principle` | no | A new kind. |
 | `add_tags` | array | no | Tags as dimension:value, such as theme:memory or character:vera. |
 | `remove_tags` | array | no | Tags as dimension:value, such as theme:memory or character:vera. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -416,6 +419,7 @@ Save many contributions in one call, for example the ideas, notes and scene draf
 |---|---|---|---|
 | `project` | string | yes | The project's name. |
 | `items` | array | yes | The contributions, 1 to 50. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -530,6 +534,7 @@ Link two artifacts, such as a scene that expands an idea. It reads as `from`, th
 | `to` | string | yes | The artifact the link points to (alias, number or id). |
 | `note` | string | no | Why they are linked, in a sentence. |
 | `epistemic` | one of `unverified`, `hypothetical`, `supported`, `contested`, `contradicted`, `author_confirmed`, `fictionally_established` | no | How sure the link is. Default: unverified. `author_confirmed` is the author's to set; an agent is refused. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -695,6 +700,7 @@ Change an artifact's canon status, with a reason. You may propose material as ex
 | `reference` | string | yes | The artifact's alias (IDE-000001), number (1) or id. |
 | `status` | one of `not_applicable`, `exploratory`, `candidate`, `approved`, `superseded`, `rejected` | yes | The new canon status. |
 | `reason` | string | yes | Why, in a sentence. Required. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -754,6 +760,7 @@ Register a source the novel draws on (a book, article, interview, web page). Ret
 | `date` | string | no | When it was published: YYYY, YYYY-MM or YYYY-MM-DD. |
 | `url` | string | no | Where to find it, an http or https address. |
 | `notes` | string | no | Anything else worth keeping about it. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -842,6 +849,7 @@ Import a conversation (for example a chat about the novel) as a source with its 
 | `text` | string | yes | The whole conversation, as given. |
 | `format` | one of `markdown`, `text`, `json` | yes | markdown: "# Title", optional "External id:" and "URL:" lines, then a "## Speaker" heading per message ("## Ana (2026-03-01 10:15)" adds a time). text: pasted chat where "Name:" after a blank line starts a message. json: {title, external_id, url, messages: [{speaker, sent_at, text}]} or a list of messages. |
 | `title` | string | no | A title, needed when the text has none (plain text never has one). |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -895,6 +903,7 @@ Create a composition: an ordered arrangement of artifacts, such as a chapter or 
 | `title` | string | yes | The composition's title. |
 | `form` | one of `scene`, `sequence`, `chapter`, `act`, `subplot`, `character_arc`, `montage`, `manuscript`, `other` | yes | What kind of arrangement it is. |
 | `notes` | string | no | Optional notes on the composition. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -942,6 +951,7 @@ Add an artifact to a composition, at the end or at a position. The item follows 
 | `position` | integer | no | Where to put it, from 1. Leave out to add at the end. |
 | `pinned_revision` | integer | no | Pin to this revision of the artifact. Leave out to follow the latest. |
 | `note` | string | no | Optional note on why this item is here. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -1063,6 +1073,7 @@ Create an entity of the codex. A real person and their fictional version are two
 | `external_ids` | array | no | Ids in other catalogues, such as a Wikidata id. |
 | `notes` | string | no | Optional notes. |
 | `based_on` | string | no | For a fictional entity: the real entity it is based on (PER-000001, number or id). |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -1121,6 +1132,7 @@ Record that an artifact mentions an entity. Nothing about the artifact changes. 
 | `project` | string | yes | The project's name. |
 | `entity` | string | yes | The entity's alias (CHR-000001), number or id. |
 | `artifact` | string | yes | The artifact's alias (SCN-000012), number or id. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -1187,6 +1199,7 @@ Create an entity of the codex. A real person and their fictional version are two
 | `external_ids` | array | no | Ids in other catalogues, such as a Wikidata id. |
 | `notes` | string | no | Optional notes. |
 | `based_on` | string | no | For a fictional entity: the real entity it is based on (PER-000001, number or id). |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -1311,6 +1324,7 @@ Record a relationship between two entities of the codex, such as "Marek is loyal
 | `evidence` | array | no | Artifacts (NOT-000184) or sources (SRC-000032) that back it. |
 | `confidence` | integer | no | Whole percent, 0 to 100. |
 | `supersedes` | string | no | The relationship this one replaces (REL-000001). |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -1547,6 +1561,7 @@ Assert a fact about an entity in one world: a subject, a predicate and either an
 | `supersedes` | string | no | The statement this one replaces (STM-000001). |
 | `basis` | one of `told`, `witnessed`, `inferred`, `suspects`, `could_discover` | no | In a belief world or the reader's world only: how they came to it. could_discover means they do not hold it yet but could find it out. |
 | `told_by` | string | no | With basis told: the character or person who told them. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 
@@ -2141,6 +2156,7 @@ Propose an action to the author without running it (FR-ACT-002), such as suggest
 | `benefit` | string | no | What the author would gain. |
 | `cost` | string | no | What it would cost. Default: the action's own cost, such as local or model_tokens. |
 | `risks` | array | no | What could go wrong. At most 20. |
+| `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
 

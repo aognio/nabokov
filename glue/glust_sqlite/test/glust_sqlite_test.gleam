@@ -142,3 +142,32 @@ pub fn library_version_is_three_numbers_test() {
   let assert [major, _, _] = string.split(version, ".")
   let assert "3" = major
 }
+
+pub fn inner_rollback_keeps_outer_rows_test() {
+  let db = setup()
+  let assert Ok(Nil) =
+    glust_sqlite.transaction(db, fn(tx) {
+      let assert Ok(_) = glust_sqlite.execute(tx, "INSERT INTO notes (title) VALUES (?)", [Text("outer")])
+      // The inner body runs (an outer BEGIN used to refuse a second one).
+      let assert Error(SqlError("undo the inner part")) =
+        glust_sqlite.transaction(tx, fn(inner) {
+          let assert Ok(_) = glust_sqlite.execute(inner, "INSERT INTO notes (title) VALUES (?)", [Text("inner")])
+          Error(SqlError("undo the inner part"))
+        })
+      Ok(Nil)
+    })
+  let assert Ok([[Text("outer")]]) = glust_sqlite.query(db, "SELECT title FROM notes", [])
+}
+
+pub fn outer_rollback_undoes_a_committed_inner_transaction_test() {
+  let db = setup()
+  let assert Error(_) =
+    glust_sqlite.transaction(db, fn(tx) {
+      let assert Ok(_) =
+        glust_sqlite.transaction(tx, fn(inner) {
+          glust_sqlite.execute(inner, "INSERT INTO notes (title) VALUES (?)", [Text("inner")])
+        })
+      Error(SqlError("undo everything"))
+    })
+  let assert Ok([[Int(0)]]) = glust_sqlite.query(db, "SELECT count(*) FROM notes", [])
+}

@@ -95,28 +95,37 @@ pub fn query(
 
 /// Run `body` inside a transaction: commit if it returns `Ok`, roll back if
 /// it returns `Error`. A panic inside `body` does not roll back.
+///
+/// Transactions nest. Inside another transaction this one is a savepoint: an
+/// `Error` undoes only what `body` did, and nothing is saved until the
+/// outermost transaction commits. So a caller can run several functions that
+/// each use `transaction` as one unit.
 pub fn transaction(
   connection: Connection,
   body: fn(Connection) -> Result(a, SqlError),
 ) -> Result(a, SqlError) {
-  case execute_batch(connection, "BEGIN") {
+  case execute_batch(connection, "SAVEPOINT glust_tx") {
     Error(e) -> Error(e)
     Ok(_) ->
       case body(connection) {
         Ok(value) ->
-          case execute_batch(connection, "COMMIT") {
+          case execute_batch(connection, "RELEASE glust_tx") {
             Ok(_) -> Ok(value)
             Error(e) -> {
-              let _ = execute_batch(connection, "ROLLBACK")
+              let _ = undo(connection)
               Error(e)
             }
           }
         Error(e) -> {
-          let _ = execute_batch(connection, "ROLLBACK")
+          let _ = undo(connection)
           Error(e)
         }
       }
   }
+}
+
+fn undo(connection: Connection) -> Result(Nil, SqlError) {
+  execute_batch(connection, "ROLLBACK TO glust_tx; RELEASE glust_tx")
 }
 
 fn wrap(result: Result(a, String)) -> Result(a, SqlError) {

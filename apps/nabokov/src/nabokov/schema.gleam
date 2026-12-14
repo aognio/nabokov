@@ -36,6 +36,7 @@ pub fn migrations() -> List(Migration) {
     Migration(27, "how a belief was learned", migration_0027),
     Migration(28, "search by meaning", migration_0028),
     Migration(29, "sign-in by link", migration_0029),
+    Migration(30, "idempotency keys", migration_0030),
   ]
 }
 
@@ -780,4 +781,17 @@ CREATE TABLE signin_log (
   client TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX signin_log_asks ON signin_log(what, client, at);
+"
+
+// Idempotency keys for commands (FR-EVT-009, N15.3; command_keys.gleam).
+// Not part of the novel: no events, never exported. `answer` is the first
+// answer as JSON: {"text": ..., "structured": ... or null}.
+const migration_0030 = "
+CREATE TABLE command_keys (
+  idempotency_key TEXT PRIMARY KEY CHECK (length(idempotency_key) BETWEEN 1 AND 200),
+  command TEXT NOT NULL CHECK (command <> ''),
+  request_hash TEXT NOT NULL CHECK (length(request_hash) = 64),
+  answer TEXT NOT NULL CHECK (json_valid(answer)),
+  created_at TEXT NOT NULL
+);
 "

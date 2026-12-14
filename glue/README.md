@@ -9,7 +9,7 @@ never call a crate themselves.
 | Package | Need | Crate | State |
 |---|---|---|---|
 | `glust_json` | Encode and decode JSON | serde_json | done, 8 tests |
-| `glust_sqlite` | SQLite with transactions and full-text search | rusqlite (bundled) | done, 12 tests |
+| `glust_sqlite` | SQLite with transactions and full-text search | rusqlite (bundled) | done, 14 tests |
 | `glust_fs` | Files, stdin, arguments, environment, exit codes | Rust std | done, 9 tests + 6 checks |
 | `glust_time` | Current time, RFC 3339 text | Rust std | done, 6 tests |
 | `glust_uuid` | UUIDv7 ids that sort by time | uuid | done, 4 tests |

@@ -140,6 +140,30 @@ they do.
 `build_scene_context` and `review_author_hypotheses` (FR-MCP-005) wait for
 the context builder (N5) and the author model.
 
+## Repeat-safe calls (idempotency keys)
+
+Every tool that changes something takes an optional `idempotency_key`: a
+string the client chooses, 1 to 200 characters, with no space at either end
+(FR-EVT-009). Use it when a call may be sent twice, for example after a lost
+connection.
+
+- **The first call with a key** runs the tool. Its answer is kept under the
+  key in the same transaction as its changes, so either both are saved or
+  neither is.
+- **The same call again with the same key** gets the first answer back and
+  changes nothing: no new events. The arguments are compared as JSON, so the
+  order of their fields does not matter. The answer still passes the privacy
+  guard as it stands now (FR-AUT-005).
+- **The same key with other arguments, or for another tool,** is refused
+  with -32602 and changes nothing: send a new key for a new command.
+- **A call that is refused** (`isError`) keeps nothing, so it can be tried
+  again with the same key.
+
+Keys belong to the database, not to a project, because `project_create` has
+no project yet. They live in `command_keys`, are not part of the novel and
+are never exported. Tools that only read do not list the argument, so it is
+refused there like any unknown argument.
+
 ## Errors
 
 | Code | When |

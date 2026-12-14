@@ -23,7 +23,7 @@ check "version names Glust and SQLite" "$("$n" version | sed -n '2,3p' | sed -E 
 sqlite ok"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 29"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 30"
 # FR-PRJ-003, FR-PRJ-004 (N15.1): init makes a project in a new database, and
 # a command without a project name uses it while it is the only one.
 check "init makes a first project" "$(env -u NABOKOV_PROJECT "$n" init --db "$tmp/first.db" | sed -n 2p)" \
@@ -271,7 +271,7 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 29"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 30"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
 fi
 
@@ -704,6 +704,25 @@ check "mcp answers ping" "$(echo "$mcp_out" | sed -n 1p)" '{"jsonrpc":"2.0","id"
 check "mcp parse error" "$(echo "$mcp_out" | sed -n 2p | grep -o '"code":-32700')" '"code":-32700'
 check "mcp unknown method" "$(echo "$mcp_out" | sed -n 3p | grep -o '"code":-32601')" '"code":-32601'
 check "mcp never answers a notification" "$(echo "$mcp_out" | wc -l | tr -d ' ')" 3
+# FR-EVT-009 (N15.3): the same tool call sent twice with one idempotency key
+# leaves one set of events and gets the first answer back.
+keys_db="$tmp/keys.db"; "$n" init --db "$keys_db" >/dev/null
+call() { echo "{\"jsonrpc\":\"2.0\",\"id\":$1,\"method\":\"tools/call\",\"params\":{\"name\":\"artifact_create\",\"arguments\":$2}}"; }
+keys_out="$(printf '%s\n' \
+  "$(call 1 '{"project":"My novel","kind":"idea","title":"Rain","content":"It rained all week.","idempotency_key":"k-1"}')" \
+  "$(call 2 '{"idempotency_key":"k-1","content":"It rained all week.","title":"Rain","kind":"idea","project":"My novel"}')" \
+  "$(call 3 '{"project":"My novel","kind":"idea","title":"Snow","content":"It snowed.","idempotency_key":"k-1"}')" \
+  "$(call 4 '{"project":"My novel","kind":"idea","title":"Rain","content":"x","idempotency_key":""}')" \
+  | "$n" mcp --db "$keys_db" 2>/dev/null)"
+check "a repeated key gets the first answer" \
+  "$(echo "$keys_out" | sed -n '1,2p' | sed -E 's/^\{"jsonrpc":"2.0","id":[0-9]+,//' | uniq | wc -l | tr -d ' ')" 1
+check "a repeated key leaves one set of events" "$(python3 -I -c '
+import sqlite3, sys
+d = sqlite3.connect(sys.argv[1])
+print(d.execute("SELECT count(*) FROM artifacts").fetchone()[0], d.execute("SELECT count(*) FROM domain_events WHERE event_type LIKE ?", ("Artifact%",)).fetchone()[0], d.execute("SELECT count(*) FROM command_keys").fetchone()[0])' "$keys_db")" "1 1 1"
+check "a key used for other arguments is refused" "$(echo "$keys_out" | sed -n 3p | grep -o 'already used for another artifact_create call with different arguments')" \
+  "already used for another artifact_create call with different arguments"
+check "an empty key is refused" "$(echo "$keys_out" | sed -n 4p | grep -o '"code":-32602')" '"code":-32602'
 if command -v python3 >/dev/null; then
   mcp_db="$NABOKOV_DB.mcp"
   # A crash in the script fails the run with a line that says so (NFR-013).

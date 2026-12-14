@@ -121,6 +121,12 @@
       "metadata": {
         "description": "With basis told: the character or person who told them."
       }
+    },
+    "idempotency_key": {
+      "type": "string",
+      "metadata": {
+        "description": "A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing."
+      }
     }
   },
   "metadata": {
