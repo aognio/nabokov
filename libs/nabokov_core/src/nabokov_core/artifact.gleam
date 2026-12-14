@@ -329,12 +329,22 @@ pub fn classify(
 }
 
 /// Allowed canon moves. Rejected work is kept and may be reconsidered
-/// (ANNE-P018); only approved work can be superseded.
+/// (ANNE-P018, FR-CAN-004); only approved work can be superseded, and
+/// superseded work is final unless it is restored to approved, which only
+/// the author may do (FR-CAN-003).
 pub fn can_move_canon(from: CanonStatus, to: CanonStatus) -> Bool {
+  canon_move_refusal(from, to) == Ok(Nil)
+}
+
+/// Why a canon move is not allowed, in plain words.
+pub fn canon_move_refusal(from: CanonStatus, to: CanonStatus) -> Result(Nil, String) {
   case from, to {
-    _, Superseded -> from == Approved
-    Superseded, _ -> False
-    _, _ -> from != to
+    _, _ if from == to -> Error("it is already " <> kinds.canon_code(to))
+    Approved, Superseded -> Ok(Nil)
+    _, Superseded -> Error("only approved material can be superseded")
+    Superseded, Approved -> Ok(Nil)
+    Superseded, _ -> Error("superseded is final; it can only be restored to approved")
+    _, _ -> Ok(Nil)
   }
 }
 
@@ -345,16 +355,18 @@ pub fn change_canon(
   reason: String,
   event_id: String,
 ) -> Result(#(Artifact, DomainEvent), String) {
-  case may_set_canon(ctx, to), can_move_canon(artifact.canon, to) {
+  case may_set_canon(ctx, to), canon_move_refusal(artifact.canon, to) {
     False, _ -> Error("only the author can mark an artifact " <> kinds.canon_code(to))
-    True, False ->
+    True, Error(why) ->
       Error(
         "cannot move canon status from "
         <> kinds.canon_code(artifact.canon)
         <> " to "
-        <> kinds.canon_code(to),
+        <> kinds.canon_code(to)
+        <> ": "
+        <> why,
       )
-    True, True -> {
+    True, Ok(Nil) -> {
       let updated = Artifact(..artifact, canon: to, updated_at: ctx.now)
       let payload =
         JObject([

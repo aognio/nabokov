@@ -116,7 +116,14 @@ pub fn classify_keeps_identity_test() {
 pub fn canon_rules_test() {
   let assert True = artifact.can_move_canon(Approved, Superseded)
   let assert False = artifact.can_move_canon(Candidate, Superseded)
-  let assert False = artifact.can_move_canon(Superseded, Approved)
+  // FR-CAN-003: restoring an earlier decision is the one way back.
+  let assert True = artifact.can_move_canon(Superseded, Approved)
+  let assert False = artifact.can_move_canon(Superseded, Candidate)
+  let assert Error("superseded is final; it can only be restored to approved") =
+    artifact.canon_move_refusal(Superseded, Rejected)
+  let assert Error("only approved material can be superseded") =
+    artifact.canon_move_refusal(Rejected, Superseded)
+  let assert Error("it is already exploratory") = artifact.canon_move_refusal(Exploratory, Exploratory)
   let assert True = artifact.can_move_canon(Rejected, Candidate)
   let assert False = artifact.can_move_canon(Exploratory, Exploratory)
 }
@@ -127,6 +134,30 @@ pub fn only_the_author_approves_test() {
   let assert Ok(#(b, evt)) = artifact.change_canon(author(), a, Approved, "keep", "e2")
   let assert Approved = b.canon
   let assert "CanonDecisionRecorded" = evt.event_type
+}
+
+/// FR-CAN-003: superseded is final unless the author restores it to approved.
+pub fn only_the_author_restores_superseded_work_test() {
+  let a = captured()
+  let assert Ok(#(b, _)) = artifact.change_canon(author(), a, Approved, "keep", "e2")
+  let assert Ok(#(c, _)) = artifact.change_canon(author(), b, Superseded, "newer version", "e3")
+  let assert Error("cannot move canon status from superseded to candidate: superseded is final; it can only be restored to approved") =
+    artifact.change_canon(author(), c, Candidate, "again", "e4")
+  let assert Error("only the author can mark an artifact approved") =
+    artifact.change_canon(agent(), c, Approved, "restore", "e4")
+  let assert Ok(#(d, _)) = artifact.change_canon(author(), c, Approved, "the newer one did not work", "e4")
+  let assert Approved = d.canon
+}
+
+/// FR-CAN-004: rejected material is kept and can be reconsidered.
+pub fn rejected_work_can_be_reconsidered_test() {
+  let a = captured()
+  let assert Ok(#(b, _)) = artifact.change_canon(author(), a, Rejected, "not now", "e2")
+  let assert Ok(#(c, _)) = artifact.change_canon(agent(), b, Exploratory, "worth another look", "e3")
+  let assert Exploratory = c.canon
+  let assert True = c.content == a.content
+  let assert Ok(#(d, _)) = artifact.change_canon(author(), b, Candidate, "maybe after all", "e3")
+  let assert Candidate = d.canon
 }
 
 pub fn add_tags_test() {

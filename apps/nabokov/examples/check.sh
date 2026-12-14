@@ -37,6 +37,14 @@ check "project list shows the count and when it was made" \
   "$("$n" project list --db "$tmp/first.db" | sed 's/created [0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z/created TIME/')" "My novel  (1 artifact, created TIME)"
 check "project list --json has the artifact count" \
   "$(env -u NABOKOV_PROJECT "$n" add --kind idea --title Second --content "A second line." --db "$tmp/first.db" >/dev/null; "$n" project list --json --db "$tmp/first.db" | python3 -I -c 'import json,sys; print([p["artifact_count"] for p in json.load(sys.stdin)])')" "[2]"
+# FR-CLI-005: the database is --db, then NABOKOV_DB, then ./nabokov.db.
+mkdir "$tmp/where"
+check "--db comes before NABOKOV_DB" \
+  "$(cd "$tmp/where" && NABOKOV_DB="$tmp/where/env.db" env -u NABOKOV_PROJECT "$n" init --db "$tmp/where/flag.db" >/dev/null; ls "$tmp/where" | tr '\n' ' ')" "flag.db "
+check "NABOKOV_DB comes before ./nabokov.db" \
+  "$(cd "$tmp/where" && NABOKOV_DB="$tmp/where/env.db" env -u NABOKOV_PROJECT "$n" init >/dev/null; ls "$tmp/where" | tr '\n' ' ')" "env.db flag.db "
+check "./nabokov.db when neither is given" \
+  "$(cd "$tmp/where" && env -u NABOKOV_DB -u NABOKOV_PROJECT "$n" init >/dev/null; ls "$tmp/where" | tr '\n' ' ')" "env.db flag.db nabokov.db "
 "$n" project create Second --db "$tmp/first.db" >/dev/null
 check "with two projects a name is needed" "$(env -u NABOKOV_PROJECT "$n" list --db "$tmp/first.db" 2>&1 | head -1)" \
   "nabokov: say which project with --project NAME or NABOKOV_PROJECT; this database has My novel, Second"
@@ -112,6 +120,19 @@ check "agent may propose" "$("$n" canon 1 candidate --reason maybe --as agent:re
 check "author approves" "$(code "$n" canon 1 approved --reason keep)" 0
 check "approved may go back to candidate" "$(code "$n" canon 1 candidate --reason x)" 0
 check "only approved can be superseded" "$(code "$n" canon 2 superseded --reason x)" 1
+# FR-CAN-003, FR-CAN-004 in a database of their own, so the canon history
+# below stays as it is.
+can=(--db "$tmp/canon.db" --project Canon)
+"$n" init --db "$tmp/canon.db" >/dev/null; "$n" project create Canon --db "$tmp/canon.db" >/dev/null
+"$n" add --kind idea --title Old --content "The first ending." "${can[@]}" >/dev/null
+check "refusing a supersede says why" "$("$n" canon 1 superseded --reason x "${can[@]}" 2>&1 | head -1)" \
+  "nabokov: cannot move canon status from not_applicable to superseded: only approved material can be superseded"
+check "superseded is final" "$("$n" canon 1 approved --reason ok "${can[@]}" >/dev/null; "$n" canon 1 superseded --reason newer "${can[@]}" >/dev/null; "$n" canon 1 candidate --reason x "${can[@]}" 2>&1 | head -1)" \
+  "nabokov: cannot move canon status from superseded to candidate: superseded is final; it can only be restored to approved"
+check "an agent cannot restore it" "$(code "$n" canon 1 approved --reason back --as agent:helper "${can[@]}")" 1
+check "the author restores an earlier decision" "$("$n" canon 1 approved --reason "the new ending failed" "${can[@]}" | sed -n 2p | grep -o 'canon: approved')" "canon: approved"
+check "rejected work is kept and reconsidered" "$("$n" canon 1 rejected --reason no "${can[@]}" >/dev/null; "$n" canon 1 exploratory --reason "another look" --as agent:helper "${can[@]}" >/dev/null; "$n" get 1 "${can[@]}" | sed -n '2p;7p' | tr '\n' ';')" \
+  "kind: idea, epistemic: unverified, canon: exploratory, revision 1;The first ending.;"
 
 check "revise" "$("$n" revise 2 --content "Rain on the glass." | sed -n 2p)" \
   "kind: scene_draft, epistemic: unverified, canon: not_applicable, revision 2"

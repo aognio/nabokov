@@ -579,6 +579,12 @@ nabokov feedback list
 
 ## The canon and its decisions
 
+`canon REF STATUS --reason TEXT` moves an artifact between the canon
+statuses. Rejected material is kept and can be moved back to exploratory or
+candidate. Only approved material can be superseded, and superseded is final,
+except that the author can restore it to approved. A move that is not allowed
+is refused with the reason (FR-CAN-003, FR-CAN-004).
+
 `canon` lists the approved material, the book as it stands, and says how
 many artifacts were superseded or rejected. It takes the same `--kind` and
 `--tag` filters as `list` (use `list --canon STATUS` for any other status).
