@@ -556,6 +556,12 @@ fn run(a: Args) -> Result(String, Failure) {
     ["privacy", "allow-agents"] -> with_project(a, fn(db, project) { set_privacy(db, project, True, a) })
     ["privacy", "keep-private"] -> with_project(a, fn(db, project) { set_privacy(db, project, False, a) })
     ["export", dir] -> with_project(a, fn(db, project) { export_project(db, project, dir, a) })
+    ["import", dir] ->
+      // Check the folder first, so a mistyped path makes no database.
+      case glust_fs.kind(dir) {
+        glust_fs.Directory -> with_db(a, fn(db) { import_project(db, dir, a) })
+        _ -> Error(Usage("no folder at " <> dir))
+      }
     ["context", "build"] -> with_project(a, fn(db, project) { build_context(db, project, a) })
     _ -> Error(Usage("unknown command: " <> string.join(a.words, " ")))
   }
@@ -766,6 +772,9 @@ Commands:
   subscription check   compare the new material now (also runs by itself)
   export DIR [--exclude-private]   the whole project as plain files in a
       new folder: Markdown, JSON Lines and a manifest (see the export format)
+  import DIR       bring an export folder back as a new project; its
+      manifest and hashes are checked first, and ids are kept, so import
+      into a database that does not have the project yet
   mcp              serve the database to an AI client over MCP (stdio)
   serve [--port N] [--requests N] [--read-only]
                    web pages on 127.0.0.1 (default port 8080; 0 picks a
@@ -2714,6 +2723,26 @@ fn diff_revisions(
 }
 
 /// FR-EXP-003 to 006: `export DIR [--exclude-private]`.
+fn import_project(db: Connection, dir: String, a: Args) -> Result(String, Failure) {
+  use summary <- result_then(service.import_project(db, dir, context(a)))
+  let counts =
+    list.filter_map(summary.entries, fn(e) {
+      case string.ends_with(e.path, ".jsonl") && e.records > 0 {
+        True -> Ok(int.to_string(e.records) <> " " <> string.drop_end(e.path, 6))
+        False -> Error(Nil)
+      }
+    })
+  let shift = case summary.event_shift {
+    0 -> ""
+    n -> "; event numbers moved up by " <> int.to_string(n) <> " because this database already used them"
+  }
+  Ok(
+    "imported " <> summary.project.name <> " from " <> dir <> ": " <> int.to_string(summary.artifacts)
+    <> " artifacts" <> string.concat(list.map(counts, fn(c) { ", " <> c })) <> shift
+    <> ". Run nabokov doctor to check it",
+  )
+}
+
 fn export_project(db: Connection, project: store.Project, dir: String, a: Args) -> Result(String, Failure) {
   use summary <- result_then(service.export_project(
     db,

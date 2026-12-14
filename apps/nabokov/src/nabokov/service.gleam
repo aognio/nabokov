@@ -1507,6 +1507,85 @@ pub fn export_project(
   }
 }
 
+// Project import (FR-CON-004, N14) ------------------------------------------
+
+/// What an import brought in: the project and how many records of each
+/// export file, and how far the event numbers moved (0 when they were free).
+pub type ImportSummary {
+  ImportSummary(project: Project, artifacts: Int, entries: List(export.Entry), event_shift: Int)
+}
+
+/// Read the export folder `dir` and write its project into this database.
+/// The manifest and every file's SHA-256 are checked first; a newer format
+/// is refused with a message. Ids are kept, so a project that is already
+/// here (by id or by name) is refused: import into another database.
+pub fn import_project(db: Connection, dir: String, ctx: Context) -> Result(ImportSummary, Failure) {
+  let read = fn(path) { glust_fs.read_text(glust_fs.join(dir, path)) }
+  use manifest_text <- then(case glust_fs.kind(dir), read("manifest.json") {
+    glust_fs.Directory, Ok(text) -> Ok(text)
+    glust_fs.Directory, Error(_) -> Error(Refused(dir <> " has no manifest.json; is it a Nabokov export?"))
+    _, _ -> Error(Refused("no folder at " <> dir))
+  })
+  use manifest <- then(
+    json_bridge.parse(manifest_text) |> result.map_error(fn(m) { Refused("manifest.json is not JSON: " <> m) }),
+  )
+  use checked <- then(
+    export.check_manifest(manifest, fn(path) {
+      case read(path) {
+        Ok(text) -> Ok(export.Entry(path, export.records_in(path, text), glust_hash.sha256_text(text)))
+        Error(_) -> Error(Nil)
+      }
+    })
+    |> result.map_error(Refused),
+  )
+  use projects <- then(store.list_projects(db) |> storage)
+  use _ <- then(case list.find(projects, fn(p) { p.id == checked.project_id || p.name == checked.project }) {
+    Ok(p) if p.id == checked.project_id ->
+      Error(Refused("this database already has the project " <> p.name <> " from this export; import into another database"))
+    Ok(p) -> Error(Refused("a project named " <> p.name <> " already exists in this database"))
+    Error(Nil) -> Ok(Nil)
+  })
+  use artifacts <- then(list.try_map(checked.artifacts, fn(path) { import_artifact(path, read) }))
+  use records <- then(
+    list.try_map(export.record_files(), fn(file) {
+      case list.any(checked.entries, fn(e) { e.path == file }), read(file) {
+        True, Ok(text) -> {
+          let lines = list.filter(string.split(text, "\n"), fn(line) { line != "" })
+          Ok(store.ImportFile(file, "[" <> string.join(lines, ",") <> "]"))
+        }
+        True, Error(_) -> Error(Refused(file <> " cannot be read"))
+        False, _ -> Ok(store.ImportFile(file, "[]"))
+      }
+    }),
+  )
+  let project = store.Project(checked.project_id, checked.project, option.unwrap(checked.project_created_at, ctx.now))
+  use shift <- then(
+    store.import_project(db, project, [store.ImportFile("artifacts", json.to_string(json.JArray(artifacts))), ..records])
+    |> result.map_error(fn(m) { Refused("the export could not be imported, so nothing was written: " <> m) }),
+  )
+  Ok(ImportSummary(project, list.length(artifacts), checked.entries, shift))
+}
+
+/// One artifact file as its front matter with the text under "content".
+fn import_artifact(path: String, read: fn(String) -> Result(String, glust_fs.FsError)) -> Result(json.Json, Failure) {
+  use text <- then(read(path) |> result.map_error(fn(_) { Refused(path <> " cannot be read") }))
+  use #(raw, body) <- then(export.split_artifact(path, text) |> result.map_error(Refused))
+  use fields <- then(
+    list.try_map(raw, fn(field) {
+      case json_bridge.parse(field.1) {
+        Ok(value) -> Ok(#(field.0, value))
+        Error(m) -> Error(Refused(path <> ": the value of " <> field.0 <> " is not JSON: " <> m))
+      }
+    }),
+  )
+  use hash <- then(case list.key_find(fields, "content_hash") {
+    Ok(json.JString(hash)) -> Ok(hash)
+    _ -> Error(Refused(path <> " has no content_hash"))
+  })
+  use content <- then(export.artifact_content(path, body, hash, glust_hash.sha256_text) |> result.map_error(Refused))
+  Ok(json.JObject(list.append(fields, [#("content", json.JString(content))])))
+}
+
 fn write_entry(root: String, path: String, text: String, records: Int) -> Result(export.Entry, Failure) {
   use _ <- then(written(glust_fs.write_text(glust_fs.join(root, path), text)))
   Ok(export.Entry(path, records, glust_hash.sha256_text(text)))

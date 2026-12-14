@@ -2552,6 +2552,181 @@ pub fn export_lines(
   }
 }
 
+// Project import (FR-CON-004, N14) ------------------------------------------
+
+/// One export file to bring back: its name and its records as one JSON
+/// array (the lines of a .jsonl file joined, or the artifacts' front matter
+/// with their text under "content").
+pub type ImportFile {
+  ImportFile(name: String, records: String)
+}
+
+/// Write a project from an export into this database in one transaction:
+/// every row keeps its id, so nothing else in the export has to change.
+/// Events keep their numbers when the database has none as high; otherwise
+/// all of them move up by the same amount, and the result says by how much.
+/// Each table is filled by one statement over `json_each`, the inverse of
+/// `export_lines`. The caller has checked the manifest and every hash.
+pub fn import_project(db: Connection, project: Project, files: List(ImportFile)) -> Result(Int, String) {
+  let records = fn(name) {
+    case list.find(files, fn(f) { f.name == name }) {
+      Ok(f) -> f.records
+      Error(Nil) -> "[]"
+    }
+  }
+  let get = fn(path) { "json_extract(value, '$." <> path <> "')" }
+  let number_of = fn(path) { "CAST(substr(" <> get(path) <> ", 5) AS INTEGER)" }
+  let steps = [
+    #(
+      "artifacts",
+      "INSERT INTO artifacts (" <> columns <> ") SELECT " <> get("id") <> ", ?2, CAST(" <> get("number")
+        <> " AS INTEGER), " <> get("kind") <> ", " <> get("title") <> ", " <> get("content") <> ", "
+        <> get("epistemic_status") <> ", " <> get("canon_status") <> ", " <> get("revision") <> ", "
+        <> get("content_hash") <> ", " <> get("tags") <> ", (SELECT json_group_array(json_array("
+        <> "json_extract(d.value, '$.dimension'), json_extract(d.value, '$.date'))) FROM (SELECT value FROM"
+        <> " json_each(a.value, '$.dates') ORDER BY key) d), " <> get("created_by") <> ", " <> get("created_at")
+        <> ", " <> get("updated_at") <> ", " <> get("subtype") <> ", " <> get("importance") <> ", "
+        <> get("language") <> ", " <> get("editorial_status") <> ", " <> get("metadata")
+        <> " FROM json_each(?1) a",
+      "artifacts",
+    ),
+    #(
+      "revisions.jsonl",
+      "INSERT INTO artifact_revisions (artifact_id, revision, title, content, content_hash, created_at, created_by)"
+        <> " SELECT " <> get("artifact_id") <> ", " <> get("revision") <> ", " <> get("title") <> ", "
+        <> get("content") <> ", " <> get("content_hash") <> ", " <> get("created_at") <> ", " <> get("created_by")
+        <> " FROM json_each(?1) WHERE ?2 = ?2",
+      "revisions.jsonl",
+    ),
+    #(
+      "search",
+      "INSERT INTO artifact_search (title, content, artifact_id) SELECT title, content, id FROM artifacts"
+        <> " WHERE project_id = ?2 AND ?1 = ?1 ORDER BY number",
+      "",
+    ),
+    #(
+      "search rows",
+      "INSERT INTO artifact_search_rows (artifact_id, search_rowid) SELECT s.artifact_id, s.rowid FROM"
+        <> " artifact_search s JOIN artifacts a ON a.id = s.artifact_id WHERE a.project_id = ?2 AND ?1 = ?1",
+      "",
+    ),
+    #(
+      "links.jsonl",
+      "INSERT INTO links (id, project_id, from_id, to_id, link_type, note, epistemic, created_by, created_at, closed_at)"
+        <> " SELECT " <> get("id") <> ", ?2, " <> get("from_id") <> ", " <> get("to_id") <> ", " <> get("type")
+        <> ", " <> get("note") <> ", " <> get("epistemic_status") <> ", " <> get("created_by") <> ", "
+        <> get("created_at") <> ", " <> get("closed_at") <> " FROM json_each(?1)",
+      "links.jsonl",
+    ),
+    #(
+      "sources.jsonl",
+      "INSERT INTO sources (id, project_id, number, title, source_type, author, date_code, url, notes, created_by, created_at)"
+        <> " SELECT " <> get("id") <> ", ?2, " <> number_of("alias") <> ", " <> get("title") <> ", " <> get("type")
+        <> ", " <> get("author") <> ", " <> get("date") <> ", " <> get("url") <> ", " <> get("notes") <> ", "
+        <> get("created_by") <> ", " <> get("created_at") <> " FROM json_each(?1)",
+      "sources.jsonl",
+    ),
+    #(
+      "conversations",
+      "INSERT INTO conversations (source_id, project_id, external_id, format, content_hash, original, original_hash, imported_at)"
+        <> " SELECT " <> get("id") <> ", ?2, " <> get("conversation.external_id") <> ", " <> get("conversation.format")
+        <> ", " <> get("conversation.content_hash") <> ", " <> get("conversation.original") <> ", "
+        <> get("conversation.original_hash") <> ", " <> get("conversation.imported_at")
+        <> " FROM json_each(?1) WHERE json_type(value, '$.conversation') = 'object'",
+      "sources.jsonl",
+    ),
+    #(
+      "messages.jsonl",
+      "INSERT INTO messages (id, source_id, position, speaker, sent_at, text, content_hash) SELECT " <> get("id")
+        <> ", " <> get("source_id") <> ", " <> get("position") <> ", " <> get("speaker") <> ", " <> get("sent_at")
+        <> ", " <> get("text") <> ", " <> get("content_hash") <> " FROM json_each(?1) WHERE ?2 = ?2",
+      "messages.jsonl",
+    ),
+    #(
+      "spans.jsonl",
+      "INSERT INTO source_spans (id, project_id, artifact_id, source_id, source_number, message_id, position,"
+        <> " start_offset, end_offset, quote, quote_hash, locator, created_by, created_at) SELECT " <> get("id")
+        <> ", ?2, " <> get("artifact_id") <> ", " <> get("source_id") <> ", " <> number_of("source") <> ", "
+        <> get("message_id") <> ", " <> get("position") <> ", " <> get("start") <> ", " <> get("end") <> ", "
+        <> get("quote") <> ", " <> get("quote_hash") <> ", " <> get("locator") <> ", " <> get("created_by") <> ", "
+        <> get("created_at") <> " FROM json_each(?1)",
+      "spans.jsonl",
+    ),
+    #(
+      "compositions.jsonl",
+      "INSERT INTO compositions (id, project_id, number, title, form, notes, version, created_by, created_at, updated_at)"
+        <> " SELECT " <> get("id") <> ", ?2, " <> number_of("alias") <> ", " <> get("title") <> ", " <> get("form")
+        <> ", " <> get("notes") <> ", " <> get("version") <> ", " <> get("created_by") <> ", " <> get("created_at")
+        <> ", " <> get("updated_at") <> " FROM json_each(?1)",
+      "compositions.jsonl",
+    ),
+    #(
+      "composition items",
+      // An export from before item ids were written gets new random ones.
+      "INSERT INTO composition_items (id, composition_id, position, artifact_id, child_id, pinned_revision, note)"
+        <> " SELECT coalesce(json_extract(i.value, '$.item_id'), lower(hex(randomblob(16)))),"
+        <> " json_extract(c.value, '$.id'), json_extract(i.value, '$.position'), json_extract(i.value, '$.artifact_id'),"
+        <> " json_extract(i.value, '$.composition_id'), json_extract(i.value, '$.pinned_revision'),"
+        <> " json_extract(i.value, '$.note') FROM json_each(?1) c, json_each(c.value, '$.items') i WHERE ?2 = ?2",
+      "compositions.jsonl",
+    ),
+    #(
+      "counters",
+      "INSERT INTO counters (project_id, last_number, last_source_number, last_composition_number) SELECT ?2,"
+        <> " (SELECT coalesce(max(number), 0) FROM artifacts WHERE project_id = ?2),"
+        <> " (SELECT coalesce(max(number), 0) FROM sources WHERE project_id = ?2),"
+        <> " (SELECT coalesce(max(number), 0) FROM compositions WHERE project_id = ?2) WHERE ?1 = ?1",
+      "",
+    ),
+  ]
+  let outcome =
+    glust_sqlite.transaction(db, fn(tx) {
+      use _ <- result.try(glust_sqlite.execute(
+        tx,
+        "INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)",
+        [Text(project.id), Text(project.name), Text(project.created_at)],
+      ))
+      use _ <- result.try(
+        list.try_each(steps, fn(step) {
+          let #(label, sql, file) = step
+          glust_sqlite.execute(tx, sql, [Text(records(file)), Text(project.id)])
+          |> result.map_error(fn(e) { SqlError(label <> ": " <> e.message) })
+        }),
+      )
+      // Keep the events' numbers unless this database already uses them.
+      let events = records("events.jsonl")
+      use shift <- result.try(case
+        glust_sqlite.query(
+          tx,
+          "SELECT max(0, coalesce((SELECT max(seq) FROM domain_events), 0) + 1 - coalesce((SELECT min("
+            <> get("seq") <> ") FROM json_each(?1)), 1))",
+          [Text(events)],
+        )
+      {
+        Ok([[Int(n)]]) -> Ok(n)
+        Ok(_) -> Error(SqlError("events.jsonl: cannot read the event numbers"))
+        Error(e) -> Error(SqlError("events.jsonl: " <> e.message))
+      })
+      use _ <- result.try(
+        glust_sqlite.execute(
+          tx,
+          "INSERT INTO domain_events (seq, id, event_type, project_id, aggregate_id, actor, occurred_at, schema_version,"
+            <> " correlation_id, causation_id, payload) SELECT " <> get("seq") <> " + ?3, " <> get("id") <> ", "
+            <> get("type") <> ", ?2, " <> get("aggregate_id") <> ", " <> get("actor") <> ", " <> get("occurred_at")
+            <> ", " <> get("schema_version") <> ", " <> get("correlation_id") <> ", " <> get("causation_id") <> ", "
+            <> get("payload") <> " FROM json_each(?1) ORDER BY key",
+          [Text(events), Text(project.id), Int(shift)],
+        )
+        |> result.map_error(fn(e) { SqlError("events.jsonl: " <> e.message) }),
+      )
+      Ok(shift)
+    })
+  case outcome {
+    Ok(shift) -> Ok(shift)
+    Error(SqlError(message)) -> Error(message)
+  }
+}
+
 // Event replay (FR-EVT-005) --------------------------------------------------
 
 /// What a replay needs: every event (seq, type, aggregate id, payload text)
