@@ -72,7 +72,7 @@ fn version_lines() -> String {
 }
 
 pub fn main() {
-  let code = case args.parse(process.arguments()) {
+  let code = case result.try(args.parse(process.arguments()), known_flags) {
     Error(message) -> report(Usage(message))
     Ok(parsed) ->
       case run(parsed) {
@@ -591,23 +591,34 @@ fn run(a: Args) -> Result(String, Failure) {
   }
 }
 
+/// FR-CLI-004, NFR-018 (N15.5): a flag that no command takes is refused,
+/// so a typo is not silently dropped. The help text is the list: every flag
+/// a command reads is written there (check.sh checks this).
+fn known_flags(parsed: Args) -> Result(Args, String) {
+  let known = args.flag_names(help())
+  case list.find(parsed.flags, fn(f) { !list.contains(known, f.0) }) {
+    Ok(#(name, _)) -> Error("unknown option --" <> name)
+    Error(Nil) -> Ok(parsed)
+  }
+}
+
 fn help() -> String {
   "nabokov " <> version <> ": keep and classify the fragments of a novel
 
 Commands:
   init                                  create or upgrade the database
   project create NAME | project list
-  add --kind KIND --title TITLE [--content TEXT] [--tag facet:value]...
+  add --kind KIND --title TITLE [--content TEXT | --file PATH] [--tag facet:value]...
       [--date historical:DATE | --date fictional:DATE]...
       [--epistemic STATUS] [--canon STATUS] [DETAILS]
       [--from SRC SPAN]   where it came from (see span add)
-      (without --content, the text is read from standard input; with
+      (--content - or no text option reads standard input; with
        --from, an empty text takes the quoted part of the source)
   get REF          list [FILTERS]          search WORDS... [FILTERS]
       FILTERS: --kind KIND --tag facet:value (repeat; all must match)
                --canon STATUS --epistemic STATUS
                --historical DATE --fictional DATE (e.g. 2017, 2016..2018)
-  revise REF [--title TITLE] [--content TEXT]
+  revise REF [--title TITLE] [--content TEXT | --file PATH]
   revise REF --restore N   bring back revision N as a new revision
   history REF      show REF REVISION      events [--artifact REF]
   diff REF [FROM [TO]] [--context N]   line diff of two revisions
@@ -1286,16 +1297,38 @@ fn warn_duplicates(same: List(String)) -> Nil {
   }
 }
 
+/// FR-CLI-002 (N15.6): the text comes from `--content TEXT`, from
+/// `--content -` (standard input) or from `--file PATH`. `None` when none
+/// is given, so the caller decides (standard input, or keep the old text).
+fn given_content(a: Args) -> Result(Option(String), Failure) {
+  case args.flag(a, "content"), args.flag(a, "file") {
+    Ok(_), Ok(_) -> Error(Usage("give the text with --content or --file, not both"))
+    Ok("-"), Error(_) ->
+      case process.read_all_input() {
+        Ok(text) -> Ok(Some(text))
+        Error(_) -> Error(Usage("--content - reads standard input, and it could not be read"))
+      }
+    Ok(text), Error(_) -> Ok(Some(text))
+    Error(_), Ok(path) ->
+      case glust_fs.read_text(path) {
+        Ok(text) -> Ok(Some(text))
+        Error(_) -> Error(Usage("cannot read --file " <> path))
+      }
+    Error(_), Error(_) -> Ok(None)
+  }
+}
+
 fn new_artifact(a: Args) -> Result(artifact.NewArtifact, Failure) {
   // With a source, an empty text takes the quoted part of it.
   let from_source = args.has(a, "from")
-  let content = case args.flag(a, "content") {
-    Ok(text) -> Ok(text)
-    Error(_) if from_source -> Ok("")
-    Error(_) ->
+  let content = case given_content(a) {
+    Error(f) -> Error(f)
+    Ok(Some(text)) -> Ok(text)
+    Ok(None) if from_source -> Ok("")
+    Ok(None) ->
       case process.read_all_input() {
         Ok(text) -> Ok(text)
-        Error(_) -> Error(Usage("give the text with --content or on standard input"))
+        Error(_) -> Error(Usage("give the text with --content, --file or on standard input"))
       }
   }
   let kind = case args.flag(a, "kind") {
@@ -1913,15 +1946,16 @@ fn revise(db: Connection, project: store.Project, reference: String, a: Args) ->
         Ok(t) -> Some(t)
         Error(_) -> None
       }
-      let content = case args.flag(a, "content") {
-        Ok(text) -> Ok(text)
-        Error(_) ->
+      let content = case given_content(a) {
+        Error(f) -> Error(f)
+        Ok(Some(text)) -> Ok(text)
+        Ok(None) ->
           case title {
             Some(_) -> Ok(current.content)
             None ->
               case process.read_all_input() {
                 Ok(text) -> Ok(text)
-                Error(_) -> Error(Usage("give the new text with --content or on standard input"))
+                Error(_) -> Error(Usage("give the new text with --content, --file or on standard input"))
               }
           }
       }

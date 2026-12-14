@@ -23,6 +23,7 @@ check "version names Glust and SQLite" "$("$n" version | sed -n '2,3p' | sed -E 
 sqlite ok"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
+# FR-EVT-007
 check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 30"
 # FR-PRJ-003, FR-PRJ-004 (N15.1): init makes a project in a new database, and
 # a command without a project name uses it while it is the only one.
@@ -54,9 +55,52 @@ check "empty title refused" "$(code "$n" add --kind idea --title " " --content Y
 check "long form" "$("$n" artifact list | wc -l | tr -d ' ')" 2
 check "list" "$("$n" list | wc -l | tr -d ' ')" 2
 check "list by kind" "$("$n" list --kind scene_draft)" "SCN-000002  Rain  [not_applicable]"
+# FR-ART-004, FR-ART-007, FR-SRCH-001: six-digit numbers, and four ways to
+# name one artifact.
+id1="$("$n" get 1 --json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["id"])')"
+check "four references find one artifact" \
+  "$(for r in 1 000001 IDE-000001 "$id1"; do "$n" get "$r" | head -1; done | uniq)" "IDE-000001  The lighthouse keeper"
+check "a bad reference says so" "$("$n" get 99 2>&1 | head -1)" "nabokov: no artifact 000099 in this project"
+# FR-ART-010: titles are 1 to 200 characters; content is required.
+check "empty content refused" "$("$n" add --kind idea --title X --content "" 2>&1 | head -1)" "nabokov: an artifact needs some content"
+check "a 201-character title refused" "$("$n" add --kind idea --title "$(printf 'a%.0s' $(seq 201))" --content Y 2>&1 | head -1)" \
+  "nabokov: titles are limited to 200 characters"
+# FR-CLI-004, NFR-018 (N15.5): an option no command takes is refused, not dropped.
+check "an unknown option is refused" "$(code "$n" add --kind idea --title X --content Y --colour red)" 2
+check "an unknown option is named" "$("$n" list --colour red 2>&1 | head -1)" "nabokov: unknown option --colour"
+check "every option the program reads is in the help" "$(python3 -I - "$here/src" "$("$n" help)" <<'PY'
+import os, re, sys
+read = set()
+for top, _, files in os.walk(sys.argv[1]):
+    for name in files:
+        if name.endswith(".gleam"):
+            with open(os.path.join(top, name), encoding="utf-8") as f:
+                read |= set(re.findall(r'args\.(?:flag|flag_or|all|has)\([a-z_]+, "([a-z0-9-]+)"', f.read()))
+helped = set(re.findall(r"--([a-z0-9-]+)", sys.argv[2]))
+print(" ".join(sorted(read - helped)) or "all")
+PY
+)" all
+# FR-CLI-002 (N15.6): the text from an argument, from a file and from
+# standard input is the same artifact text.
+text_db="$tmp/text.db"; printf 'Fog at noon.' > "$tmp/fog.txt"
+"$n" init --db "$text_db" >/dev/null
+"$n" add --db "$text_db" --project "My novel" --kind idea --title A --content 'Fog at noon.' >/dev/null
+"$n" add --db "$text_db" --project "My novel" --kind idea --title B --file "$tmp/fog.txt" >/dev/null 2>&1
+printf 'Fog at noon.' | "$n" add --db "$text_db" --project "My novel" --kind idea --title C --content - >/dev/null
+check "argument, file and standard input give the same text" \
+  "$(for r in 1 2 3; do "$n" get "$r" --db "$text_db" --project "My novel" | tail -1; done | uniq)" "Fog at noon."
+check "--content and --file together are refused" \
+  "$(code "$n" add --db "$text_db" --project "My novel" --kind idea --title D --content x --file "$tmp/fog.txt")" 2
+# FR-LNK-006: no link to an artifact in another project.
+"$n" project create Other --db "$text_db" >/dev/null
+"$n" add --db "$text_db" --project Other --kind idea --title Elsewhere --content "Far away." >/dev/null
+other="$("$n" get 1 --db "$text_db" --project Other --json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["id"])')"
+check "a link to another project is refused" "$(code "$n" link 1 supports "$other" --db "$text_db" --project "My novel")" 1
 
 check "classify keeps the number" "$("$n" classify 1 scene_draft | head -1)" "SCN-000001  The lighthouse keeper"
 check "old alias still finds it" "$("$n" get IDE-000001 | head -1)" "SCN-000001  The lighthouse keeper"
+# FR-ART-009, N15.10: reclassifying to the same kind is refused, in plain words.
+check "same kind refused" "$("$n" classify 1 scene_draft 2>&1 | head -1)" "nabokov: the artifact is already of kind scene_draft"
 check "agent cannot approve" "$(code "$n" canon 1 approved --reason ok --as agent:researcher)" 1
 check "agent may propose" "$("$n" canon 1 candidate --reason maybe --as agent:researcher | sed -n 2p)" \
   "kind: scene_draft, epistemic: unverified, canon: candidate, revision 1"
@@ -66,6 +110,7 @@ check "only approved can be superseded" "$(code "$n" canon 2 superseded --reason
 
 check "revise" "$("$n" revise 2 --content "Rain on the glass." | sed -n 2p)" \
   "kind: scene_draft, epistemic: unverified, canon: not_applicable, revision 2"
+# FR-REV-003
 check "same text refused" "$(code "$n" revise 2 --content "Rain on the glass.")" 1
 check "tag" "$("$n" tag 2 character:Vera | sed -n 3p)" "tags: character:Vera"
 check "search finds the latest text" "$("$n" search glass | head -1)" "SCN-000002  Rain  [not_applicable]"
@@ -99,6 +144,7 @@ check "canon history json" "$("$n" canon history --json | grep -o '"refused":nul
 check "history lists every revision" "$("$n" history 2 | grep -c '^rev ')" "2"
 check "history names the actor" "$("$n" history 2 | sed -n 2p | awk '{print $4}')" "author"
 check "old text reads back intact" "$("$n" show 2 1 --json | grep -o '"content":"[^"]*"')" '"content":"Rain on the window.\n"'
+# FR-REV-007
 check "hash matches the stored text" "$("$n" history 2 --json | grep -o '"content_hash":"[0-9a-f]*"' | tail -1 | cut -d'"' -f4)" \
   "$(printf '%s' 'Rain on the glass.' | sha256sum | cut -d' ' -f1)"
 check "missing revision refused" "$(code "$n" show 2 9)" 1
@@ -140,8 +186,10 @@ check "link" "$("$n" link 1 supports 2 --note "same harbour")" "linked SCN-00000
 check "get shows the outgoing link" "$("$n" get 1 | tail -1)" "  -> supports SCN-000002  (same harbour)"
 check "get shows the incoming link" "$("$n" get 2 | tail -1)" "  <- supports SCN-000001  (same harbour)"
 check "same link twice refused" "$(code "$n" link 1 supports 2)" 1
+# FR-LNK-006
 check "self-link refused" "$(code "$n" link 1 explains 1)" 1
 check "unknown link type refused" "$(code "$n" link 1 loves 2)" 2
+# FR-LNK-002
 check "rename keeps the link" "$("$n" revise 1 --title "The keeper" >/dev/null; "$n" get 2 | tail -1)" "  <- supports SCN-000001  (same harbour)"
 check "unlink" "$("$n" unlink 1 supports 2)" "unlinked SCN-000001 supports SCN-000002"
 check "unlinked link no longer current" "$("$n" get 2 --json | grep -o '"links":\[\]')" '"links":[]'
@@ -182,6 +230,7 @@ check "untag" "$("$n" untag 1 character:Vera | grep -c 'character:Vera')" "0"
 check "untag is an event" "$("$n" events --artifact 1 | tail -1 | awk '{print $4}')" "ArtifactUntagged"
 check "counts follow removal" "$("$n" tags --facet character)" "character:Vera (1)"
 check "untag a missing tag is no change" "$("$n" untag 1 character:Vera 2>&1 >/dev/null)" "nabokov: no change: the artifact has none of those tags"
+# FR-MET-002
 check "tag twice is no change" "$("$n" tag 2 character:Vera 2>&1 >/dev/null)" "nabokov: no change: the artifact already has those tags"
 check "bad tag refused" "$(code "$n" untag 1 nofacet)" 2
 check "tags as JSON" "$("$n" tags --facet character --json)" '[{"facet":"character","value":"Vera","count":1}]'
@@ -217,7 +266,10 @@ check "details in JSON" "$("$n" get "$dn" --json | grep -o '"importance":"[a-z]*
 
 # Doctor, backup and restore (N3.5, N3.6).
 check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
-check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "48"
+check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "50"
+# FR-EVT-006 (N15.7): doctor reports WAL mode and the migrations.
+check "doctor reports WAL and the migrations" \
+  "$("$n" doctor | grep -c '^ok    \(journal mode wal\|migrations 1 to 30, each once\)$')" 2
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1

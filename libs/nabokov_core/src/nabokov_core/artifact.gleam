@@ -315,7 +315,7 @@ pub fn classify(
   event_id: String,
 ) -> Result(#(Artifact, DomainEvent), String) {
   case kind == artifact.kind {
-    True -> Error("the artifact is already a " <> kinds.kind_code(kind))
+    True -> Error("the artifact is already of kind " <> kinds.kind_code(kind))
     False -> {
       let updated = Artifact(..artifact, kind: kind, updated_at: ctx.now)
       let payload =

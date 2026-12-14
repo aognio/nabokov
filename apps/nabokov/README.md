@@ -28,7 +28,7 @@ nabokov revise 1 --content "A keeper who answers lost letters."
 nabokov history 1 && nabokov show 1 1
 nabokov diff 1 1 2           # what changed from revision 1 to 2
 nabokov revise 1 --restore 1 # revision 3 has revision 1's text again
-nabokov add --kind scene_draft --title "Harbour" --content "The ferry came in late."
+nabokov add --kind scene_draft --title "Harbour" --content "The ferry came in late."   # or --file PATH, or --content - for standard input
 nabokov link 1 expands 2 --note "same evening"
 nabokov related 2 --depth 2
 nabokov source add --type book --title "A Synthetic Atlas" --date 1955
@@ -50,6 +50,9 @@ nabokov import lighthouse-export --db copy.db   # the export back as a project, 
 nabokov backup nabokov-2026-12-11.db
 nabokov restore nabokov-2026-12-11.db --force   # keeps the old file
 ```
+
+An option no command takes is refused (`unknown option --colour`, exit 2),
+so a typo is never silently ignored. `nabokov help` lists every option.
 
 `bash apps/nabokov/examples/demo.sh` builds a small made-up project and
 prints each command with its output.

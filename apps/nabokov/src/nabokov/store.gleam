@@ -1279,6 +1279,42 @@ pub type Finding {
   Skipped(check: String, reason: String)
 }
 
+/// FR-EVT-006 (N15.7): every migration up to this program's is recorded,
+/// each once.
+fn migrations_applied(db: Connection, latest: Int) -> Finding {
+  let name = "migrations 1 to " <> int.to_string(latest) <> ", each once"
+  case
+    glust_sqlite.query(
+      db,
+      "SELECT count(*), count(DISTINCT version), coalesce(min(version), 0), coalesce(max(version), 0) FROM schema_migrations",
+      [],
+    )
+  {
+    Ok([[Int(n), Int(distinct), Int(low), Int(high)]]) if n == latest && distinct == latest && low == 1 && high == latest ->
+      Passed(name)
+    Ok([[Int(n), Int(distinct), _, _]]) if n != distinct -> Fault(name, "a migration is recorded twice")
+    Ok([[Int(n), _, _, _]]) -> Fault(name, int.to_string(n) <> " recorded")
+    Ok(_) -> Fault(name, "unexpected answer")
+    Error(SqlError(message)) -> Fault(name, message)
+  }
+}
+
+/// FR-EVT-006 (N15.7): the database is in WAL mode, so readers and the
+/// writer do not block each other.
+fn journal_mode(db: Connection) -> Finding {
+  case glust_sqlite.query(db, "PRAGMA journal_mode", []) {
+    Ok([[Text("wal")]]) -> Passed("journal mode wal")
+    // A backup is written by VACUUM INTO, which leaves it in the default
+    // mode; the program sets WAL again when it opens it to write.
+    Ok([[Text("delete")]]) ->
+      Skipped("journal mode wal", "not set yet (a backup or a copy); it is set when Nabokov opens it to write")
+    Ok([[Text("memory")]]) -> Skipped("journal mode wal", "an in-memory database has no journal file")
+    Ok([[Text(mode)]]) -> Fault("journal mode wal", "the journal mode is " <> mode)
+    Ok(_) -> Fault("journal mode wal", "unexpected answer")
+    Error(SqlError(message)) -> Fault("journal mode wal", message)
+  }
+}
+
 pub fn is_fault(f: Finding) -> Bool {
   case f {
     Fault(_, _) -> True
@@ -1301,6 +1337,8 @@ pub fn doctor(db: Connection) -> List(Finding) {
       v if v == 0 -> Fault("schema", "no schema_migrations table: not a Nabokov database")
       _ -> Passed("schema")
     },
+    migrations_applied(db, latest),
+    journal_mode(db),
     zero(db, "foreign keys", "SELECT count(*) FROM pragma_foreign_key_check", "rows point at missing rows"),
     zero(
       db,

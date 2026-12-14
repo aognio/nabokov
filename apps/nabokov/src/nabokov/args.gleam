@@ -2,6 +2,7 @@
 //// `--json`, `--help`, `--force`, `--pin-current`, `--headings` and
 //// `--breaks` (and the other names in `switches`) take no value. A flag given twice keeps every value.
 import gleam/list
+import gleam/string
 
 pub type Args {
   Args(words: List(String), flags: List(#(String, String)))
@@ -61,5 +62,26 @@ pub fn has(args: Args, name: String) -> Bool {
   case flag(args, name) {
     Ok(_) -> True
     Error(_) -> False
+  }
+}
+
+/// Every `--name` written in `text`, such as a help page.
+pub fn flag_names(text: String) -> List(String) {
+  text
+  |> string.split("--")
+  |> list.drop(1)
+  |> list.map(fn(rest) { take_name(string.to_graphemes(rest), "") })
+  |> list.filter(fn(name) { name != "" })
+  |> list.unique
+}
+
+fn take_name(chars: List(String), name: String) -> String {
+  case chars {
+    [c, ..rest] ->
+      case string.contains("abcdefghijklmnopqrstuvwxyz0123456789-", c) {
+        True -> take_name(rest, name <> c)
+        False -> name
+      }
+    [] -> name
   }
 }
