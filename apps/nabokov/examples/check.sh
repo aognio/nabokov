@@ -25,7 +25,7 @@ sqlite ok"
 check "help word" "$("$n" help | head -1 | cut -d: -f1)" "nabokov 0.1.0"
 check "init" "$(code "$n" init)" 0
 # FR-EVT-007
-check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 30"
+check "init again keeps the schema" "$("$n" init | grep -o 'schema version [0-9]*')" "schema version 31"
 # FR-PRJ-003, FR-PRJ-004 (N15.1): init makes a project in a new database, and
 # a command without a project name uses it while it is the only one.
 check "init makes a first project" "$(env -u NABOKOV_PROJECT "$n" init --db "$tmp/first.db" | sed -n 2p)" \
@@ -35,7 +35,7 @@ check "add needs no project name at first" \
 check "init again makes no second project" "$("$n" init --db "$tmp/first.db" >/dev/null; "$n" project list --db "$tmp/first.db" | wc -l)" 1
 # FR-PRJ-002
 check "project list shows the count and when it was made" \
-  "$("$n" project list --db "$tmp/first.db" | sed 's/created [0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z/created TIME/')" "My novel  (1 artifact, created TIME)"
+  "$("$n" project list --db "$tmp/first.db" | sed 's/created [0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z/created TIME/')" "my-novel  My novel  (1 artifact, created TIME)"
 check "project list --json has the artifact count" \
   "$(env -u NABOKOV_PROJECT "$n" add --kind idea --title Second --content "A second line." --db "$tmp/first.db" >/dev/null; "$n" project list --json --db "$tmp/first.db" | python3 -I -c 'import json,sys; print([p["artifact_count"] for p in json.load(sys.stdin)])')" "[2]"
 # FR-CLI-005: the database is --db, then NABOKOV_DB, then ./nabokov.db.
@@ -55,7 +55,7 @@ check "with no project the message says how to make one" "$(env -u NABOKOV_PROJE
 # cannot drift from the program. Regenerate it with schema_doc.py.
 check "schema page matches the database" \
   "$(python3 -I "$here/examples/schema_doc.py" "$n" 2>&1 | diff -q - "$here/../../docs/src/nabokov/schema.md" >/dev/null && echo same || echo differs)" same
-check "project create" "$("$n" project create Demo)" "created project Demo"
+check "project create" "$("$n" project create Demo)" "created project Demo (short name demo)"
 check "duplicate project refused" "$(code "$n" project create Demo)" 1
 check "unknown project refused" "$(NABOKOV_PROJECT= code "$n" list --project Nope)" 1
 
@@ -243,6 +243,21 @@ print([(e["type"], e["payload"]["name"]) for e in json.load(sys.stdin)])')" "[('
 check "a refused project name writes no event" "$(python3 -I -c '
 import sqlite3, sys
 print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM domain_events WHERE event_type = ?", ("ProjectCreated",)).fetchone()[0])' "$tmp/audit.db")" 2
+# FR-PRJ-001 (N15.18): a project has a short name and a display name; both
+# are unique, and --project takes either.
+check "project create takes a short name and a name" "$("$n" project create sea --name "The Sea" "${aud[@]}")" \
+  "created project The Sea (short name sea)"
+check "a project name alone makes the short name" "$("$n" project create "Sea & Sky" "${aud[@]}")" \
+  "created project Sea & Sky (short name sea-sky)"
+check "--project takes the short name" "$("$n" add --kind idea --title Tide --content "Low water." --db "$tmp/audit.db" --project sea >/dev/null; "$n" list --db "$tmp/audit.db" --project "The Sea" | awk '{print $1}')" "IDE-000001"
+check "a second project with the same short name is refused" "$("$n" project create sea --name "Other" "${aud[@]}" 2>&1)" \
+  "nabokov: a project with the short name sea already exists"
+check "a name cannot be another project's short name" "$("$n" project create beam --name "lighthouse" "${aud[@]}" 2>&1)" \
+  "nabokov: the name lighthouse is the short name of the project Lighthouse"
+check "a bad short name is a usage error" "$(code "$n" project create "Sea Two" --name "Sea Two" "${aud[@]}")" 2
+check "the project event names the short name" "$("$n" events --project sea --db "$tmp/audit.db" --json | python3 -I -c '
+import json, sys
+print([e["payload"]["slug"] for e in json.load(sys.stdin) if e["type"] == "ProjectCreated"])')" "['sea']"
 # FR-ART-006: after classify the old prefix still finds the artifact.
 check "the old prefix still finds a reclassified artifact" "$("$n" get IDE-000001 "${aud[@]}" | head -1)" "OBS-000001  Rain"
 check "an empty search is a usage error" "$(code "$n" search " " "${aud[@]}")" 2
@@ -367,7 +382,7 @@ check "doctor on a healthy database" "$("$n" doctor | grep -c '^FAIL')" "0"
 check "doctor runs every check" "$("$n" doctor | wc -l | tr -d ' ')" "50"
 # FR-EVT-006 (N15.7): doctor reports WAL mode and the migrations.
 check "doctor reports WAL and the migrations" \
-  "$("$n" doctor | grep -c '^ok    \(journal mode wal\|migrations 1 to 30, each once\)$')" 2
+  "$("$n" doctor | grep -c '^ok    \(journal mode wal\|migrations 1 to 31, each once\)$')" 2
 check "backup" "$("$n" backup "$tmp/one.bak" | cut -c1-14)" "backup written"
 check "backup keeps the counts" "$("$n" backup "$tmp/two.bak" | sed 's/.*checked: //')" "$("$n" backup "$tmp/three.bak" | sed 's/.*checked: //')"
 check "backup over a file refused" "$(code "$n" backup "$tmp/one.bak")" 1
@@ -425,8 +440,28 @@ db.execute("ALTER TABLE artifact_revisions DROP COLUMN created_by")
 db.execute("DELETE FROM schema_migrations WHERE version = 2")
 db.commit()
 PY
-  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 30"
+  check "upgrade to the latest schema" "$("$n" init --db "$old" | grep -o 'schema version [0-9]*')" "schema version 31"
   check "upgrade fills actors from events" "$("$n" history 2 --db "$old" | awk '/^rev/ {print $4}' | sort -u)" "author"
+fi
+
+# Migration 0031 on an older database (FR-PRJ-001): take the short names
+# away, with two names that give the same one, and let `init` add them.
+if command -v python3 >/dev/null; then
+  slugless="$tmp/slugless.db"
+  "$n" init --db "$slugless" >/dev/null
+  "$n" project create "a-b" --db "$slugless" >/dev/null
+  python3 -I - "$slugless" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("INSERT INTO projects (id, name, created_at) SELECT 'old-two', 'A b', created_at FROM projects LIMIT 1")
+db.execute("DROP INDEX projects_slug")
+db.execute("ALTER TABLE projects DROP COLUMN slug")
+db.execute("DELETE FROM schema_migrations WHERE version = 31")
+db.commit()
+PY
+  check "upgrade gives old projects short names" "$("$n" init --db "$slugless" | grep -o 'schema version [0-9]*'; "$n" project list --db "$slugless" | awk '{print $1}' | sort | tr '\n' ' ')" \
+    "schema version 31
+a-b a-b-3 my-novel "
 fi
 
 # Conversation import (N5.1): FR-SRC-002 to FR-SRC-005 and FR-SRC-008, on

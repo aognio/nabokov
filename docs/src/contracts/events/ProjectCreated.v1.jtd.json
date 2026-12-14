@@ -3,6 +3,12 @@
     "project_id": {
       "type": "string"
     },
+    "slug": {
+      "type": "string",
+      "metadata": {
+        "description": "the short name commands use, 1 to 60 of a to z, 0 to 9 and hyphens"
+      }
+    },
     "name": {
       "type": "string",
       "metadata": {

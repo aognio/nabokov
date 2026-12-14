@@ -87,18 +87,45 @@ pub fn context(actor: Actor) -> Context {
   Context(actor: actor, now: ports.now(), correlation_id: ports.new_id())
 }
 
-/// A new project, recorded as a ProjectCreated event (FR-EVT-001).
+/// A new project named only by its display name: its short name is made
+/// from the name ("My novel" gives my-novel). Recorded as a ProjectCreated
+/// event (FR-EVT-001).
 pub fn create_project(db: Connection, name: String, ctx: Context) -> Result(Project, Failure) {
   case string.trim(name) {
     "" -> Error(Usage("a project needs a name"))
-    trimmed -> {
-      let id = ports.new_id()
-      let evt = project_event.created(ctx, id, trimmed, ports.new_id())
-      case store.create_project(db, id, trimmed, ctx.now, evt) {
-        Ok(project) -> Ok(project)
-        Error(message) -> Error(Refused(message))
+    trimmed ->
+      case project_event.slug_of(trimmed) {
+        Ok(slug) -> create_project_as(db, slug, trimmed, ctx)
+        Error(Nil) ->
+          Error(Usage(
+            "cannot make a short name from " <> trimmed
+            <> "; name one: nabokov project create SHORT-NAME --name \"" <> trimmed <> "\"",
+          ))
       }
-    }
+  }
+}
+
+/// A new project with a short name (slug) and a display name (FR-PRJ-001).
+/// Each must be new among both the short names and the names, so a
+/// `--project` word always means one project.
+pub fn create_project_as(db: Connection, slug: String, name: String, ctx: Context) -> Result(Project, Failure) {
+  use slug <- then(project_event.check_slug(slug) |> result.map_error(Usage))
+  use name <- then(case string.trim(name) {
+    "" -> Error(Usage("a project needs a name"))
+    trimmed -> Ok(trimmed)
+  })
+  use _ <- then(case store.find_project(db, name), store.find_project(db, slug) {
+    Ok(p), _ if p.name == name -> Error(Refused("a project named " <> name <> " already exists"))
+    _, Ok(p) if p.slug == slug -> Error(Refused("a project with the short name " <> slug <> " already exists"))
+    Ok(p), _ -> Error(Refused("the name " <> name <> " is the short name of the project " <> p.name))
+    _, Ok(p) -> Error(Refused("the short name " <> slug <> " is the name of the project " <> p.name))
+    _, _ -> Ok(Nil)
+  })
+  let id = ports.new_id()
+  let evt = project_event.created(ctx, id, slug, name, ports.new_id())
+  case store.create_project(db, id, slug, name, ctx.now, evt) {
+    Ok(project) -> Ok(project)
+    Error(message) -> Error(Refused(message))
   }
 }
 
@@ -1530,6 +1557,7 @@ pub fn export_project(
         project_id: project.id,
         project: project.name,
         project_created_at: project.created_at,
+        project_slug: project.slug,
         compared_through: compared_through,
         exported_at: ctx.now,
         generated_by: generated_by,
@@ -1608,7 +1636,18 @@ pub fn import_project(db: Connection, dir: String, ctx: Context) -> Result(Impor
       }
     }),
   )
-  let project = store.Project(checked.project_id, checked.project, option.unwrap(checked.project_created_at, ctx.now))
+  let slug = case checked.project_slug {
+    Some(slug) -> slug
+    // An older export names no short name: make one from the name, or from
+    // the id when the name has no letter or digit to make it from.
+    None -> result.unwrap(project_event.slug_of(checked.project), "project-" <> string.slice(checked.project_id, 0, 8))
+  }
+  use _ <- then(case list.find(projects, fn(p) { p.slug == slug || p.name == slug || p.slug == checked.project }) {
+    Ok(p) -> Error(Refused("the short name " <> slug <> " is taken in this database by the project " <> p.name))
+    Error(Nil) -> Ok(Nil)
+  })
+  let project =
+    store.Project(checked.project_id, checked.project, option.unwrap(checked.project_created_at, ctx.now), slug)
   use _ <- then(
     // An older export does not say how far the subscriptions were compared;
     // comparing again from the start finds only pairs that are not known.

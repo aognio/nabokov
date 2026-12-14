@@ -65,6 +65,8 @@ pub type Summary {
     private_left_out: Int,
     artifacts: Int,
     entries: List(Entry),
+    /// The project's short name (FR-PRJ-001).
+    project_slug: String,
   )
 }
 
@@ -78,6 +80,7 @@ pub fn manifest(s: Summary) -> Json {
       "project",
       JObject([
         #("id", JString(s.project_id)),
+        #("slug", JString(s.project_slug)),
         #("name", JString(s.project)),
         #("created_at", JString(s.project_created_at)),
         #("compared_through", JInt(s.compared_through)),
@@ -181,6 +184,8 @@ pub type Checked {
     project_id: String,
     project: String,
     /// None for an export written before the manifest named it.
+    project_slug: Option(String),
+    /// None for an export written before the manifest named it.
     project_created_at: Option(String),
     /// None for an export written before the manifest named it.
     compared_through: Option(Int),
@@ -244,16 +249,20 @@ fn check_version(
                   Ok(JInt(seq)) -> Some(seq)
                   _ -> None
                 },
+                case list.key_find(p, "slug") {
+                  Ok(JString(slug)) -> Some(slug)
+                  _ -> None
+                },
               ))
             _, _ -> Error("manifest.json has no project id and name")
           }
         _ -> Error("manifest.json has no project")
       }
       case project, text("exported_at"), list.key_find(fields, "include_private"), list.key_find(fields, "files") {
-        Ok(#(id, name, created_at, compared)), Ok(_), Ok(JBool(include_private)), Ok(JArray(files)) ->
+        Ok(#(id, name, created_at, compared, slug)), Ok(_), Ok(JBool(include_private)), Ok(JArray(files)) ->
           case list.try_map(files, listed_entry) {
             Error(message) -> Error(message)
-            Ok(entries) -> check_files(#(id, name, created_at, compared), version, include_private, fields, entries, found)
+            Ok(entries) -> check_files(#(id, name, created_at, compared, slug), version, include_private, fields, entries, found)
           }
         Error(message), _, _, _ -> Error(message)
         _, Error(message), _, _ -> Error(message)
@@ -294,7 +303,7 @@ fn expected_path(path: String) -> Bool {
 }
 
 fn check_files(
-  project: #(String, String, Option(String), Option(Int)),
+  project: #(String, String, Option(String), Option(Int), Option(String)),
   version: Int,
   include_private: Bool,
   fields: List(#(String, Json)),
@@ -331,6 +340,7 @@ fn check_files(
           Ok(Checked(
             project_id: project.0,
             project: project.1,
+            project_slug: project.4,
             project_created_at: project.2,
             compared_through: project.3,
             format_version: version,

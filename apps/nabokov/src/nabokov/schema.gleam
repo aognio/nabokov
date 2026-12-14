@@ -37,6 +37,7 @@ pub fn migrations() -> List(Migration) {
     Migration(28, "search by meaning", migration_0028),
     Migration(29, "sign-in by link", migration_0029),
     Migration(30, "idempotency keys", migration_0030),
+    Migration(31, "project short names", migration_0031),
   ]
 }
 
@@ -794,4 +795,17 @@ CREATE TABLE command_keys (
   answer TEXT NOT NULL CHECK (json_valid(answer)),
   created_at TEXT NOT NULL
 );
+"
+
+/// FR-PRJ-001: a short name (slug) for each project, apart from its display
+/// name. A project made before this step gets its name in lower case with
+/// spaces as hyphens; when two such names meet, the later project's slug
+/// gets its row number after a hyphen. New slugs are checked in the core
+/// (nabokov_core/project.check_slug).
+const migration_0031 = "
+ALTER TABLE projects ADD COLUMN slug TEXT;
+UPDATE projects SET slug = lower(replace(trim(name), ' ', '-'));
+UPDATE projects SET slug = slug || '-' || rowid
+  WHERE EXISTS (SELECT 1 FROM projects p WHERE p.slug = projects.slug AND p.rowid < projects.rowid);
+CREATE UNIQUE INDEX projects_slug ON projects(slug);
 "

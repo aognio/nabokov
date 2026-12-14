@@ -9,11 +9,12 @@ Every tool acts as the client, recorded as `agent:<client name>`. See
 
 ## `project_create`
 
-Create a new, empty project. The name must be new.
+Create a new, empty project. The name and the short name must be new. Other tools take either one as `project`.
 
 | Argument | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | string | yes | A name for the project. |
+| `slug` | string | no | A short name: 1 to 60 of a to z, 0 to 9 and hyphens. Left out, it is made from the name (My novel gives my-novel). |
 | `idempotency_key` | string | no | A key you choose for this call, up to 200 characters. Sending the same call again with the same key returns the first answer and changes nothing. |
 
 Example arguments:
@@ -35,6 +36,7 @@ Structured reply:
 ```json
 {
   "id": "<id>",
+  "slug": "lighthouse",
   "name": "Lighthouse",
   "created_at": "<time>"
 }
@@ -66,6 +68,7 @@ Structured reply:
   "projects": [
     {
       "id": "<id>",
+      "slug": "lighthouse",
       "name": "Lighthouse",
       "created_at": "<time>"
     }
@@ -167,6 +170,7 @@ Structured reply:
 ```json
 {
   "id": "<id>",
+  "slug": "lighthouse",
   "name": "Lighthouse",
   "created_at": "<time>",
   "artifacts": 1

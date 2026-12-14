@@ -8,6 +8,12 @@
     }
   },
   "optionalProperties": {
+    "slug": {
+      "type": "string",
+      "metadata": {
+        "description": "A short name: 1 to 60 of a to z, 0 to 9 and hyphens. Left out, it is made from the name (My novel gives my-novel)."
+      }
+    },
     "idempotency_key": {
       "type": "string",
       "metadata": {

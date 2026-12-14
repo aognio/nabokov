@@ -99,8 +99,19 @@ fn tools() -> List(mcp_protocol.ToolSpec) {
     ),
     ToolSpec(
       name: "project_create",
-      description: "Create a new, empty project. The name must be new.",
-      input_schema: object_schema([#("name", string_schema("A name for the project."))], ["name"]),
+      description: "Create a new, empty project. The name and the short name must be new. Other tools take either one as `project`.",
+      input_schema: object_schema(
+        [
+          #("name", string_schema("A name for the project.")),
+          #(
+            "slug",
+            string_schema(
+              "A short name: 1 to 60 of a to z, 0 to 9 and hyphens. Left out, it is made from the name (My novel gives my-novel).",
+            ),
+          ),
+        ],
+        ["name"],
+      ),
     ),
     ToolSpec(
       name: "artifact_create",
@@ -1033,7 +1044,11 @@ fn project_get(db: Connection, project: Project) -> ToolOutcome {
 
 fn project_create(db: Connection, ctx: Context, arguments: Json) -> ToolOutcome {
   use name <- argument(required_string(arguments, "name"))
-  use project <- done(service.create_project(db, name, ctx))
+  use slug <- argument(optional_string(arguments, "slug"))
+  use project <- done(case slug {
+    Some(slug) -> service.create_project_as(db, slug, name, ctx)
+    None -> service.create_project(db, name, ctx)
+  })
   structured("created project " <> project.name, project_json(project))
 }
 
@@ -2132,6 +2147,7 @@ fn structured(text: String, value: Json) -> ToolOutcome {
 fn project_json(p: Project) -> Json {
   glust_json.Object([
     #("id", glust_json.String(p.id)),
+    #("slug", glust_json.String(p.slug)),
     #("name", glust_json.String(p.name)),
     #("created_at", glust_json.String(p.created_at)),
   ])

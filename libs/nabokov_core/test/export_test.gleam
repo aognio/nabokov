@@ -43,8 +43,9 @@ pub fn manifest_lists_every_file_with_its_hash_test() {
     Summary("p1", "Lamp", "2026-12-01T09:00:00Z", 0, "2026-12-11T12:00:00Z", "nabokov 0.1.0", False, 2, 5, [
       Entry("events.jsonl", 9, "abc"),
       Entry("artifacts/SCN-000002.md", 1, "def"),
-    ])
+    ], "lamp")
   let m = json.to_string(export.manifest(s))
+  let assert True = string.contains(m, "\"project\":{\"id\":\"p1\",\"slug\":\"lamp\",\"name\":\"Lamp\",")
   let assert True = string.starts_with(m, "{\"format\":\"nabokov-export\",\"format_version\":1,")
   let assert True = string.contains(m, "\"include_private\":false,\"private_artifacts_left_out\":2,\"artifacts\":5,")
   let assert True = string.contains(m, "{\"path\":\"events.jsonl\",\"records\":9,\"sha256\":\"abc\"}")

@@ -75,8 +75,9 @@ nabokov search ledger
 ```
 
 While the database has one project, commands use it. Once you make a
-second one (`nabokov project create Lighthouse`), name the project with
-`--project NAME` or `NABOKOV_PROJECT`.
+second one (`nabokov project create lighthouse --name "The Lighthouse"`),
+name the project with `--project` and its short name or its name, or with
+`NABOKOV_PROJECT`. `nabokov project list` shows both names.
 
 `nabokov help` lists every command. [The program](../nabokov/app.md) has a
 longer tour, and [The MCP server](../nabokov/mcp.md) shows how to connect an

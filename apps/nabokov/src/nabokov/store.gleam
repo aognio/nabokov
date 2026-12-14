@@ -38,7 +38,7 @@ import nabokov_core/span.{type Span, Span}
 import nabokov_core/world
 
 pub type Project {
-  Project(id: String, name: String, created_at: String)
+  Project(id: String, name: String, created_at: String, slug: String)
 }
 
 /// Open the database file and bring its schema up to date.
@@ -114,6 +114,7 @@ pub fn schema_version(db: Connection) -> Int {
 pub fn create_project(
   db: Connection,
   id: String,
+  slug: String,
   name: String,
   now: String,
   evt: DomainEvent,
@@ -121,10 +122,11 @@ pub fn create_project(
   let inserted =
     glust_sqlite.transaction(db, fn(tx) {
       case
-        glust_sqlite.execute(tx, "INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)", [
+        glust_sqlite.execute(tx, "INSERT INTO projects (id, name, created_at, slug) VALUES (?, ?, ?, ?)", [
           Text(id),
           Text(name),
           Text(now),
+          Text(slug),
         ])
       {
         Error(e) -> Error(e)
@@ -140,17 +142,21 @@ pub fn create_project(
       }
     })
   case inserted {
-    Ok(_) -> Ok(Project(id, name, now))
+    Ok(_) -> Ok(Project(id, name, now, slug))
     Error(SqlError(message)) ->
       case string.contains(message, "UNIQUE") {
-        True -> Error("a project named " <> name <> " already exists")
+        True ->
+          case string.contains(message, "slug") {
+            True -> Error("a project with the short name " <> slug <> " already exists")
+            False -> Error("a project named " <> name <> " already exists")
+          }
         False -> Error("cannot create the project: " <> message)
       }
   }
 }
 
 pub fn list_projects(db: Connection) -> Result(List(Project), String) {
-  case glust_sqlite.query(db, "SELECT id, name, created_at FROM projects ORDER BY name", []) {
+  case glust_sqlite.query(db, "SELECT id, name, created_at, slug FROM projects ORDER BY name", []) {
     Error(SqlError(message)) -> Error(message)
     Ok(rows) -> Ok(list.filter_map(rows, to_project))
   }
@@ -158,14 +164,19 @@ pub fn list_projects(db: Connection) -> Result(List(Project), String) {
 
 fn to_project(row: List(Value)) -> Result(Project, Nil) {
   case row {
-    [Text(id), Text(name), Text(created_at)] -> Ok(Project(id, name, created_at))
+    [Text(id), Text(name), Text(created_at), Text(slug)] -> Ok(Project(id, name, created_at, slug))
     _ -> Error(Nil)
   }
 }
 
+/// The project with this short name, or else with this display name.
 pub fn find_project(db: Connection, name: String) -> Result(Project, String) {
   case
-    glust_sqlite.query(db, "SELECT id, name, created_at FROM projects WHERE name = ?", [Text(name)])
+    glust_sqlite.query(
+      db,
+      "SELECT id, name, created_at, slug FROM projects WHERE slug = ?1 OR name = ?1 ORDER BY slug = ?1 DESC LIMIT 1",
+      [Text(name)],
+    )
   {
     Ok([row]) ->
       case to_project(row) {
@@ -2954,8 +2965,8 @@ pub fn import_project(
       })
       use _ <- result.try(glust_sqlite.execute(
         tx,
-        "INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)",
-        [Text(project.id), Text(project.name), Text(project.created_at)],
+        "INSERT INTO projects (id, name, created_at, slug) VALUES (?, ?, ?, ?)",
+        [Text(project.id), Text(project.name), Text(project.created_at), Text(project.slug)],
       ))
       use _ <- result.try(
         list.try_each(steps, fn(step) {

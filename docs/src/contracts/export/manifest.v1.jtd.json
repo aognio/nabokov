@@ -24,6 +24,12 @@
         }
       },
       "optionalProperties": {
+        "slug": {
+          "type": "string",
+          "metadata": {
+            "description": "the project's short name; written since 2026-12-14, so an older export has none and the import makes one from the name"
+          }
+        },
         "created_at": {
           "type": "timestamp",
           "metadata": {

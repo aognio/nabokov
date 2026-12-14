@@ -616,7 +616,7 @@ fn help() -> String {
 
 Commands:
   init                                  create or upgrade the database
-  project create NAME | project list
+  project create NAME | project create SHORT-NAME --name NAME | project list
   add --kind KIND --title TITLE [--content TEXT | --file PATH] [--tag facet:value]...
       [--date historical:DATE | --date fictional:DATE]...
       [--epistemic STATUS] [--canon STATUS] [DETAILS]
@@ -1186,9 +1186,15 @@ fn context(a: Args) -> Context {
 
 // Commands ------------------------------------------------------------------
 
-fn create_project(db: Connection, name: String, a: Args) -> Result(String, Failure) {
-  case service.create_project(db, name, context(a)) {
-    Ok(project) -> Ok("created project " <> project.name)
+/// FR-PRJ-001: `project create SHORT --name "Display name"`, or
+/// `project create NAME` alone, which makes the short name from NAME.
+fn create_project(db: Connection, word: String, a: Args) -> Result(String, Failure) {
+  let made = case args.flag(a, "name") {
+    Ok(name) -> service.create_project_as(db, word, name, context(a))
+    Error(_) -> service.create_project(db, word, context(a))
+  }
+  case made {
+    Ok(project) -> Ok("created project " <> project.name <> " (short name " <> project.slug <> ")")
     Error(failure) -> Error(failure)
   }
 }
@@ -1210,6 +1216,7 @@ fn list_projects(db: Connection, a: Args) -> Result(String, Failure) {
                 let #(p, n) = pair
                 json.JObject([
                   #("id", json.JString(p.id)),
+                  #("slug", json.JString(p.slug)),
                   #("name", json.JString(p.name)),
                   #("created_at", json.JString(p.created_at)),
                   #("artifact_count", json.JInt(n)),
@@ -1219,7 +1226,7 @@ fn list_projects(db: Connection, a: Args) -> Result(String, Failure) {
               Ok(string.join(
                 list.map(counted, fn(pair) {
                   let #(p, n) = pair
-                  p.name <> "  (" <> int.to_string(n) <> case n {
+                  p.slug <> "  " <> p.name <> "  (" <> int.to_string(n) <> case n {
                     1 -> " artifact"
                     _ -> " artifacts"
                   } <> ", created " <> p.created_at <> ")"

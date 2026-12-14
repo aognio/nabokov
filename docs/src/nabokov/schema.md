@@ -12,7 +12,7 @@ the events. Ids are UUIDs (version 7) stored as text. Times are UTC in
 ISO 8601 (`2026-12-11T17:19:10.796Z`), except `applied_at` in
 `schema_migrations`, which is SQLite's own `datetime('now')`.
 
-Schema version 30. The migrations, in order:
+Schema version 31. The migrations, in order:
 
 | Version | What it adds |
 |---|---|
@@ -46,6 +46,7 @@ Schema version 30. The migrations, in order:
 | 28 | search by meaning |
 | 29 | sign-in by link |
 | 30 | idempotency keys |
+| 31 | project short names |
 
 ## Tables
 
@@ -66,7 +67,8 @@ CREATE TABLE projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL
-);
+, slug TEXT);
+CREATE UNIQUE INDEX projects_slug ON projects(slug);
 ```
 
 ### `counters`

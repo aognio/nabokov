@@ -9,7 +9,13 @@ planned for milestones M4 and M5 and are not here yet.
 
 A project is one novel or body of work. Everything below belongs to one
 project, and numbers (`IDE-000001`, `SRC-000001`, `CMP-000001`) count within
-it. A project has a unique name.
+it. A project has a short name (its slug: 1 to 60 of a to z, 0 to 9 and
+hyphens, such as `novel`) for commands, and a display name for people
+(`The Novel`). Both are unique, and neither may equal the other kind of
+name of another project, so `--project` takes either and means one project.
+`project create NAME` alone makes the short name from the name: `My novel`
+gives `my-novel`. Projects made before schema step 31 got their name in
+lower case with spaces as hyphens.
 
 ## Artifact
 

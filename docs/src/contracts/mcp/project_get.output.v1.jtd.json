@@ -6,6 +6,12 @@
     "id": {
       "type": "string"
     },
+    "slug": {
+      "type": "string",
+      "metadata": {
+        "description": "the short name (FR-PRJ-001); commands take it or the name"
+      }
+    },
     "name": {
       "type": "string"
     },
