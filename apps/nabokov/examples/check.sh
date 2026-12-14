@@ -1688,6 +1688,46 @@ check "export contract refuses a newer format version" \
 # on a small synthetic project built for the purpose.
 bash "$here/../../tools/contracts/cli_samples.sh" "$n" "$tmp/cli-samples" || fail=1
 python3 -I "$here/../../tools/contracts/check_cli.py" "$here/../../docs/src/contracts" "$tmp/cli-samples" || fail=1
+# FR-CON-004 (N14): an export comes back with nabokov import. Every export
+# above imports into a new database, and every full export then passes
+# doctor --replay. An export made with --exclude-private (the -public ones)
+# is a reading copy: it still keeps some events about private material that
+# it leaves out, so its import is not checked against replay (TASKS N14.5).
+# The sample project, which has every kind of record, exports again to the
+# same files and its tables come back row for row (meaning vectors are not
+# exported).
+for e in "${contract_exports[@]}"; do
+  name="$(basename "$e")"
+  check "import $name" "$(code "$n" import "$e" --db "$tmp/back-$name.db")" 0
+  case "$name" in *-public) continue ;; esac
+  check "imported $name passes doctor --replay" "$("$n" doctor --replay --db "$tmp/back-$name.db" | grep -c '^FAIL')" 0
+done
+"$n" export "$tmp/samples-export" --db "$tmp/cli-samples/samples.db" --project Samples >/dev/null
+"$n" import "$tmp/samples-export" --db "$tmp/samples-back.db" >/dev/null
+"$n" export "$tmp/samples-again" --db "$tmp/samples-back.db" --project Samples >/dev/null
+check "export, import and export again give the same files" \
+  "$(diff -r -x manifest.json -x README.md "$tmp/samples-export" "$tmp/samples-again" && echo same)" same
+check "import brings back every row" "$(python3 -I - "$tmp/cli-samples/samples.db" "$tmp/samples-back.db" <<'PY'
+import sqlite3, sys
+a, b = sqlite3.connect(sys.argv[1]), sqlite3.connect(sys.argv[2])
+tables = [r[0] for r in a.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+          " AND name NOT LIKE '%search%' AND name NOT IN ('schema_migrations', 'embeddings')")]
+rows = lambda db, t: db.execute(f"SELECT * FROM {t} ORDER BY 1, 2").fetchall()
+print(len(tables) > 25, [t for t in tables if rows(a, t) != rows(b, t)])
+PY
+)" "True []"
+check "import finds the words again" "$("$n" search ferry --db "$tmp/samples-back.db" --project Samples | grep -c '^[A-Z]')" \
+  "$("$n" search ferry --db "$tmp/cli-samples/samples.db" --project Samples | grep -c '^[A-Z]')"
+check "import refuses the database it came from" "$("$n" import "$tmp/samples-export" --db "$tmp/cli-samples/samples.db" 2>&1 | grep -c 'already has the project Samples')" 1
+check "import refuses a newer format version" "$("$n" import "$tmp/exp-v2" --db "$tmp/v2.db" 2>&1 | grep -c 'format version 2; this Nabokov reads version 1')" 1
+cp -r "$tmp/samples-export" "$tmp/samples-changed"
+sed -i 's/ferry/barge/' "$tmp/samples-changed/revisions.jsonl"
+check "import refuses a changed file" "$("$n" import "$tmp/samples-changed" --db "$tmp/changed.db" 2>&1 | grep -c 'revisions.jsonl changed after the export')" 1
+"$n" project create Elsewhere --db "$tmp/busy.db" >/dev/null
+"$n" add --kind idea --title "Taken" --content "Uses event 1." --db "$tmp/busy.db" --project Elsewhere >/dev/null
+check "import refuses event numbers that are taken" "$("$n" import "$tmp/samples-export" --db "$tmp/busy.db" 2>&1 | grep -c 'import into a new database')" 1
+check "a refused import writes nothing" "$("$n" project list --db "$tmp/busy.db" | wc -l) $("$n" events --db "$tmp/busy.db" --project Elsewhere --json | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')" "1 1"
+check "import needs a folder" "$(code "$n" import "$tmp/no-such-export" --db "$tmp/none.db") $([ -e "$tmp/none.db" ] && echo made || echo none)" "2 none"
 # FR-CON-003: every MCP tool's input and output match their contracts, the
 # input contracts agree with the server's published inputSchema, and input
 # that breaks a contract is refused before anything changes.

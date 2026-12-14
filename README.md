@@ -43,7 +43,7 @@ The spec (§38) lists the documents Nabokov must have. Where each one is:
 | Prior-art register | book: Prior-art register (16 entries, each checked against a source) | first pass done |
 | Security model | book: Security model | done |
 | Agent autonomy model | book: Agent autonomy | done |
-| Data export specification | book: The export format | done |
+| Data export specification | book: The export format, which also covers `nabokov import` | done |
 | Contracts (JTD) | book: Contracts (JTD); `docs/src/contracts/` (all 61 events, every export file, every `--json` command output and every MCP tool's input and output, checked on every test run) | done |
 | Development roadmap | book: Guide > Roadmap | done |
 | Contribution guidelines | book: Guide > Contributing; `AGENTS.md` | done |

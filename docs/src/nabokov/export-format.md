@@ -53,7 +53,7 @@ by meaning are made from the data and can be built again after an import.
 | Field | Meaning |
 |---|---|
 | `format`, `format_version` | `"nabokov-export"`, `1` |
-| `project` | `id` and `name` |
+| `project` | `id`, `name`, `created_at`, and `compared_through`: the last event the subscriptions were compared with (both written since 2026-12-14) |
 | `exported_at`, `generated_by` | when, and which version of Nabokov |
 | `include_private` | `false` when `--exclude-private` was given |
 | `private_artifacts_left_out` | how many private artifacts were left out |
@@ -119,7 +119,7 @@ in code points into the message text), `quote`, `quote_hash`, `locator`
 
 Ordered by number. Fields: `alias`, `id`, `title`, `form`, `notes`,
 `version`, `created_by`, `created_at`, `updated_at`, and `items` in order:
-`position`, `artifact`, `artifact_id`, `composition`, `composition_id`,
+`item_id` (written since 2026-12-14), `position`, `artifact`, `artifact_id`, `composition`, `composition_id`,
 `pinned_revision` (`null` follows the latest revision) and `note`. An item
 holds either an artifact or another composition (FR-CMP-005); the other
 pair is `null`. A public export keeps nested compositions.
@@ -131,9 +131,9 @@ Ordered by number. Fields: `alias` (such as `CHR-000001`), `id`, `number`,
 the real entity a fictional one is based on, or `null`), `notes`,
 `created_by`, `created_at`, `updated_at`, `names` in the order they were
 added (`kind`: `alias`, `historical` or `external_id`, and `value`), and
-`mentions` by artifact number (`artifact`, `artifact_id`, and `via`: who
+`mentions` by artifact number (`artifact`, `artifact_id`, `via`: who
 attached it, `author` or `agent:NAME`, or `tag:FACET:VALUE` for a promoted
-tag).
+tag, and `created_at`, written since 2026-12-14).
 
 ## relationships.jsonl
 
@@ -214,8 +214,9 @@ Ordered by number. One line for each plan. Fields: `plan_id`, `number`,
 (`pending`, `succeeded`, `failed` or `skipped`) and `reason`), `created_by`,
 `status` (`open`, `waiting`, `succeeded`, `failed` or `cancelled`),
 `reason`, `finished_at` (`null` until then), `revision`, `created_at`,
-`updated_at`. With `--exclude-private`, a plan whose steps name private
-material is left out.
+`updated_at`, and `targets` (the ids of the artifacts its steps name,
+written since 2026-12-14). With `--exclude-private`, a plan whose steps
+name private material is left out.
 
 ## feedback.jsonl
 
@@ -225,7 +226,8 @@ Ordered by number. One line for each piece of feedback. Fields:
 `suggested_by`, `kind` (`accepted`, `rejected`, `modified`, `corrected` or
 `revoked`), `note`, `context` (the suggestion's `targets` as aliases, and
 its `motivation`, or `authorized_by` and `reason` for a run, and its
-`status` then), `given_by`, `created_at`. With `--exclude-private`,
+`status` then), `targets` (the ids of the artifacts it is about, written
+since 2026-12-14), `given_by`, `created_at`. With `--exclude-private`,
 feedback on private material is left out.
 
 ## candidates.jsonl
@@ -286,6 +288,44 @@ The domain events in the order they happened. Fields: `seq`, `id`, `type`
 `correlation_id`, `causation_id`, `payload` (an object). Canon decisions,
 with their reasons, are events. A restore is an `ArtifactRevised` event
 with `restored_from`.
+
+## Importing an export
+
+`nabokov import DIR --db NEW.db` brings an export folder back as a project
+(FR-CON-004). It checks first and writes nothing when a check fails:
+
+- `manifest.json` names this format, and its `format_version` is not newer
+  than 1. A newer one is refused with "this export is format version N;
+  this Nabokov reads version 1 and older. Import it with a newer Nabokov".
+- Every listed file is there, with the listed SHA-256 and record count, and
+  the manifest names no file an export does not write.
+- The database does not have the project yet (by id or by name), and does
+  not use the export's event numbers.
+
+Ids, numbers, revisions and event numbers are kept, so the imported project
+is the same project: `nabokov export` on it writes the same files again,
+apart from the export time, and `doctor --replay` passes. The word indexes
+and the counters are rebuilt. Meaning vectors are not in an export, so run
+`meaning index` again to search by meaning. Because ids and event numbers
+are kept, import into a new database; a database that already has the
+project, or uses those event numbers, is refused.
+
+Older exports, written before the fields marked "since 2026-12-14", still
+import. The project gets the import time as its creation time, mentions get
+their entity's time, plans and feedback get no targets, and the
+subscriptions compare all new material again (pairs already found or
+dismissed are not found again). Their composition items get new ids, so
+`doctor --replay` reports those items.
+
+An export made with `--exclude-private` is a reading copy, not a backup. It
+imports, but it leaves out private material while still keeping some events
+about it: for example the later steps of a run, a decision on a proposal or
+the dismissal of an opportunity, and the version count of a composition that
+holds private items. So `doctor` and `doctor --replay` on the imported
+project can report those. To move or back up a project, export it whole.
+
+The import is a command only. It reads a folder on this computer and
+writes a whole project, so it is not offered to AI clients over MCP.
 
 ## Following one artifact by hand
 

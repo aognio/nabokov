@@ -67,8 +67,9 @@ manifest, every listed file's SHA-256 and record count, each artifact's
 front matter and text hash, every `.jsonl` line and every event payload. It
 refuses a `format_version` newer than 1 with a message, which is what an
 import must do. `check.sh` runs it on every export it makes, and checks
-the refusal on a copy marked version 2. Nabokov has no import command yet,
-so the refusal is only shown by the checker for now.
+the refusal on a copy marked version 2. `nabokov import` refuses the same
+copy with a message (see [Importing an export](../nabokov/export-format.md#importing-an-export)),
+and `check.sh` imports every export it makes into a new database.
 
 ## Command output (FR-CON-002)
 

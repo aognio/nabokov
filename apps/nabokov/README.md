@@ -46,6 +46,7 @@ nabokov set 1 --importance high --editorial drafted --language es-PE --metadata 
 nabokov set 1 --language ""   # an empty value clears a detail
 nabokov doctor --replay   # also rebuild every record from the event log
 nabokov export lighthouse-export --exclude-private   # plain files, readable without Nabokov
+nabokov import lighthouse-export --db copy.db   # the export back as a project, in a new database
 nabokov backup nabokov-2026-12-11.db
 nabokov restore nabokov-2026-12-11.db --force   # keeps the old file
 ```
