@@ -1,12 +1,15 @@
 # Remote access and sign-in by magic link
 
-Status: **design only, nothing built.** The owner chose this plan on
-2026-12-13 ("a magic link ... sent to your email, or if WhatsApp or SMS are
-available, any of the other channels"). It is the gate for putting
-Nabokov's web pages on the internet: until the tasks below are done,
-`nabokov serve` stays on 127.0.0.1 as described in the
-[security model](security.md). No message is sent and no delivery channel
-is built until the owner picks one (see [Open questions](#open-questions)).
+Status: **partly built** (2026-12-14). Remote mode, the sign-in by link,
+sessions and the proxy guide are built and tested with a test sender, the
+`outbox`, which writes each message to a file and sends nothing (see
+[Built so far](#built-so-far)). No real sender is built: email (N13.4) and
+SMS or WhatsApp (N13.5) wait for the owner's choice (see
+[Open questions](#open-questions)), so the pages cannot yet go on the
+internet for real use. The owner chose this plan on 2026-12-13 ("a magic
+link ... sent to your email, or if WhatsApp or SMS are available, any of
+the other channels"). Without `--public-url`, `nabokov serve` stays on
+127.0.0.1 as described in the [security model](security.md).
 
 ## Why
 

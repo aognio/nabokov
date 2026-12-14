@@ -1,7 +1,8 @@
 # Security model
 
-Status: this page describes what is built today (R1: the command line and
-the MCP server over stdio) and, at the end, what the spec asks for later.
+Status: this page describes what is built today (the command line, the MCP
+server over stdio, and the web pages, locally and in remote mode with a test
+sender) and, at the end, what is still planned.
 Nothing on this page has been reviewed by a security specialist.
 
 ## What Nabokov protects
@@ -133,12 +134,9 @@ private and autobiographical artifacts and lists what it left out.
 
 From the spec (§19, §29.5, §33), for later milestones:
 
-- Remote access to the web pages, only with explicit configuration and a
-  sign-in by a one-time link sent to the author (M3). The design is written
-  and chosen by the owner: [Remote access and sign-in](remote-access.md).
-  The local pages, including the ones that change the repository, are
-  built (`nabokov serve`, above).
-- Enforcing a policy's budget when an action runs (N10.4). The levels and
-  the scoped, revocable policies themselves are built (N10.3); see
-  [Agent autonomy](autonomy.md).
+- A real sender for the sign-in links of remote access (N13.4, N13.5).
+  Remote mode itself is built and tested with a test sender that sends
+  nothing: [Remote access and sign-in](remote-access.md). The local pages,
+  including the ones that change the repository, are built (`nabokov
+  serve`, above).
 - AI provider calls with keys kept outside the database (M6).

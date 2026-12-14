@@ -695,7 +695,8 @@ before="$(cksum < "$tmp/saffron.db")"
 for _ in $(seq 50); do grep -q '^serving' "$tmp/serve.out" && break; sleep 0.1; done
 port="$(sed -n 's|^serving http://127.0.0.1:\([0-9]*\)/ (read-only)$|\1|p' "$tmp/serve.out")"
 check "serve prints its address" "$([ -n "$port" ] && echo yes)" yes
-web() { curl -s --max-time 5 "$@"; }
+# Every page fetched from this server is kept in pages.html too.
+web() { curl -s --max-time 5 "$@" | tee -a "$tmp/pages.html"; }
 first_ref="$("$n" list "${demo[@]}" | head -1 | cut -d' ' -f1)"
 check "serve home links the project" "$(web "http://127.0.0.1:$port/" | grep -o 'href="/projects/The%20Saffron%20Table">The Saffron Table<')" \
   'href="/projects/The%20Saffron%20Table">The Saffron Table<'
@@ -716,6 +717,15 @@ check "serve context inspector" "$(web "http://127.0.0.1:$port/projects/The%20Sa
   '<td>asked for</td><pre># Context package'
 check "serve refuses POST" "$(web -o /dev/null -w '%{http_code}' -X POST -d x "http://127.0.0.1:$port/")" 405
 wait "$spid"; check "serve stops after --requests" "$?" 0
+web() { curl -s --max-time 5 "$@"; }
+# FR-WEB-003, FR-WEB-004: the pages bring their own CSS from the program and
+# load nothing else; the one script only fills a form from a selection, so
+# reading works with JavaScript off.
+check "pages load no outside script, style or font" \
+  "$(grep -c '<script[^>]*src=\|<link[^>]*stylesheet\|@import\|url(' "$tmp/pages.html")" 0
+check "every page carries its own style" \
+  "$(grep -o '<html' "$tmp/pages.html" | wc -l | tr -d ' ') $(grep -o '</title><style>' "$tmp/pages.html" | wc -l | tr -d ' ')" \
+  "$(grep -o '<html' "$tmp/pages.html" | wc -l | tr -d ' ') $(grep -o '<html' "$tmp/pages.html" | wc -l | tr -d ' ')"
 check "serve leaves the database as it was" "$(cksum < "$tmp/saffron.db")" "$before"
 check "serve says nothing on stderr" "$(cat "$tmp/serve.err")" ""
 check "serve bad port is a usage error" "$(code "$n" serve --db "$tmp/saffron.db" --port 70000)" 2
@@ -1811,6 +1821,15 @@ check "export contract refuses a newer format version" \
 # on a small synthetic project built for the purpose.
 bash "$here/../../tools/contracts/cli_samples.sh" "$n" "$tmp/cli-samples" || fail=1
 python3 -I "$here/../../tools/contracts/check_cli.py" "$here/../../docs/src/contracts" "$tmp/cli-samples" || fail=1
+# NFR-007: local-first. The same run of nearly every command, under strace,
+# opens no internet socket (IPv4 or IPv6). Only `web` binds one, when asked.
+if command -v strace >/dev/null 2>&1; then
+  strace -f -qq -e trace=socket,connect -o "$tmp/net.trace" \
+    bash "$here/../../tools/contracts/cli_samples.sh" "$n" "$tmp/net-samples" >/dev/null 2>&1
+  check "no network without a provider or a binding" "$? $(grep -c 'AF_INET' "$tmp/net.trace")" "0 0"
+else
+  echo "skip no network without a provider or a binding: strace is not installed"
+fi
 # FR-CON-004 (N14): an export comes back with nabokov import. Every export
 # above imports into a new database and passes doctor --replay, also the
 # ones made with --exclude-private (the -public ones), which leave out every
