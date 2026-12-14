@@ -13,9 +13,9 @@ import glust_fs/process
 import glust_hash
 import glust_sqlite.{type Connection}
 import glust_time
-import glust_uuid
 import nabokov/args.{type Args}
 import nabokov/json_bridge
+import nabokov/ports
 import nabokov/mcp
 import nabokov/providers
 import nabokov/service.{type Failure, Refused, Storage, Usage}
@@ -1458,7 +1458,7 @@ fn set_details(db: Connection, project: store.Project, reference: String, a: Arg
     Ok(current) ->
       case details_from_flags(a, current.details) {
         Error(f) -> Error(f)
-        Ok(wanted) -> save(db, artifact.set_details(context(a), current, wanted, glust_uuid.v7()), a)
+        Ok(wanted) -> save(db, artifact.set_details(context(a), current, wanted, ports.new_id()), a)
       }
   }
 }
@@ -1674,7 +1674,7 @@ fn unlink_artifacts(
                 "no current link: " <> artifact.alias(from) <> " " <> type_code <> " " <> artifact.alias(to),
               ))
             Ok(l) ->
-              case link.unlink(context(a), l, glust_uuid.v7()) {
+              case link.unlink(context(a), l, ports.new_id()) {
                 Error(message) -> Error(Refused(message))
                 Ok(#(closed, evt)) ->
                   case store.close_link(db, closed, evt) {
@@ -1997,7 +1997,7 @@ fn revise(db: Connection, project: store.Project, reference: String, a: Args) ->
         Ok(text) ->
           save(
             db,
-            artifact.revise(context(a), current, title, text, glust_hash.sha256_text(text), glust_uuid.v7()),
+            artifact.revise(context(a), current, title, text, glust_hash.sha256_text(text), ports.new_id()),
             a,
           )
       }
@@ -2015,7 +2015,7 @@ fn classify(
   case find(db, project, reference), kinds.parse_kind(kind) {
     Error(f), _ -> Error(f)
     _, Error(message) -> Error(Usage(message))
-    Ok(current), Ok(k) -> save(db, artifact.classify(context(a), current, k, glust_uuid.v7()), a)
+    Ok(current), Ok(k) -> save(db, artifact.classify(context(a), current, k, ports.new_id()), a)
   }
 }
 
@@ -2049,7 +2049,7 @@ fn tag(
     Error(f), _ -> Error(f)
     _, Error(f) -> Error(f)
     _, Ok([]) -> Error(Usage("give at least one tag, e.g. character:Vera"))
-    Ok(current), Ok(tags) -> save(db, artifact.add_tags(context(a), current, tags, glust_uuid.v7()), a)
+    Ok(current), Ok(tags) -> save(db, artifact.add_tags(context(a), current, tags, ports.new_id()), a)
   }
 }
 
@@ -2065,7 +2065,7 @@ fn untag(
     _, Error(f) -> Error(f)
     _, Ok([]) -> Error(Usage("give at least one tag, e.g. character:Vera"))
     Ok(current), Ok(tags) ->
-      save(db, artifact.remove_tags(context(a), current, tags, glust_uuid.v7()), a)
+      save(db, artifact.remove_tags(context(a), current, tags, ports.new_id()), a)
   }
 }
 
@@ -4116,7 +4116,7 @@ fn whole(a: Args, name: String, default: Int) -> Result(Int, String) {
 fn show_autonomy(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
   use level <- result.try(service.autonomy_level(db, project))
   use policies <- result.try(service.list_policies(db, project))
-  let now = glust_time.now_rfc3339()
+  let now = ports.now()
   case args.has(a, "json") {
     True ->
       Ok(json.to_string(json.JObject([
@@ -4188,7 +4188,7 @@ fn grant_policy(db: Connection, project: store.Project, name: String, a: Args) -
 
 fn list_policies(db: Connection, project: store.Project, a: Args) -> Result(String, Failure) {
   use found <- result.try(service.list_policies(db, project))
-  let now = glust_time.now_rfc3339()
+  let now = ports.now()
   case args.has(a, "json"), found {
     True, _ -> Ok(json.to_string(json.JArray(list.map(found, fn(p) { policy_json(p, now) }))))
     False, [] -> Ok("no policies")
@@ -4197,7 +4197,7 @@ fn list_policies(db: Connection, project: store.Project, a: Args) -> Result(Stri
 }
 
 fn show_policy(p: Policy, a: Args) -> String {
-  let now = glust_time.now_rfc3339()
+  let now = ports.now()
   case args.has(a, "json") {
     True -> json.to_string(policy_json(p, now))
     False ->

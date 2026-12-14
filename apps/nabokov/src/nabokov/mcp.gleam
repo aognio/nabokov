@@ -27,6 +27,7 @@ import mcp_protocol.{
 import glust_time
 import nabokov/command_keys
 import nabokov/json_bridge
+import nabokov/ports
 import nabokov/log
 import nabokov/private_guard
 import nabokov/prompts
@@ -833,7 +834,7 @@ fn call_once(db: Connection, ctx: Context, name: String, key: String, arguments:
                 #("text", glust_json.String(text)),
                 #("structured", option.unwrap(structured, glust_json.Null)),
               ]))
-              case command_keys.keep(tx, key, command_keys.Kept(name, request, answer), glust_time.now_rfc3339()) {
+              case command_keys.keep(tx, key, command_keys.Kept(name, request, answer), ports.now()) {
                 Ok(Nil) -> Ok(First(outcome))
                 Error(message) -> Error(glust_sqlite.SqlError(message))
               }

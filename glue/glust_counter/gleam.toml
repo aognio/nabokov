@@ -1,0 +1,4 @@
+name = "glust_counter"
+version = "0.1.0"
+description = "Named counters that live as long as the process, for Glust programs"
+target = "erlang"

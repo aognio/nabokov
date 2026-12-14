@@ -16,6 +16,18 @@ pub fn v7_ids_increase_test() {
   let assert True = string.compare(b, c) == order_lt()
 }
 
+pub fn v7_from_is_repeatable_test() {
+  let a = glust_uuid.v7_from(1_796_937_600_123, 1)
+  let assert True = a == glust_uuid.v7_from(1_796_937_600_123, 1)
+  let assert Ok(7) = glust_uuid.version(a)
+  let assert True = glust_uuid.parse(a) == Ok(a)
+  let assert True = string.starts_with(a, "01a2")
+  let b = glust_uuid.v7_from(1_796_937_600_123, 2)
+  let c = glust_uuid.v7_from(1_796_937_600_124, 0)
+  let assert True = string.compare(a, b) == order_lt()
+  let assert True = string.compare(b, c) == order_lt()
+}
+
 fn order_lt() {
   string.compare("a", "b")
 }

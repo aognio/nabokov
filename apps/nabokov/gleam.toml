@@ -12,6 +12,7 @@ mcp_protocol = { path = "../../libs/mcp_protocol" }
 jtd = { path = "../../libs/jtd" }
 glust_time = { path = "../../glue/glust_time" }
 glust_uuid = { path = "../../glue/glust_uuid" }
+glust_counter = { path = "../../glue/glust_counter" }
 glust_hash = { path = "../../glue/glust_hash" }
 glust_http = { path = "../../glue/glust_http" }
 glust_build = { path = "../../glue/glust_build" }

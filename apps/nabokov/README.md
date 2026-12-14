@@ -637,6 +637,26 @@ by plain `doctor` against their last event.
 database is an error (exit 3), not a new empty database. `backup` and
 `restore` check the backup the same way.
 
+### Repeatable runs (the test clock)
+
+Every id and time that Nabokov stores comes from one place,
+`src/nabokov/ports.gleam`: the clock and the id generator. Normally they read
+the system clock and make random version 7 UUIDs. For tests, set
+`NABOKOV_TEST_CLOCK` to an RFC 3339 time. The clock then starts at that time
+and moves one millisecond on every read, and each id is made from the clock
+and a count. The same commands with the same start write the same ids,
+times and events, byte for byte.
+
+```sh
+NABOKOV_TEST_CLOCK=2026-01-01T01:00:00Z nabokov add --kind idea --title Rain --content "It rained."
+```
+
+Give each command its own start, later than the one before: two commands
+that start at the same time make the same ids. `tools/contracts/repeatable.sh`
+runs the sample script twice this way and compares every table. Times that
+are never stored, such as how long a call took or when a sign-in link runs
+out, keep the system clock. Never set it on a real database.
+
 ## Web pages
 
 `nabokov serve` shows the repository in a browser:

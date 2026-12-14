@@ -1845,6 +1845,13 @@ if command -v strace >/dev/null 2>&1; then
 else
   echo "skip no network without a provider or a binding: strace is not installed"
 fi
+# NFR-017 (N15.14): with the test clock (NABOKOV_TEST_CLOCK), the same run
+# of the sample script twice writes the same ids, times and events.
+rep="$(bash "$here/../../tools/contracts/repeatable.sh" "$n" "$tmp/repeat")"
+check "the same script twice on the test clock writes the same data" "$(echo "$rep" | head -1)" same
+check "the test clock starts where the script set it" "$(python3 -I -c '
+import sqlite3, sys
+print(sqlite3.connect(sys.argv[1]).execute("SELECT min(occurred_at) FROM domain_events").fetchone()[0][:11])' "$tmp/repeat/a/out/samples.db")" "2026-01-01T"
 # FR-CON-004 (N14): an export comes back with nabokov import. Every export
 # above imports into a new database and passes doctor --replay, also the
 # ones made with --exclude-private (the -public ones), which leave out every

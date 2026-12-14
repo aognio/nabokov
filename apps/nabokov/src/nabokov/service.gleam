@@ -16,8 +16,8 @@ import glust_hash
 import glust_json
 import glust_sqlite.{type Connection}
 import glust_time
-import glust_uuid
 import nabokov/json_bridge
+import nabokov/ports
 import nabokov_core/details
 import nabokov/providers
 import nabokov_core/provider
@@ -83,14 +83,14 @@ pub fn failure_message(failure: Failure) -> String {
 
 /// Who acts, and when: the time and a fresh correlation id are read here.
 pub fn context(actor: Actor) -> Context {
-  Context(actor: actor, now: glust_time.now_rfc3339(), correlation_id: glust_uuid.v7())
+  Context(actor: actor, now: ports.now(), correlation_id: ports.new_id())
 }
 
 pub fn create_project(db: Connection, name: String) -> Result(Project, Failure) {
   case string.trim(name) {
     "" -> Error(Usage("a project needs a name"))
     trimmed ->
-      case store.create_project(db, glust_uuid.v7(), trimmed, glust_time.now_rfc3339()) {
+      case store.create_project(db, ports.new_id(), trimmed, ports.now()) {
         Ok(project) -> Ok(project)
         Error(message) -> Error(Refused(message))
       }
@@ -142,12 +142,12 @@ pub fn capture_with_spans(
   asks: List(SpanAsk),
   ctx: Context,
 ) -> Result(#(Artifact, List(String), List(Span)), Failure) {
-  let artifact_id = glust_uuid.v7()
+  let artifact_id = ports.new_id()
   case list.try_map(asks, fn(ask) { prepare_span(db, project, artifact_id, ask, ctx) }) {
     Error(f) -> Error(f)
     Ok(spans) -> {
       let input = text_from_quote(input, list.map(spans, fn(pair) { pair.0 }))
-      let event_id = glust_uuid.v7()
+      let event_id = ports.new_id()
       let hash = glust_hash.sha256_text(input.content)
       let captured =
         store.capture_with_spans(
@@ -203,10 +203,10 @@ fn prepare_span(
           case span.resolve(target, ask.request) {
             Error(message) -> Error(Refused(message))
             Ok(resolved) -> {
-              let span_id = glust_uuid.v7()
+              let span_id = ports.new_id()
               let quote_hash = option.map(resolved.quote, glust_hash.sha256_text)
               let s = span.make(ctx, span_id, project.id, artifact_id, found.id, found.number, resolved, quote_hash)
-              Ok(#(s, span.attached(ctx, glust_uuid.v7(), s)))
+              Ok(#(s, span.attached(ctx, ports.new_id(), s)))
             }
           }
       }
@@ -419,26 +419,26 @@ pub fn update(db: Connection, current: Artifact, changes: Changes, ctx: Context)
         None, None -> Ok(None)
         title, content -> {
           let text = option.unwrap(content, a.content)
-          some(artifact.revise(ctx, a, title, text, glust_hash.sha256_text(text), glust_uuid.v7()))
+          some(artifact.revise(ctx, a, title, text, glust_hash.sha256_text(text), ports.new_id()))
         }
       }
     })
     |> step(fn(a) {
       case changes.kind {
         None -> Ok(None)
-        Some(kind) -> some(artifact.classify(ctx, a, kind, glust_uuid.v7()))
+        Some(kind) -> some(artifact.classify(ctx, a, kind, ports.new_id()))
       }
     })
     |> step(fn(a) {
       case changes.add_tags {
         [] -> Ok(None)
-        tags -> some(artifact.add_tags(ctx, a, tags, glust_uuid.v7()))
+        tags -> some(artifact.add_tags(ctx, a, tags, ports.new_id()))
       }
     })
     |> step(fn(a) {
       case changes.remove_tags {
         [] -> Ok(None)
-        tags -> some(artifact.remove_tags(ctx, a, tags, glust_uuid.v7()))
+        tags -> some(artifact.remove_tags(ctx, a, tags, ports.new_id()))
       }
     })
   save_all(db, result_map(steps, fn(pair) { list.reverse(pair.1) }))
@@ -487,7 +487,7 @@ pub fn link(
   case store.links_of(db, from.id) {
     Error(message) -> Error(Storage(message))
     Ok(existing) ->
-      case link.link(ctx, from, link_type, to, note, epistemic, existing, glust_uuid.v7(), glust_uuid.v7()) {
+      case link.link(ctx, from, link_type, to, note, epistemic, existing, ports.new_id(), ports.new_id()) {
         Error(message) -> Error(Refused(message))
         Ok(#(made, evt)) ->
           case store.add_link(db, made, evt) {
@@ -543,8 +543,8 @@ pub fn history(db: Connection, found: Artifact) -> Result(List(Revision), Failur
 
 /// Register a source (FR-SRC-001); the core checks the title, date and URL.
 pub fn register_source(db: Connection, project: Project, draft: source.Draft, ctx: Context) -> Result(Source, Failure) {
-  let source_id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
+  let source_id = ports.new_id()
+  let event_id = ports.new_id()
   case
     store.register_source(db, project.id, fn(number) {
       source.register(ctx, project.id, number, draft, source_id, event_id)
@@ -639,7 +639,7 @@ fn contributions(
   case items {
     [] -> Ok(#(list.reverse(done), spans))
     [item, ..rest] -> {
-      let artifact_id = glust_uuid.v7()
+      let artifact_id = ports.new_id()
       let checked = case list.try_map(item.links, fn(l) { proposed(db, project, l) }) {
         Error(f) -> Error(f)
         Ok(links) ->
@@ -658,7 +658,7 @@ fn contributions(
               links: links,
               artifact_id: artifact_id,
               content_hash: glust_hash.sha256_text(input.content),
-              event_id: glust_uuid.v7(),
+              event_id: ports.new_id(),
             )
           contributions(db, project, rest, ctx, index + 1, [c, ..done], list.append(spans, made))
         }
@@ -682,7 +682,7 @@ fn proposed(db: Connection, project: Project, l: BatchLink) -> Result(batch.Prop
   }
   case target {
     Error(f) -> Error(f)
-    Ok(t) -> Ok(batch.ProposedLink(l.link_type, t, l.note, l.epistemic, glust_uuid.v7(), glust_uuid.v7()))
+    Ok(t) -> Ok(batch.ProposedLink(l.link_type, t, l.note, l.epistemic, ports.new_id(), ports.new_id()))
   }
 }
 
@@ -709,9 +709,9 @@ pub fn change_canon(
     "" -> Error(Usage("say why: a canon change needs a reason"))
     reason ->
       case artifact.may_set_canon(ctx, to) {
-        True -> save(db, artifact.change_canon(ctx, current, to, reason, glust_uuid.v7()))
+        True -> save(db, artifact.change_canon(ctx, current, to, reason, ports.new_id()))
         False -> {
-          let refused = artifact.canon_refused(ctx, current, to, reason, glust_uuid.v7())
+          let refused = artifact.canon_refused(ctx, current, to, reason, ports.new_id())
           case store.record_event(db, refused) {
             Ok(_) ->
               Error(Refused(
@@ -765,9 +765,9 @@ pub fn import_conversation(
         Error(message), _ -> Error(Storage(message))
       }
     Ok(None) -> {
-      let source_id = glust_uuid.v7()
-      let event_id = glust_uuid.v7()
-      let keys = list.map(parsed.messages, fn(m) { #(glust_uuid.v7(), glust_hash.sha256_text(m.text)) })
+      let source_id = ports.new_id()
+      let event_id = ports.new_id()
+      let keys = list.map(parsed.messages, fn(m) { #(ports.new_id(), glust_hash.sha256_text(m.text)) })
       case
         store.import_conversation(db, project.id, input, glust_hash.sha256_text(input), keys, fn(number) {
           conversation.import_conversation(ctx, project.id, number, parsed, title, format, content_hash, source_id, event_id)
@@ -960,8 +960,8 @@ pub fn create_composition(
   case composition.parse_form(form_code) {
     Error(message) -> Error(Usage(message))
     Ok(form) -> {
-      let id = glust_uuid.v7()
-      let event_id = glust_uuid.v7()
+      let id = ports.new_id()
+      let event_id = ports.new_id()
       case
         store.create_composition(db, project.id, fn(number) {
           composition.create(ctx, project.id, number, id, title, form, notes, event_id)
@@ -1031,7 +1031,7 @@ pub fn change_composition(
   ctx: Context,
 ) -> Result(Composition, Failure) {
   use c <- then(find_composition(db, project, reference))
-  let event_id = glust_uuid.v7()
+  let event_id = ports.new_id()
   let applied = case change {
     // FR-CMP-005: a CMP- reference places that composition inside this
     // one; anything else names an artifact.
@@ -1046,7 +1046,7 @@ pub fn change_composition(
                   composition.add_child(
                     ctx,
                     c,
-                    glust_uuid.v7(),
+                    ports.new_id(),
                     composition.Child(id: child.id, alias: composition.alias(child), holds: holds),
                     note,
                     at,
@@ -1061,7 +1061,7 @@ pub fn change_composition(
           case find(db, project, reference) {
             Error(f) -> Error(f)
             Ok(a) ->
-              composition.add_item(ctx, c, glust_uuid.v7(), target_of(a), pin, note, at, event_id)
+              composition.add_item(ctx, c, ports.new_id(), target_of(a), pin, note, at, event_id)
               |> refused
           }
       }
@@ -1424,7 +1424,7 @@ pub fn restore_revision(db: Connection, found: Artifact, number: Int, ctx: Conte
     // Let the core word the refusal for the current or a later number.
     False -> Ok(store.Revision(number, found.title, found.content, found.content_hash, "", ""))
   })
-  save(db, artifact.restore(ctx, found, number, old.title, old.content, old.content_hash, glust_uuid.v7()))
+  save(db, artifact.restore(ctx, found, number, old.title, old.content, old.content_hash, ports.new_id()))
 }
 
 // Project export (FR-EXP-003 to 006) ------------------------------------------
@@ -1462,7 +1462,7 @@ pub fn export_project(
     store.left_out_closure(db, project.id, json.to_string(json.string_list(list.map(left_out, fn(a) { a.id }))))
     |> storage,
   )
-  let staging = dir <> ".partial-" <> glust_uuid.v7()
+  let staging = dir <> ".partial-" <> ports.new_id()
   let outcome = {
     use _ <- then(written(glust_fs.make_dirs(glust_fs.join(staging, "artifacts"))))
     use artifact_entries <- then(
@@ -1936,8 +1936,8 @@ fn make_entity(
   ctx: Context,
   mentions: fn(Entity) -> List(store.Mention),
 ) -> Result(Entity, Failure) {
-  let id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
+  let id = ports.new_id()
+  let event_id = ports.new_id()
   // The core's refusals (an empty name, a real entity based on another)
   // come back from the build closure as plain messages.
   case entity.create(ctx, project.id, 1, draft, id, event_id) {
@@ -2022,7 +2022,7 @@ pub fn change_entity_names(
   ctx: Context,
 ) -> Result(Entity, Failure) {
   use e <- then(find_entity(db, project, reference))
-  use #(changed, evt) <- then(entity.change_names(ctx, e, add, remove, glust_uuid.v7()) |> refused)
+  use #(changed, evt) <- then(entity.change_names(ctx, e, add, remove, ports.new_id()) |> refused)
   case store.save_entity_names(db, changed, evt) {
     Ok(_) -> Ok(changed)
     Error(message) -> Error(Storage(message))
@@ -2045,7 +2045,7 @@ pub fn mention_entity(
     True -> Error(Refused(artifact.alias(a) <> " already mentions " <> entity.alias(e)))
     False -> {
       let via = kinds.actor_code(ctx.actor)
-      let m = store.Mention(a.id, via, ctx.now, entity.mention(ctx, e, a.id, via, glust_uuid.v7()))
+      let m = store.Mention(a.id, via, ctx.now, entity.mention(ctx, e, a.id, via, ports.new_id()))
       case store.add_mentions(db, e, [m]) {
         Ok(_) -> Ok(#(e, a))
         Error(message) -> Error(Storage(message))
@@ -2063,7 +2063,7 @@ pub fn unmention_entity(
 ) -> Result(#(Entity, Artifact), Failure) {
   use e <- then(find_entity(db, project, reference))
   use a <- then(find(db, project, artifact_ref))
-  case store.remove_mention(db, e, a.id, entity.unmention(ctx, e, a.id, glust_uuid.v7())) {
+  case store.remove_mention(db, e, a.id, entity.unmention(ctx, e, a.id, ports.new_id())) {
     Ok(_) -> Ok(#(e, a))
     Error(message) -> Error(Refused(message))
   }
@@ -2114,7 +2114,7 @@ pub fn promote_tag(
   })
   let via = "tag:" <> code
   let mention = fn(e: Entity, a: Artifact) {
-    store.Mention(a.id, via, ctx.now, entity.mention(ctx, e, a.id, via, glust_uuid.v7()))
+    store.Mention(a.id, via, ctx.now, entity.mention(ctx, e, a.id, via, ports.new_id()))
   }
   case how {
     IntoEntity(reference) -> {
@@ -2325,9 +2325,9 @@ pub fn record_relationship(
     "" -> Ok(None)
     r -> find_relationship(db, project, r) |> then(fn(found) { Ok(Some(found)) })
   })
-  let id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
-  let supersede_event = glust_uuid.v7()
+  let id = ports.new_id()
+  let event_id = ports.new_id()
+  let supersede_event = ports.new_id()
   // Check everything with a placeholder number, so that a refusal is a
   // usage error and not a failed transaction.
   use trial <- then(relationship.create(ctx, project.id, 1, draft, id, event_id) |> usage_error)
@@ -2429,7 +2429,7 @@ pub fn change_relationship(
     [] -> Error(Usage("say what to change (see nabokov help)"))
     _ -> Ok(Nil)
   })
-  use #(changed, evt) <- then(relationship.change(ctx, r, changes, glust_uuid.v7()) |> refused)
+  use #(changed, evt) <- then(relationship.change(ctx, r, changes, ports.new_id()) |> refused)
   case store.save_relationship(db, changed, evt) {
     Ok(_) -> Ok(changed)
     Error(message) -> Error(Storage(message))
@@ -2819,9 +2819,9 @@ pub fn record_statement(db: Connection, project: Project, ask: StatementAsk, ctx
     "" -> Ok(None)
     r -> find_statement(db, project, r) |> then(fn(found) { Ok(Some(found)) })
   })
-  let id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
-  let supersede_event = glust_uuid.v7()
+  let id = ports.new_id()
+  let event_id = ports.new_id()
+  let supersede_event = ports.new_id()
   use trial <- then(statement.create(ctx, project.id, 1, draft, id, event_id) |> usage_error)
   use _ <- then(case old {
     Some(o) -> statement.supersede(ctx, o, trial.0, supersede_event) |> refused
@@ -2921,7 +2921,7 @@ pub fn change_statement(
     [] -> Error(Usage("say what to change (see nabokov help)"))
     _ -> Ok(Nil)
   })
-  use #(changed, evt) <- then(statement.change(ctx, s, changes, glust_uuid.v7()) |> refused)
+  use #(changed, evt) <- then(statement.change(ctx, s, changes, ports.new_id()) |> refused)
   case store.save_statement(db, changed, evt) {
     Ok(_) -> Ok(changed)
     Error(message) -> Error(Storage(message))
@@ -3490,8 +3490,8 @@ pub fn record_author_item(
   ctx: Context,
 ) -> Result(author.Item, Failure) {
   use k <- then(author.parse_kind(kind) |> usage_error)
-  let id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
+  let id = ports.new_id()
+  let event_id = ports.new_id()
   use _ <- then(author_rule(author.record(ctx, project.id, 1, k, item_text, scope, id, event_id), ctx))
   case
     store.create_author_item(db, project.id, fn(number) {
@@ -3548,7 +3548,7 @@ pub fn change_author_item(
     None -> Ok(None)
   })
   use #(changed, evt) <- then(
-    author_rule(author.change(ctx, item, author.Change(k, item_text, scope), glust_uuid.v7()), ctx),
+    author_rule(author.change(ctx, item, author.Change(k, item_text, scope), ports.new_id()), ctx),
   )
   case store.save_author_item(db, changed, evt) {
     Ok(Nil) -> Ok(changed)
@@ -3565,7 +3565,7 @@ pub fn remove_author_item(
   ctx: Context,
 ) -> Result(author.Item, Failure) {
   use item <- then(find_author_item(db, project, reference))
-  use #(removed, evt) <- then(case author.remove(ctx, item, reason, glust_uuid.v7()) {
+  use #(removed, evt) <- then(case author.remove(ctx, item, reason, ports.new_id()) {
     Ok(pair) -> Ok(pair)
     Error(message) -> Error(Refused(message))
   })
@@ -3626,7 +3626,7 @@ pub fn set_agent_access(
   ctx: Context,
 ) -> Result(Bool, Failure) {
   use current <- then(agents_may_read_private(db, project))
-  use evt <- then(case privacy.set_agent_access(ctx, project.id, current, allow, reason, glust_uuid.v7()) {
+  use evt <- then(case privacy.set_agent_access(ctx, project.id, current, allow, reason, ports.new_id()) {
     Ok(evt) -> Ok(evt)
     Error(message) ->
       case ctx.actor, string.starts_with(message, "say why") || string.starts_with(message, "the reason") {
@@ -3701,8 +3701,8 @@ pub fn propose_action(
     }
   })
   let ready = proposal.Draft(..draft, targets: list.map(found, fn(a) { a.id }))
-  let id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
+  let id = ports.new_id()
+  let event_id = ports.new_id()
   use _ <- then(proposal.propose(ctx, project.id, 1, ready, id, event_id) |> usage_error)
   store.create_proposal(db, project.id, fn(number) { proposal.propose(ctx, project.id, number, ready, id, event_id) })
   |> storage
@@ -3738,7 +3738,7 @@ pub fn set_autonomy_level(
 ) -> Result(Level, Failure) {
   use to <- then(autonomy.parse_level(code) |> usage_error)
   use current <- then(autonomy_level(db, project))
-  use evt <- then(case autonomy.set_level(ctx, project.id, current, to, reason, glust_uuid.v7()) {
+  use evt <- then(case autonomy.set_level(ctx, project.id, current, to, reason, ports.new_id()) {
     Ok(evt) -> Ok(evt)
     Error(message) -> Error(grant_failure(message))
   })
@@ -3748,8 +3748,8 @@ pub fn set_autonomy_level(
 
 /// Grant a policy; only the author can.
 pub fn grant_policy(db: Connection, project: Project, g: autonomy.Grant, ctx: Context) -> Result(Policy, Failure) {
-  let id = glust_uuid.v7()
-  let event_id = glust_uuid.v7()
+  let id = ports.new_id()
+  let event_id = ports.new_id()
   use _ <- then(case autonomy.grant(ctx, project.id, 1, g, id, event_id) {
     Ok(_) -> Ok(Nil)
     Error(message) -> Error(grant_failure(message))
@@ -3770,7 +3770,7 @@ pub fn list_policies(db: Connection, project: Project) -> Result(List(Policy), F
 /// Revoke a policy; it covers nothing from the next check on.
 pub fn revoke_policy(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Policy, Failure) {
   use p <- then(find_policy(db, project, reference))
-  case autonomy.revoke(ctx, p, reason, glust_uuid.v7()) {
+  case autonomy.revoke(ctx, p, reason, ports.new_id()) {
     Error(message) -> Error(grant_failure(message))
     Ok(#(next, evt)) -> store.save_policy(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
   }
@@ -4127,7 +4127,7 @@ fn start_run_with(
       max_seconds: option.unwrap(limits.max_seconds, defaults.max_seconds),
       max_tokens: option.unwrap(limits.max_tokens, defaults.max_tokens),
     )
-  let run_id = glust_uuid.v7()
+  let run_id = ports.new_id()
   let ctx = Context(..ctx, correlation_id: run_id)
   let plan = fn(number) {
     execution.start_with_model(
@@ -4143,7 +4143,7 @@ fn start_run_with(
       l,
       hold,
       run_id,
-      glust_uuid.v7(),
+      ports.new_id(),
     )
   }
   use _ <- then(case plan(1) {
@@ -4181,7 +4181,7 @@ pub fn list_runs(db: Connection, project: Project, status: String) -> Result(Lis
 pub fn resume_run(db: Connection, project: Project, reference: String, ctx: Context) -> Result(Run, Failure) {
   use r <- then(find_run(db, project, reference))
   let ctx = Context(..ctx, correlation_id: r.id)
-  case execution.resume(ctx, r, glust_uuid.v7()) {
+  case execution.resume(ctx, r, ports.new_id()) {
     Error(message) -> Error(run_failure(message))
     Ok(#(next, evt)) -> {
       use _ <- then(store.save_run(db, next, evt) |> storage)
@@ -4193,7 +4193,7 @@ pub fn resume_run(db: Connection, project: Project, reference: String, ctx: Cont
 /// Cancel a run that has not finished. Steps that ran stay, each undoable.
 pub fn cancel_run(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Run, Failure) {
   use r <- then(find_run(db, project, reference))
-  case execution.cancel(Context(..ctx, correlation_id: r.id), r, reason, glust_uuid.v7()) {
+  case execution.cancel(Context(..ctx, correlation_id: r.id), r, reason, ports.new_id()) {
     Error(message) -> Error(run_failure(message))
     Ok(#(next, evt)) -> store.save_run(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
   }
@@ -4240,10 +4240,10 @@ pub fn create_plan(
       }
     }),
   )
-  let plan_id = glust_uuid.v7()
+  let plan_id = ports.new_id()
   let ctx = Context(..ctx, correlation_id: plan_id)
   let build = fn(number) {
-    plan.create(ctx, project.id, number, title, list.map(checked, fn(c) { c.0 }), plan_id, glust_uuid.v7())
+    plan.create(ctx, project.id, number, title, list.map(checked, fn(c) { c.0 }), plan_id, ports.new_id())
   }
   use _ <- then(case build(1) {
     Ok(_) -> Ok(Nil)
@@ -4288,12 +4288,12 @@ fn save_planned(db: Connection, result: Result(#(Plan, DomainEvent), String)) ->
 /// The author approves a gated step. Nothing runs until the plan runs.
 pub fn approve_plan(db: Connection, project: Project, reference: String, step: Int, ctx: Context) -> Result(Plan, Failure) {
   use p <- then(find_plan(db, project, reference))
-  save_planned(db, plan.approve(Context(..ctx, correlation_id: p.id), p, step, glust_uuid.v7()))
+  save_planned(db, plan.approve(Context(..ctx, correlation_id: p.id), p, step, ports.new_id()))
 }
 
 pub fn cancel_plan(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Plan, Failure) {
   use p <- then(find_plan(db, project, reference))
-  save_planned(db, plan.cancel(Context(..ctx, correlation_id: p.id), p, reason, glust_uuid.v7()))
+  save_planned(db, plan.cancel(Context(..ctx, correlation_id: p.id), p, reason, ports.new_id()))
 }
 
 /// Run a plan's steps in order until it ends or reaches a gate the author
@@ -4313,17 +4313,17 @@ fn result_map_error(r: Result(a, String), f: fn(String) -> Failure) -> Result(a,
 }
 
 fn advance(db: Connection, project: Project, p: Plan, ctx: Context) -> Result(Plan, Failure) {
-  let ctx = Context(..ctx, now: glust_time.now_rfc3339())
+  let ctx = Context(..ctx, now: ports.now())
   let pctx = Context(..ctx, correlation_id: p.id)
   case plan.next(p) {
-    plan.Finish(_, _) -> save_planned(db, plan.finish(pctx, p, glust_uuid.v7()))
+    plan.Finish(_, _) -> save_planned(db, plan.finish(pctx, p, ports.new_id()))
     plan.AtGate(s) ->
-      case plan.wait(pctx, p, s.number, glust_uuid.v7()) {
+      case plan.wait(pctx, p, s.number, ports.new_id()) {
         Error(_) -> Ok(p)
         Ok(waited) -> save_planned(db, Ok(waited))
       }
     plan.Skip(s, why) -> {
-      use next <- then(save_planned(db, plan.record_step(pctx, p, s.number, "", plan.Skipped, why, glust_uuid.v7())))
+      use next <- then(save_planned(db, plan.record_step(pctx, p, s.number, "", plan.Skipped, why, ports.new_id())))
       advance(db, project, next, ctx)
     }
     plan.RunStep(s) -> {
@@ -4344,7 +4344,7 @@ fn advance(db: Connection, project: Project, p: Plan, ctx: Context) -> Result(Pl
           }
         Error(failure) -> #("", plan.StepFailed, failure_message(failure))
       }
-      use next <- then(save_planned(db, plan.record_step(pctx, p, s.number, run_id, status, why, glust_uuid.v7())))
+      use next <- then(save_planned(db, plan.record_step(pctx, p, s.number, run_id, status, why, ports.new_id())))
       advance(db, project, next, ctx)
     }
   }
@@ -4368,9 +4368,9 @@ pub fn plan_line(p: Plan) -> String {
 /// each step, so a cancel from another process stops it there.
 fn drive(db: Connection, project: Project, r: Run, ctx: Context) -> Result(Run, Failure) {
   use current <- then(store.get_run(db, project.id, ids.ByMachineId(r.id)) |> storage)
-  let ctx = Context(..ctx, now: glust_time.now_rfc3339())
+  let ctx = Context(..ctx, now: ports.now())
   let elapsed = case glust_time.from_rfc3339(current.running_since) {
-    Ok(since) -> glust_time.now_ms() - since
+    Ok(since) -> ports.now_ms() - since
     Error(Nil) -> 0
   }
   case current.status {
@@ -4402,7 +4402,7 @@ fn carry_out(db: Connection, project: Project, current: Run, number: Int, input:
     Ok(#(done, spent)) -> #(True, done, spent)
     Error(failure) -> #(False, failure_message(failure), 0)
   }
-  case execution.record(ctx, current, ok, summary, tokens, glust_uuid.v7()) {
+  case execution.record(ctx, current, ok, summary, tokens, ports.new_id()) {
     Error(message) -> Error(Refused(message))
     Ok(#(next, evt)) -> {
       use _ <- then(store.save_run(db, next, evt) |> storage)
@@ -4594,7 +4594,7 @@ fn keep_candidates(
     [] -> Ok([])
     _ ->
       store.record_candidates(db, project.id, checked, fn(f, number) {
-        candidate.extract(ctx, project.id, number, r.id, r.model, found.id, alias, f, glust_uuid.v7(), glust_uuid.v7())
+        candidate.extract(ctx, project.id, number, r.id, r.model, found.id, alias, f, ports.new_id(), ports.new_id())
       })
       |> storage
   })
@@ -4631,7 +4631,7 @@ fn keep_candidates(
 }
 
 fn end_run(db: Connection, r: Run, to: execution.Status, why: String, ctx: Context) -> Result(Run, Failure) {
-  case execution.finish(ctx, r, to, why, glust_uuid.v7()) {
+  case execution.finish(ctx, r, to, why, ports.new_id()) {
     Error(message) -> Error(Refused(message))
     Ok(#(next, evt)) -> store.save_run(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
   }
@@ -4735,7 +4735,7 @@ pub fn decide_proposal(
   ctx: Context,
 ) -> Result(Proposal, Failure) {
   use p <- then(find_proposal(db, project, reference))
-  case proposal.decide(ctx, p, to, reason, glust_uuid.v7()) {
+  case proposal.decide(ctx, p, to, reason, ports.new_id()) {
     Error(message) ->
       case string.starts_with(message, "a proposal needs") || string.contains(message, "longer than") {
         True -> Error(Usage(message))
@@ -4752,7 +4752,7 @@ pub fn decide_proposal(
           }
           let subject = proposal_subject(db, project, next)
           store.save_proposal_with_feedback(db, next, evt, fn(number) {
-            feedback.record(ctx, project.id, number, subject, kind, reason, glust_uuid.v7(), glust_uuid.v7())
+            feedback.record(ctx, project.id, number, subject, kind, reason, ports.new_id(), ports.new_id())
           })
           |> storage
           |> then(fn(_) { Ok(next) })
@@ -4861,7 +4861,7 @@ pub fn give_feedback(
     _ -> Ok(Nil)
   })
   store.record_feedback(db, project.id, targets, fn(number) {
-    feedback.record(ctx, project.id, number, subject, kind, note, glust_uuid.v7(), glust_uuid.v7())
+    feedback.record(ctx, project.id, number, subject, kind, note, ports.new_id(), ports.new_id())
   })
   |> then_feedback
 }
@@ -5114,7 +5114,7 @@ pub fn keep_candidate(
       ),
     )
   use #(made, _, _) <- then(capture_with_spans(db, project, new, [ask], ctx))
-  use #(next, evt) <- then(candidate.keep(ctx, c, made.id, glust_uuid.v7()) |> refused)
+  use #(next, evt) <- then(candidate.keep(ctx, c, made.id, ports.new_id()) |> refused)
   case store.save_candidate(db, next, evt) {
     Ok(_) -> Ok(#(next, made))
     Error(message) ->
@@ -5125,7 +5125,7 @@ pub fn keep_candidate(
 /// Discard a candidate, with a reason. It stays listed.
 pub fn discard_candidate(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Candidate, Failure) {
   use c <- then(find_candidate(db, project, reference))
-  use #(next, evt) <- then(case candidate.discard(ctx, c, reason, glust_uuid.v7()) {
+  use #(next, evt) <- then(case candidate.discard(ctx, c, reason, ports.new_id()) {
     Ok(done) -> Ok(done)
     Error(message) ->
       case string.contains(message, "needs a reason") || string.contains(message, "longer than") {
@@ -5177,7 +5177,7 @@ pub fn discover_opportunities(db: Connection, project: Project, ctx: Context) ->
   let discovery = opportunity.discover(facts, inputs.known)
   use made <- then(
     store.record_opportunities(db, project.id, discovery.found, fn(found, number) {
-      opportunity.record(ctx, project.id, number, found, glust_uuid.v7(), glust_uuid.v7())
+      opportunity.record(ctx, project.id, number, found, ports.new_id(), ports.new_id())
     })
     |> storage,
   )
@@ -5272,13 +5272,13 @@ fn decide_opportunity(
 /// Accept an opportunity, with an optional note. Nothing is linked: the
 /// next step stays the author's.
 pub fn accept_opportunity(db: Connection, project: Project, reference: String, note: String, ctx: Context) -> Result(Opportunity, Failure) {
-  decide_opportunity(db, project, reference, fn(o) { opportunity.accept(ctx, o, note, glust_uuid.v7()) })
+  decide_opportunity(db, project, reference, fn(o) { opportunity.accept(ctx, o, note, ports.new_id()) })
 }
 
 /// Dismiss an opportunity, with a reason. It stays listed, and the pair is
 /// not found again.
 pub fn dismiss_opportunity(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Opportunity, Failure) {
-  decide_opportunity(db, project, reference, fn(o) { opportunity.dismiss(ctx, o, reason, glust_uuid.v7()) })
+  decide_opportunity(db, project, reference, fn(o) { opportunity.dismiss(ctx, o, reason, ports.new_id()) })
 }
 
 /// One line for an opportunity: alias, status, score and the pair.
@@ -5332,7 +5332,7 @@ pub fn declare_subscription(
   )
   store.record_subscription(db, project.id, fn(number) {
     let assert Ok(made) =
-      subscription.declare(ctx, project.id, number, target, chosen, since, reason, glust_uuid.v7(), glust_uuid.v7())
+      subscription.declare(ctx, project.id, number, target, chosen, since, reason, ports.new_id(), ports.new_id())
     made
   })
   |> storage
@@ -5360,7 +5360,7 @@ pub fn list_subscriptions(db: Connection, project: Project, status: String, abou
 /// Cancel a subscription, with a reason (the author only).
 pub fn cancel_subscription(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Subscription, Failure) {
   use s <- then(find_subscription(db, project, reference))
-  use #(next, evt) <- then(case subscription.cancel(ctx, s, reason, glust_uuid.v7()) {
+  use #(next, evt) <- then(case subscription.cancel(ctx, s, reason, ports.new_id()) {
     Ok(done) -> Ok(done)
     Error(message) ->
       case string.contains(message, "needs a reason") || string.contains(message, "longer than") {
@@ -5454,7 +5454,7 @@ pub fn infer_preference(
   // Check the rules first, so a refusal uses no number.
   use _ <- then(inference.infer(ctx, project.id, 0, k, item_text, scope, ev, refs, rejected, "", "") |> inference_rule)
   store.record_inference(db, project.id, fn(number) {
-    inference.infer(ctx, project.id, number, k, item_text, scope, ev, refs, rejected, glust_uuid.v7(), glust_uuid.v7())
+    inference.infer(ctx, project.id, number, k, item_text, scope, ev, refs, rejected, ports.new_id(), ports.new_id())
   })
   |> storage
 }
@@ -5495,20 +5495,20 @@ pub fn change_inference(
     None -> Ok(None)
   })
   use #(next, evt) <- then(
-    inference.change(ctx, i, inference.Change(k, item_text, scope, d), glust_uuid.v7()) |> inference_rule,
+    inference.change(ctx, i, inference.Change(k, item_text, scope, d), ports.new_id()) |> inference_rule,
   )
   store.save_inference(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
 }
 
 pub fn reject_inference(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Inference, Failure) {
   use i <- then(find_inference(db, project, reference))
-  use #(next, evt) <- then(inference.reject(ctx, i, reason, glust_uuid.v7()) |> inference_rule)
+  use #(next, evt) <- then(inference.reject(ctx, i, reason, ports.new_id()) |> inference_rule)
   store.save_inference(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
 }
 
 pub fn revoke_inference(db: Connection, project: Project, reference: String, reason: String, ctx: Context) -> Result(Inference, Failure) {
   use i <- then(find_inference(db, project, reference))
-  use #(next, evt) <- then(inference.revoke(ctx, i, reason, glust_uuid.v7()) |> inference_rule)
+  use #(next, evt) <- then(inference.revoke(ctx, i, reason, ports.new_id()) |> inference_rule)
   store.save_inference(db, next, evt) |> storage |> then(fn(_) { Ok(next) })
 }
 
@@ -5519,9 +5519,9 @@ pub fn confirm_inference(db: Connection, project: Project, reference: String, ct
   // Check the rules first.
   use _ <- then(inference.confirm(ctx, i, inference.ItemRef("", ""), "") |> inference_rule)
   store.confirm_inference(db, project.id, fn(number) {
-    let item_id = glust_uuid.v7()
-    use #(item, item_evt) <- result.try(author.record(ctx, project.id, number, i.kind, i.text, i.scope, item_id, glust_uuid.v7()))
-    use #(next, evt) <- result.try(inference.confirm(ctx, i, inference.ItemRef(item_id, author.alias(item)), glust_uuid.v7()))
+    let item_id = ports.new_id()
+    use #(item, item_evt) <- result.try(author.record(ctx, project.id, number, i.kind, i.text, i.scope, item_id, ports.new_id()))
+    use #(next, evt) <- result.try(inference.confirm(ctx, i, inference.ItemRef(item_id, author.alias(item)), ports.new_id()))
     Ok(#(item, item_evt, next, evt))
   })
   |> storage
@@ -5585,7 +5585,7 @@ pub fn react(db: Connection, project: Project) -> Result(List(Opportunity), Fail
         |> list.reverse
       let system = context(kinds.System)
       store.record_opportunities(db, project.id, found, fn(f, number) {
-        opportunity.record(system, project.id, number, f, glust_uuid.v7(), glust_uuid.v7())
+        opportunity.record(system, project.id, number, f, ports.new_id(), ports.new_id())
       })
       |> storage
     }
