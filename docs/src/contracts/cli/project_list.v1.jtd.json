@@ -12,6 +12,9 @@
       },
       "created_at": {
         "type": "timestamp"
+      },
+      "artifact_count": {
+        "type": "uint32"
       }
     }
   }

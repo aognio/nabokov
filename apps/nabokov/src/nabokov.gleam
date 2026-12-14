@@ -1188,16 +1188,36 @@ fn list_projects(db: Connection, a: Args) -> Result(String, Failure) {
   case service.list_projects(db) {
     Error(failure) -> Error(failure)
     Ok(projects) ->
-      case args.has(a, "json") {
-        True ->
-          Ok(json.to_string(json.JArray(list.map(projects, fn(p) {
-            json.JObject([
-              #("id", json.JString(p.id)),
-              #("name", json.JString(p.name)),
-              #("created_at", json.JString(p.created_at)),
-            ])
-          }))))
-        False -> Ok(string.join(list.map(projects, fn(p) { p.name }), "\n"))
+      // FR-PRJ-002: each project with when it was made and how many
+      // artifacts it holds.
+      case list.try_map(projects, fn(p) {
+        result.map(store.count_artifacts(db, p.id), fn(n) { #(p, n) })
+      }) {
+        Error(message) -> Error(Storage(message))
+        Ok(counted) ->
+          case args.has(a, "json") {
+            True ->
+              Ok(json.to_string(json.JArray(list.map(counted, fn(pair) {
+                let #(p, n) = pair
+                json.JObject([
+                  #("id", json.JString(p.id)),
+                  #("name", json.JString(p.name)),
+                  #("created_at", json.JString(p.created_at)),
+                  #("artifact_count", json.JInt(n)),
+                ])
+              }))))
+            False ->
+              Ok(string.join(
+                list.map(counted, fn(pair) {
+                  let #(p, n) = pair
+                  p.name <> "  (" <> int.to_string(n) <> case n {
+                    1 -> " artifact"
+                    _ -> " artifacts"
+                  } <> ", created " <> p.created_at <> ")"
+                }),
+                "\n",
+              ))
+          }
       }
   }
 }
@@ -1526,10 +1546,14 @@ fn link_line(db: Connection, here: Artifact, l: Link) -> String {
     True -> #("  -> ", l.to_id)
     False -> #("  <- ", l.from_id)
   }
+  // FR-LNK-003: the link's own epistemic status, beside its note.
   arrow
   <> link.type_code(l.link_type)
   <> " "
   <> store.alias_of(db, other)
+  <> " ["
+  <> kinds.epistemic_code(l.epistemic)
+  <> "]"
   <> case l.note {
     "" -> ""
     note -> "  (" <> note <> ")"
@@ -2101,6 +2125,11 @@ fn show(a: Artifact, options: Args) -> String {
       <> details_lines(a.details)
       <> "\nid: "
       <> a.id
+      // FR-ART-011: who made it and when.
+      <> "\ncreated: "
+      <> a.created_at
+      <> " by "
+      <> a.created_by
       <> "\n\n"
       <> a.content
     }

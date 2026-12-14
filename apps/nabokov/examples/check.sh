@@ -32,6 +32,11 @@ check "init makes a first project" "$(env -u NABOKOV_PROJECT "$n" init --db "$tm
 check "add needs no project name at first" \
   "$(echo 'A first line.' | env -u NABOKOV_PROJECT "$n" add --kind idea --title First --db "$tmp/first.db" | head -1)" "IDE-000001  First"
 check "init again makes no second project" "$("$n" init --db "$tmp/first.db" >/dev/null; "$n" project list --db "$tmp/first.db" | wc -l)" 1
+# FR-PRJ-002
+check "project list shows the count and when it was made" \
+  "$("$n" project list --db "$tmp/first.db" | sed 's/created [0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z/created TIME/')" "My novel  (1 artifact, created TIME)"
+check "project list --json has the artifact count" \
+  "$(env -u NABOKOV_PROJECT "$n" add --kind idea --title Second --content "A second line." --db "$tmp/first.db" >/dev/null; "$n" project list --json --db "$tmp/first.db" | python3 -I -c 'import json,sys; print([p["artifact_count"] for p in json.load(sys.stdin)])')" "[2]"
 "$n" project create Second --db "$tmp/first.db" >/dev/null
 check "with two projects a name is needed" "$(env -u NABOKOV_PROJECT "$n" list --db "$tmp/first.db" 2>&1 | head -1)" \
   "nabokov: say which project with --project NAME or NABOKOV_PROJECT; this database has My novel, Second"
@@ -183,14 +188,18 @@ check "limit over 1000 refused" "$(code "$n" search synthetic --limit 1001)" 2
 
 # Links (N2.5). SCN-000001 and SCN-000002 exist; NOT-000005 is a dated note.
 check "link" "$("$n" link 1 supports 2 --note "same harbour")" "linked SCN-000001 supports SCN-000002"
-check "get shows the outgoing link" "$("$n" get 1 | tail -1)" "  -> supports SCN-000002  (same harbour)"
-check "get shows the incoming link" "$("$n" get 2 | tail -1)" "  <- supports SCN-000001  (same harbour)"
+check "get shows the outgoing link" "$("$n" get 1 | tail -1)" "  -> supports SCN-000002 [unverified]  (same harbour)"
+check "get shows the incoming link" "$("$n" get 2 | tail -1)" "  <- supports SCN-000001 [unverified]  (same harbour)"
+# FR-ART-011
+check "get shows who made it and when" "$("$n" get 1 | grep '^created: ' | sed 's/[0-9]/9/g')" "created: 9999-99-99T99:99:99.999Z by author"
+# FR-LNK-003
+check "get shows a link's own status" "$("$n" link 1 explains 2 --epistemic contested >/dev/null; "$n" get 1 | grep explains; "$n" unlink 1 explains 2 >/dev/null)" "  -> explains SCN-000002 [contested]"
 check "same link twice refused" "$(code "$n" link 1 supports 2)" 1
 # FR-LNK-006
 check "self-link refused" "$(code "$n" link 1 explains 1)" 1
 check "unknown link type refused" "$(code "$n" link 1 loves 2)" 2
 # FR-LNK-002
-check "rename keeps the link" "$("$n" revise 1 --title "The keeper" >/dev/null; "$n" get 2 | tail -1)" "  <- supports SCN-000001  (same harbour)"
+check "rename keeps the link" "$("$n" revise 1 --title "The keeper" >/dev/null; "$n" get 2 | tail -1)" "  <- supports SCN-000001 [unverified]  (same harbour)"
 check "unlink" "$("$n" unlink 1 supports 2)" "unlinked SCN-000001 supports SCN-000002"
 check "unlinked link no longer current" "$("$n" get 2 --json | grep -o '"links":\[\]')" '"links":[]'
 check "unlink is in the event log" "$("$n" events --artifact 1 | tail -1 | awk '{print $4}')" "ArtifactUnlinked"
@@ -378,7 +387,7 @@ check "conversations are sources" "$("$n" source get SRC-000002 "${conv[@]}" | h
 # Source spans (M2 N5.2): an artifact points at the exact part of a source
 # it came from. Offsets are code points; Python's own slicing checks them.
 slice_ok='import json,sys; s=json.load(sys.stdin)["source_spans"][-1]; c=json.load(open(sys.argv[1])); m=c["messages"][s["message"]-1]; print(m["text"][s["start"]:s["end"]] == s["quote"], s["start"], s["end"], m["id"] == s["message_id"])'
-check "artifact from a whole message" "$("$n" add --kind idea --title "Unread ledger" --from SRC-000001 --message 1 "${conv[@]}" | sed -n '1p;6p')" \
+check "artifact from a whole message" "$("$n" add --kind idea --title "Unread ledger" --from SRC-000001 --message 1 "${conv[@]}" | sed -n '1p;7p')" \
   "IDE-000001  Unread ledger
 The keeper writes the weather in a ledger nobody reads."
 "$n" conversation show SRC-000001 --json "${conv[@]}" > "$tmp/storm-view.json"
@@ -386,7 +395,7 @@ check "artifact from a quote: the quote is at its offsets" \
   "$("$n" add --kind unresolved_question --title "Nobody reads" --from SRC-000001 --message 1 --quote "ledger nobody reads" --json "${conv[@]}" | python3 -c "$slice_ok" "$tmp/storm-view.json")" \
   "True 35 54 True"
 check "artifact from offsets takes the text there" \
-  "$("$n" add --kind idea --title Storm --from SRC-000001 --message 2 --start 12 --end 21 "${conv[@]}" | sed -n 6p)" "storm mak"
+  "$("$n" add --kind idea --title Storm --from SRC-000001 --message 2 --start 12 --end 21 "${conv[@]}" | sed -n 7p)" "storm mak"
 printf '## Vera\nSeñora, ¿quién lee el cuaderno?\n' | "$n" conversation import - --format markdown --title Cuaderno "${conv[@]}" >/dev/null
 "$n" conversation show SRC-000006 --json "${conv[@]}" > "$tmp/cuaderno.json"
 check "offsets count code points in Spanish text" \
@@ -1331,11 +1340,11 @@ check "a summary is made with the mock" "$("$n" run start summarize --input '{"a
   "  1 ok     summarized SCN-000001 as NOT-000002 with mock/mock-small"
 check "it is an unverified note from a model" "$("$n" get 2 "${mdl[@]}" | sed -n '2,3p' | tr '\n' ';')" \
   "kind: research_note, epistemic: unverified, canon: not_applicable, revision 1;tags: origin:model;"
-check "linked to what it summarizes" "$("$n" get 2 "${mdl[@]}" | grep -- '->')" "  -> derived_from SCN-000001  (summary by mock/mock-small)"
+check "linked to what it summarizes" "$("$n" get 2 "${mdl[@]}" | grep -- '->')" "  -> derived_from SCN-000001 [unverified]  (summary by mock/mock-small)"
 check "the run records the model and the tokens" "$("$n" run get 2 --json "${mdl[@]}" | python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["model"], r["tokens_used"] > 0, r["tokens_used"] == r["steps"][0]["tokens"])')" \
   "mock/mock-small True True"
-check "the same request gives the same summary" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000 "${mdl[@]}" >/dev/null; "$n" get 2 "${mdl[@]}" | sed -n 6p)" \
-  "$("$n" get 3 "${mdl[@]}" | sed -n 6p)"
+check "the same request gives the same summary" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000 "${mdl[@]}" >/dev/null; "$n" get 2 "${mdl[@]}" | sed -n 7p)" \
+  "$("$n" get 3 "${mdl[@]}" | sed -n 7p)"
 "$n" autonomy set delegated --reason "trying a model" "${mdl[@]}" >/dev/null
 "$n" policy grant summarize --provider mock --max-tokens 1000 --reason "the mock only" "${mdl[@]}" >/dev/null
 check "a policy bounds an agent's tokens" "$("$n" run start summarize --input '{"artifact":"1"}' --model mock/mock-small --max-tokens 2000 --as agent:helper "${mdl[@]}" 2>&1)" \
