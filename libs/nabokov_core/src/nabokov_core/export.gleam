@@ -158,3 +158,166 @@ pub fn readme(s: Summary) -> String {
     "\n",
   )
 }
+
+// Reading an export back (FR-CON-004, N14.1) --------------------------------
+
+/// What an export's manifest says, once every file it lists was found
+/// unchanged.
+pub type Checked {
+  Checked(
+    project_id: String,
+    project: String,
+    format_version: Int,
+    include_private: Bool,
+    artifacts: List(String),
+    entries: List(Entry),
+  )
+}
+
+/// Check `manifest.json` (already parsed) before anything is imported:
+/// the format's name, its version (a newer one is refused, since this
+/// Nabokov cannot know what its files mean), the project, and every file
+/// it lists. `found` reads a listed file and gives its line count and
+/// SHA-256 as an `Entry`, or `Error(Nil)` when the file is missing. A file
+/// of `record_files()` that the manifest does not list is read as empty:
+/// exports from before that file existed still import.
+pub fn check_manifest(manifest: Json, found: fn(String) -> Result(Entry, Nil)) -> Result(Checked, String) {
+  case manifest {
+    JObject(fields) -> {
+      let text = fn(name) {
+        case list.key_find(fields, name) {
+          Ok(JString(value)) -> Ok(value)
+          _ -> Error("manifest.json has no " <> name)
+        }
+      }
+      case list.key_find(fields, "format") {
+        Ok(JString(name)) if name == format -> check_version(fields, text, found)
+        Ok(JString(name)) -> Error("this folder is not a Nabokov export: manifest.json says its format is " <> name)
+        _ -> Error("this folder is not a Nabokov export: manifest.json does not name the format")
+      }
+    }
+    _ -> Error("this folder is not a Nabokov export: manifest.json is not a JSON object")
+  }
+}
+
+fn check_version(
+  fields: List(#(String, Json)),
+  text: fn(String) -> Result(String, String),
+  found: fn(String) -> Result(Entry, Nil),
+) -> Result(Checked, String) {
+  case list.key_find(fields, "format_version") {
+    Ok(JInt(version)) if version > format_version ->
+      Error(
+        "this export is format version " <> int.to_string(version) <> "; this Nabokov reads version "
+        <> int.to_string(format_version) <> " and older. Import it with a newer Nabokov",
+      )
+    Ok(JInt(version)) if version >= 1 -> {
+      let project = case list.key_find(fields, "project") {
+        Ok(JObject(p)) ->
+          case list.key_find(p, "id"), list.key_find(p, "name") {
+            Ok(JString(id)), Ok(JString(name)) -> Ok(#(id, name))
+            _, _ -> Error("manifest.json has no project id and name")
+          }
+        _ -> Error("manifest.json has no project")
+      }
+      case project, text("exported_at"), list.key_find(fields, "include_private"), list.key_find(fields, "files") {
+        Ok(#(id, name)), Ok(_), Ok(JBool(include_private)), Ok(JArray(files)) ->
+          case list.try_map(files, listed_entry) {
+            Error(message) -> Error(message)
+            Ok(entries) -> check_files(id, name, version, include_private, fields, entries, found)
+          }
+        Error(message), _, _, _ -> Error(message)
+        _, Error(message), _, _ -> Error(message)
+        _, _, _, _ -> Error("manifest.json has no include_private or files")
+      }
+    }
+    _ -> Error("manifest.json has no usable format_version")
+  }
+}
+
+fn listed_entry(file: Json) -> Result(Entry, String) {
+  case file {
+    JObject(f) ->
+      case list.key_find(f, "path"), list.key_find(f, "records"), list.key_find(f, "sha256") {
+        Ok(JString(path)), Ok(JInt(records)), Ok(JString(sha)) ->
+          case expected_path(path) {
+            True -> Ok(Entry(path, records, sha))
+            False -> Error("manifest.json lists a file an export does not have: " <> path)
+          }
+        _, _, _ -> Error("manifest.json lists a file without path, records and sha256")
+      }
+    _ -> Error("manifest.json lists a file that is not an object")
+  }
+}
+
+/// Only the files an export writes, so a manifest cannot make the import
+/// read anything outside the folder.
+fn expected_path(path: String) -> Bool {
+  case path {
+    "README.md" -> True
+    "artifacts/" <> name ->
+      string.ends_with(name, ".md")
+      && !string.contains(name, "/")
+      && !string.contains(name, "\\")
+      && !string.starts_with(name, ".")
+    _ -> list.contains(record_files(), path)
+  }
+}
+
+fn check_files(
+  id: String,
+  name: String,
+  version: Int,
+  include_private: Bool,
+  fields: List(#(String, Json)),
+  entries: List(Entry),
+  found: fn(String) -> Result(Entry, Nil),
+) -> Result(Checked, String) {
+  let artifacts = list.filter(entries, fn(e) { string.starts_with(e.path, "artifacts/") })
+  let counted = case list.key_find(fields, "artifacts") {
+    Ok(JInt(n)) -> n == list.length(artifacts)
+    _ -> False
+  }
+  let duplicate = list.length(list.unique(list.map(entries, fn(e) { e.path }))) != list.length(entries)
+  case counted, duplicate {
+    False, _ -> Error("manifest.json's artifact count does not match the artifact files it lists")
+    _, True -> Error("manifest.json lists a file twice")
+    True, False -> {
+      let checked =
+        list.try_each(entries, fn(listed) {
+          case found(listed.path) {
+            Error(Nil) -> Error(listed.path <> " is listed in manifest.json but is not in the folder")
+            Ok(actual) if actual.sha256 != listed.sha256 ->
+              Error(listed.path <> " changed after the export: its SHA-256 differs from manifest.json")
+            Ok(actual) if actual.records != listed.records ->
+              Error(
+                listed.path <> " has " <> int.to_string(actual.records) <> " records; manifest.json says "
+                <> int.to_string(listed.records),
+              )
+            Ok(_) -> Ok(Nil)
+          }
+        })
+      case checked {
+        Error(message) -> Error(message)
+        Ok(Nil) ->
+          Ok(Checked(
+            project_id: id,
+            project: name,
+            format_version: version,
+            include_private: include_private,
+            artifacts: list.map(artifacts, fn(e) { e.path }),
+            entries: entries,
+          ))
+      }
+    }
+  }
+}
+
+/// How the manifest counts a file's records: one for a Markdown file, one
+/// per line for JSON Lines.
+pub fn records_in(path: String, text: String) -> Int {
+  case string.ends_with(path, ".md") {
+    True -> 1
+    False -> list.length(list.filter(string.split(text, "\n"), fn(line) { line != "" }))
+  }
+}
