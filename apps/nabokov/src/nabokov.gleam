@@ -1458,7 +1458,7 @@ fn set_details(db: Connection, project: store.Project, reference: String, a: Arg
     Ok(current) ->
       case details_from_flags(a, current.details) {
         Error(f) -> Error(f)
-        Ok(wanted) -> save(db, artifact.set_details(context(a), current, wanted, ports.new_id()), a)
+        Ok(wanted) -> shown(service.set_details(db, current, wanted, context(a)), a)
       }
   }
 }
@@ -1661,36 +1661,9 @@ fn unlink_artifacts(
     _, Error(f), _ -> Error(f)
     _, _, Error(f) -> Error(f)
     Ok(from), Ok(t), Ok(to) ->
-      case store.links_of(db, from.id) {
-        Error(message) -> Error(Storage(message))
-        Ok(links) ->
-          case
-            list.find(links, fn(l) {
-              link.is_open(l) && l.from_id == from.id && l.to_id == to.id && l.link_type == t
-            })
-          {
-            Error(_) ->
-              Error(Refused(
-                "no current link: " <> artifact.alias(from) <> " " <> type_code <> " " <> artifact.alias(to),
-              ))
-            Ok(l) ->
-              case link.unlink(context(a), l, ports.new_id()) {
-                Error(message) -> Error(Refused(message))
-                Ok(#(closed, evt)) ->
-                  case store.close_link(db, closed, evt) {
-                    Error(message) -> Error(Storage(message))
-                    Ok(_) ->
-                      Ok(
-                        "unlinked "
-                        <> artifact.alias(from)
-                        <> " "
-                        <> type_code
-                        <> " "
-                        <> artifact.alias(to),
-                      )
-                  }
-              }
-          }
+      case service.unlink(db, from, t, to, context(a)) {
+        Error(f) -> Error(f)
+        Ok(Nil) -> Ok("unlinked " <> artifact.alias(from) <> " " <> type_code <> " " <> artifact.alias(to))
       }
   }
 }
@@ -1995,11 +1968,7 @@ fn revise(db: Connection, project: store.Project, reference: String, a: Args) ->
       case content {
         Error(f) -> Error(f)
         Ok(text) ->
-          save(
-            db,
-            artifact.revise(context(a), current, title, text, glust_hash.sha256_text(text), ports.new_id()),
-            a,
-          )
+          shown(service.update(db, current, service.Changes(title, Some(text), None, [], []), context(a)), a)
       }
     }
   }
@@ -2015,7 +1984,7 @@ fn classify(
   case find(db, project, reference), kinds.parse_kind(kind) {
     Error(f), _ -> Error(f)
     _, Error(message) -> Error(Usage(message))
-    Ok(current), Ok(k) -> save(db, artifact.classify(context(a), current, k, ports.new_id()), a)
+    Ok(current), Ok(k) -> shown(service.update(db, current, service.Changes(None, None, Some(k), [], []), context(a)), a)
   }
 }
 
@@ -2049,7 +2018,7 @@ fn tag(
     Error(f), _ -> Error(f)
     _, Error(f) -> Error(f)
     _, Ok([]) -> Error(Usage("give at least one tag, e.g. character:Vera"))
-    Ok(current), Ok(tags) -> save(db, artifact.add_tags(context(a), current, tags, ports.new_id()), a)
+    Ok(current), Ok(tags) -> shown(service.update(db, current, service.Changes(None, None, None, tags, []), context(a)), a)
   }
 }
 
@@ -2064,8 +2033,7 @@ fn untag(
     Error(f), _ -> Error(f)
     _, Error(f) -> Error(f)
     _, Ok([]) -> Error(Usage("give at least one tag, e.g. character:Vera"))
-    Ok(current), Ok(tags) ->
-      save(db, artifact.remove_tags(context(a), current, tags, ports.new_id()), a)
+    Ok(current), Ok(tags) -> shown(service.update(db, current, service.Changes(None, None, None, [], tags), context(a)), a)
   }
 }
 
@@ -2097,12 +2065,9 @@ fn tag_counts(db: Connection, project: store.Project, a: Args) -> Result(String,
   }
 }
 
-fn save(
-  db: Connection,
-  outcome: Result(#(Artifact, event.DomainEvent), String),
-  a: Args,
-) -> Result(String, Failure) {
-  case service.save(db, outcome) {
+/// Show an artifact a service call changed, or pass its failure on.
+fn shown(outcome: Result(Artifact, Failure), a: Args) -> Result(String, Failure) {
+  case outcome {
     Ok(changed) -> Ok(show(changed, a))
     Error(f) -> Error(f)
   }

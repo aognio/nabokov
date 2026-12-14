@@ -395,6 +395,45 @@ fn save_all(
   }
 }
 
+/// Change an artifact's details (FR-ART-012 to FR-ART-014). One event lists
+/// only the fields that changed.
+pub fn set_details(db: Connection, current: Artifact, wanted: details.Details, ctx: Context) -> Result(Artifact, Failure) {
+  save(db, artifact.set_details(ctx, current, wanted, ports.new_id()))
+}
+
+/// Close the current link of one type from one artifact to another
+/// (FR-LNK-004). The link stays in the history, closed by an event.
+pub fn unlink(db: Connection, from: Artifact, link_type: LinkType, to: Artifact, ctx: Context) -> Result(Nil, Failure) {
+  case store.links_of(db, from.id) {
+    Error(message) -> Error(Storage(message))
+    Ok(links) ->
+      case
+        list.find(links, fn(l) {
+          link.is_open(l) && l.from_id == from.id && l.to_id == to.id && l.link_type == link_type
+        })
+      {
+        Error(_) ->
+          Error(Refused(
+            "no current link: "
+            <> artifact.alias(from)
+            <> " "
+            <> link.type_code(link_type)
+            <> " "
+            <> artifact.alias(to),
+          ))
+        Ok(l) ->
+          case link.unlink(ctx, l, ports.new_id()) {
+            Error(message) -> Error(Refused(message))
+            Ok(#(closed, evt)) ->
+              case store.close_link(db, closed, evt) {
+                Error(message) -> Error(Storage(message))
+                Ok(_) -> Ok(Nil)
+              }
+          }
+      }
+  }
+}
+
 /// What one update asks for; `None` and `[]` leave a part alone.
 pub type Changes {
   Changes(

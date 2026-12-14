@@ -22,3 +22,11 @@ pub fn composition_switches_take_no_value_test() {
   let assert Ok(Args(["composition", "add", "1", "2"], [#("pin-current", "true"), #("headings", "true"), #("breaks", "true")])) =
     args.parse(["composition", "add", "--pin-current", "1", "--headings", "--breaks", "2"])
 }
+
+/// A bare `--` ends the options, so text that starts with dashes can be
+/// searched for or used as a title.
+pub fn double_dash_ends_options_test() {
+  let assert Ok(Args(["search", "--dry", "-x"], [#("json", "true")])) =
+    args.parse(["search", "--json", "--", "--dry", "-x"])
+  let assert Ok(Args(["search"], [])) = args.parse(["search", "--"])
+}

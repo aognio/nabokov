@@ -1,4 +1,6 @@
 //// Command-line arguments: positional words and `--flag value` options.
+//// A bare `--` ends the options: every word after it is positional, so
+//// `nabokov search -- --dry` looks for the text `--dry`.
 //// `--json`, `--help`, `--force`, `--pin-current`, `--headings` and
 //// `--breaks` (and the other names in `switches`) take no value. A flag given twice keeps every value.
 import gleam/list
@@ -21,6 +23,7 @@ fn collect(
 ) -> Result(Args, String) {
   case raw {
     [] -> Ok(Args(list.reverse(words), list.reverse(flags)))
+    ["--", ..rest] -> Ok(Args(list.append(list.reverse(words), rest), list.reverse(flags)))
     ["--" <> name, ..rest] ->
       case list.contains(switches, name), rest {
         True, _ -> collect(rest, words, [#(name, "true"), ..flags])

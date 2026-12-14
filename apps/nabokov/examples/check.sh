@@ -180,6 +180,65 @@ check "events for one artifact" "$("$n" events --artifact 2 | awk '{print $4}' |
 check "events name the artifact" "$("$n" events | head -1 | awk '{print $5}')" "SCN-000001"
 check "events as json" "$("$n" events --artifact 2 --json | grep -o '"type":"ArtifactRevised"')" '"type":"ArtifactRevised"'
 check "json output" "$("$n" get 2 --json | grep -o '"revision":2')" '"revision":2'
+# Requirements audit (2026-12-14), in a database of its own.
+"$n" init --db "$tmp/audit.db" >/dev/null; aud=(--db "$tmp/audit.db" --project "My novel")
+"$n" add --kind idea --title Rain --content "It rained." "${aud[@]}" >/dev/null
+uid() { "$n" get 1 --json "${aud[@]}" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
+first_id="$(uid)"
+# FR-ART-003: a version 7 UUID that revise, classify and canon leave alone.
+check "the id is a version 7 UUID" "$(echo "$first_id" | grep -cE '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')" 1
+"$n" revise 1 --content "It rained all week." "${aud[@]}" >/dev/null
+"$n" classify 1 observation "${aud[@]}" >/dev/null
+"$n" canon 1 candidate --reason "worth keeping" "${aud[@]}" >/dev/null
+check "the id stays through revise, classify and canon" "$(uid)" "$first_id"
+# FR-CAN-005: a canon decision holds where it came from, where it went, and why.
+check "a canon event holds from, to and the reason" "$("$n" events --json "${aud[@]}" | python3 -I -c '
+import json, sys
+e = [e for e in json.load(sys.stdin) if e["type"] == "CanonDecisionRecorded"][-1]["payload"]
+print(e["from"], e["to"], e["reason"])')" "not_applicable candidate worth keeping"
+# FR-EVT-003: the database itself refuses to change or remove an event.
+check "events cannot be changed or removed" "$(python3 -I -c '
+import sqlite3, sys
+d = sqlite3.connect(sys.argv[1])
+for sql in ("UPDATE domain_events SET actor = actor", "DELETE FROM domain_events"):
+    try:
+        d.execute(sql); print("allowed")
+    except sqlite3.DatabaseError as e:
+        print(e)' "$tmp/audit.db" | sort -u)" "domain events are append-only"
+# FR-EVT-002, FR-ART-005: a capture whose event cannot be written saves
+# nothing, and the next capture still gets a number nobody else has.
+python3 -I -c '
+import sqlite3, sys
+d = sqlite3.connect(sys.argv[1])
+d.execute("CREATE TRIGGER injected_fault BEFORE INSERT ON domain_events BEGIN SELECT RAISE(ABORT, \"injected fault\"); END")
+d.commit()' "$tmp/audit.db"
+counts() { python3 -I -c '
+import sqlite3, sys
+d = sqlite3.connect(sys.argv[1])
+print(d.execute("SELECT count(*) FROM artifacts").fetchone()[0], d.execute("SELECT count(*) FROM domain_events").fetchone()[0])' "$tmp/audit.db"; }
+before="$(counts)"
+check "a failed write is an error" "$(code "$n" add --kind idea --title Snow --content "It snowed." "${aud[@]}")" 1
+check "a failed write saves no artifact and no event" "$(counts)" "$before"
+python3 -I -c '
+import sqlite3, sys
+d = sqlite3.connect(sys.argv[1]); d.execute("DROP TRIGGER injected_fault"); d.commit()' "$tmp/audit.db"
+"$n" add --kind idea --title Snow --content "It snowed." "${aud[@]}" >/dev/null
+check "numbers stay unique after a failed write" "$("$n" list "${aud[@]}" | awk '{print substr($1, 5)}' | sort | uniq -d)" ""
+check "doctor passes after a failed write" "$(code "$n" doctor --replay "${aud[@]}")" 0
+# FR-SRCH-003: text that means something to the search engine, or to the
+# shell, never makes search fail. A bare -- ends the options.
+for q in '"' "'" - '*' OR 'AND OR NOT' '(' ')' 'a:b' '"open' 'NEAR(a b)' '^' '{}' '%' '\\' -rain; do
+  "$n" search "$q" "${aud[@]}" >/dev/null 2>&1 || echo "[$q]"
+done >"$tmp/awkward"
+check "awkward search text never fails" "$(cat "$tmp/awkward")" ""
+# FR-PRJ-001: one name, one project.
+"$n" project create Lighthouse "${aud[@]}" >/dev/null
+check "a second project with the same name is refused" "$("$n" project create Lighthouse "${aud[@]}" 2>&1)" \
+  "nabokov: a project named Lighthouse already exists"
+# FR-ART-006: after classify the old prefix still finds the artifact.
+check "the old prefix still finds a reclassified artifact" "$("$n" get IDE-000001 "${aud[@]}" | head -1)" "OBS-000001  Rain"
+check "an empty search is a usage error" "$(code "$n" search " " "${aud[@]}")" 2
+check "-- ends the options" "$(code "$n" search "${aud[@]}" -- --rain)" 0
 check "unknown command" "$(code "$n" frob)" 2
 
 warn=$("$n" add --kind idea --title Copy --content "A keeper who collects lost letters." 2>&1 >/dev/null)
