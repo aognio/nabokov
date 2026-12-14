@@ -1,0 +1,103 @@
+From c5e541a429b86220af454cd2b8c3dbf911858e14 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 00:51:16 +0000
+Subject: [PATCH] Add the missing gleam/bytes_tree functions
+
+from_string, from_string_tree, append_string, prepend_string, concat and
+concat_bit_arrays are part of Gleam's bytes_tree but were not declared, so
+a program using them failed type analysis with "Unknown module value".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../glust-stdlib/src/gleam/bytes_tree.gleam   | 26 +++++++++++++
+ crates/glust-stdlib/src/gleam_bytes_tree.rs   | 39 +++++++++++++++++++
+ 2 files changed, 65 insertions(+)
+
+diff --git a/crates/glust-stdlib/src/gleam/bytes_tree.gleam b/crates/glust-stdlib/src/gleam/bytes_tree.gleam
+index 8697c7e..8d9c817 100644
+--- a/crates/glust-stdlib/src/gleam/bytes_tree.gleam
++++ b/crates/glust-stdlib/src/gleam/bytes_tree.gleam
+@@ -1,3 +1,5 @@
++import gleam/string_tree.{type StringTree}
++
+ pub type BytesTree
+ 
+ pub fn new() -> BytesTree {
+@@ -31,3 +33,27 @@ pub fn to_bit_array(tree: BytesTree) -> BitArray {
+ pub fn byte_size(tree: BytesTree) -> Int {
+   todo
+ }
++
++pub fn prepend_string(to tree: BytesTree, prefix prefix: String) -> BytesTree {
++  todo
++}
++
++pub fn append_string(to tree: BytesTree, suffix suffix: String) -> BytesTree {
++  todo
++}
++
++pub fn concat(trees: List(BytesTree)) -> BytesTree {
++  todo
++}
++
++pub fn concat_bit_arrays(bits: List(BitArray)) -> BytesTree {
++  todo
++}
++
++pub fn from_string(string: String) -> BytesTree {
++  todo
++}
++
++pub fn from_string_tree(tree: StringTree) -> BytesTree {
++  todo
++}
+diff --git a/crates/glust-stdlib/src/gleam_bytes_tree.rs b/crates/glust-stdlib/src/gleam_bytes_tree.rs
+index 442c49d..14b1b45 100644
+--- a/crates/glust-stdlib/src/gleam_bytes_tree.rs
++++ b/crates/glust-stdlib/src/gleam_bytes_tree.rs
+@@ -78,3 +78,42 @@ pub fn to_bit_array(tree: BytesTree) -> Vec<u8> {
+ pub fn byte_size(tree: BytesTree) -> i64 {
+     tree.byte_size()
+ }
++
++pub fn prepend_string(tree: BytesTree, prefix: String) -> BytesTree {
++    tree.prepend(BytesTree::from_bit_array(prefix.into_bytes()))
++}
++
++pub fn append_string(tree: BytesTree, suffix: String) -> BytesTree {
++    tree.append(BytesTree::from_bit_array(suffix.into_bytes()))
++}
++
++pub fn concat(trees: Vec<BytesTree>) -> BytesTree {
++    trees.into_iter().fold(BytesTree::new(), BytesTree::append)
++}
++
++pub fn concat_bit_arrays(bits: Vec<Vec<u8>>) -> BytesTree {
++    BytesTree::from_bit_array(bits.concat())
++}
++
++pub fn from_string(string: String) -> BytesTree {
++    BytesTree::from_bit_array(string.into_bytes())
++}
++
++pub fn from_string_tree(tree: crate::gleam_string_tree::StringTree) -> BytesTree {
++    from_string(tree.to_string())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn strings_and_lists_build_trees_as_in_gleam() {
++        let tree = concat(vec![from_string("x".to_string()), concat_bit_arrays(vec![vec![1], vec![2, 3]])]);
++        let tree = prepend_string(append_string(tree, "é".to_string()), "<".to_string());
++        let words = crate::gleam_string_tree::from_strings(vec!["y".to_string(), "z".to_string()]);
++        let tree = append_tree(tree, from_string_tree(words));
++        assert_eq!(to_bit_array(tree), vec![60, 120, 1, 2, 3, 195, 169, 121, 122]);
++        assert_eq!(byte_size(concat(vec![])), 0);
++    }
++}
+-- 
+2.43.0
+
