@@ -1,5 +1,7 @@
 # Nabokov monorepo
 
+<p align="center"><img src="assets/images/nabokov-sketch-optimized.png" alt="Ink sketch of Vladimir Nabokov holding a carnation" width="320"></p>
+
 How we build software here: [`ENGINEERING.md`](ENGINEERING.md). How Nabokov is built: [`ARCHITECTURE.md`](ARCHITECTURE.md). Notes for agents: [`AGENTS.md`](AGENTS.md).
 
 Nabokov is a local-first tool for writing a novel with AI help. It is written
