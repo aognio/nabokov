@@ -78,11 +78,19 @@ How we build software here: [`ENGINEERING.md`](ENGINEERING.md). How Nabokov is b
 
 ### Built with Glust
 
-Nabokov is written in Gleam and built with
-[Glust](https://github.com/glust-ecosystem/glust), a compiler that turns Gleam
-code into Rust, so Nabokov ships as one native program. Glust is pre-release:
-it has no public release yet, and building Nabokov needs the local Glust
-patches in `patches/glust/`.
+Nabokov is written in [Gleam](https://gleam.run). Gleam suits a time when
+coding agents write much of the code. Its compiler is strict and its type
+system pushes toward simple, type-safe code. So every build is a quick
+"reality check": an agent writes code, the compiler says plainly what is
+wrong, and the agent fixes it before anything runs.
+
+Gleam officially compiles to Erlang and JavaScript.
+[Glust](https://github.com/glust-ecosystem/glust) is the toolchain that takes
+Gleam code to Rust instead. That opens the Rust crate ecosystem to Gleam and
+builds one native binary for each platform, which is how Nabokov ships.
+
+Glust is pre-release: it has no public release yet, and building Nabokov needs
+the local Glust patches in `patches/glust/`.
 
 Status (2026-12-11): the first slice works end to end. The `nabokov` command
 captures, revises, classifies, tags, links, searches and decides canon on
