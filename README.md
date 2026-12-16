@@ -1,11 +1,83 @@
-# Nabokov monorepo
+# Nabokov
 
 <p align="center"><img src="assets/images/nabokov-sketch-optimized.png" alt="Ink sketch of Vladimir Nabokov holding a carnation" width="320"></p>
 
+<p align="center"><em>Put the pieces of a novel or an essay together, with agents to help and the author in charge.</em></p>
+
+## What Nabokov is for
+
+Writing pieces is easy now. With ChatGPT or Claude you can draft a scene,
+sketch a character, invent a city or argue a point in minutes. After a few
+weeks you have hundreds of fragments spread over many chats: good passages,
+half ideas, three versions of one scene, world facts that contradict each
+other.
+
+There is almost no tooling for the next step: turning those pieces into one
+coherent work. Which fragment is canon? Which one replaced which? Where did
+this idea come from? Does chapter 9 contradict what a character knew in
+chapter 3? What order makes the book work?
+
+Nabokov is that tooling. It keeps every fragment as a card with its source,
+its tags, its links and its history. You sort, tag, link and arrange the
+cards into scenes, chapters and compositions. Agents can propose: capture
+material from a conversation, suggest connections, point out contradictions,
+build the context for the next scene. Only the author decides what becomes
+canon.
+
+## The vision: one harness, three ways in
+
+Nabokov is an agentic harness for creative writing. It runs as:
+
+- **A web app**: browse projects, cards, the codex of characters and places,
+  timelines and canon, and work on them in the browser.
+- **A command-line tool**: `nabokov` does everything from a terminal and
+  scripts, with `--json` output for automation.
+- **An MCP server**: `nabokov mcp` lets an outside agent, such as Claude, use
+  the same tools. The agent brings the language model; Nabokov keeps the
+  cards, the rules and the history.
+
+All three use one core library, so a rule holds the same way everywhere. For
+example, an agent can never approve canon, whichever door it comes in by.
+Nabokov keeps its data in a local SQLite file with an event log, and you can
+export a project at any time.
+
+Where it stands: the command-line tool and the MCP server over stdio work
+end to end. The web app works on your own machine; signing in from the
+internet and MCP over HTTP are the next steps. Calling a model from inside
+Nabokov is optional and not wired to a real provider yet.
+
+## Why it is called Nabokov
+
+Vladimir Nabokov wrote his novels on index cards. In his 1967 *Paris Review*
+interview he said: "The pattern of the thing precedes the thing. I fill in
+the gaps of the crossword at any spot I happen to choose. These bits I write
+on index cards until the novel is done." The interviewer described how the
+cards were "gradually copied, expanded, and rearranged until they become his
+novels." He worked this way on *Lolita* and *Pale Fire*. His last,
+unfinished novel, *The Original of Laura*, survives as 138 cards; the 2009
+edition prints each card as a perforated page you can tear out and reorder.
+
+Cards for organising knowledge are much older than Nabokov: scholars kept
+slips and card indexes from the 16th century on. But he is one of the
+best-known modern Western novelists to build fiction this way: write
+fragments in any order, then arrange them until the shape is right.
+
+That is close to what agile teams do with sticky notes on a board. Each note
+holds one small idea. Notes are written fast, grouped, reordered and thrown
+away until the plan makes sense. Nabokov the tool brings that way of working
+to a writer's fragments, and adds agents that help sort and connect them.
+
+Sources: [The Paris Review, "The Art of Fiction No. 40" (1967)](https://www.theparisreview.org/interviews/4310/the-art-of-fiction-no-40-vladimir-nabokov);
+[The Original of Laura (Wikipedia)](https://en.wikipedia.org/wiki/The_Original_of_Laura);
+[Open Culture on the *Lolita* notecards](https://www.openculture.com/2014/02/the-notecards-on-which-vladimir-nabokov-wrote-lolita.html);
+Markus Krajewski, [*Paper Machines: About Cards & Catalogs, 1548-1929*](https://search.worldcat.org/oclc/698360129).
+
+## The monorepo
+
 How we build software here: [`ENGINEERING.md`](ENGINEERING.md). How Nabokov is built: [`ARCHITECTURE.md`](ARCHITECTURE.md). Notes for agents: [`AGENTS.md`](AGENTS.md).
 
-Nabokov is a local-first tool for writing a novel with AI help. It is written
-in Gleam and compiled to a native program with Glust (Gleam to Rust).
+Nabokov is written in Gleam and compiled to a native program with Glust
+(Gleam to Rust).
 
 Status (2026-12-11): the first slice works end to end. The `nabokov` command
 captures, revises, classifies, tags, links, searches and decides canon on
@@ -50,3 +122,9 @@ The spec (§38) lists the documents Nabokov must have. Where each one is:
 | Development roadmap | book: Guide > Roadmap | done |
 | Contribution guidelines | book: Guide > Contributing; `AGENTS.md` | done |
 | Architectural decision records | book: Architecture decisions (13 records, 3 open questions) | done |
+
+## License
+
+Copyright (c) 2026 Antonio Ognio. No license has been chosen yet.
+
+Made with ❤ from 🇵🇪. El Perú es clave 🔑.
