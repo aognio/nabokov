@@ -76,8 +76,13 @@ Markus Krajewski, [*Paper Machines: About Cards & Catalogs, 1548-1929*](https://
 
 How we build software here: [`ENGINEERING.md`](ENGINEERING.md). How Nabokov is built: [`ARCHITECTURE.md`](ARCHITECTURE.md). Notes for agents: [`AGENTS.md`](AGENTS.md).
 
-Nabokov is written in Gleam and compiled to a native program with Glust
-(Gleam to Rust).
+### Built with Glust
+
+Nabokov is written in Gleam and built with
+[Glust](https://github.com/glust-ecosystem/glust), a compiler that turns Gleam
+code into Rust, so Nabokov ships as one native program. Glust is pre-release:
+it has no public release yet, and building Nabokov needs the local Glust
+patches in `patches/glust/`.
 
 Status (2026-12-11): the first slice works end to end. The `nabokov` command
 captures, revises, classifies, tags, links, searches and decides canon on
