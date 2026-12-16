@@ -89,8 +89,8 @@ Gleam officially compiles to Erlang and JavaScript.
 Gleam code to Rust instead. That opens the Rust crate ecosystem to Gleam and
 builds one native binary for each platform, which is how Nabokov ships.
 
-Glust is pre-release: it has no public release yet, and building Nabokov needs
-the local Glust patches in `patches/glust/`.
+Glust is a WIP toolchain: it has no public release yet, and building Nabokov
+needs the local Glust patches in `patches/glust/`.
 
 Status (2026-12-11): the first slice works end to end. The `nabokov` command
 captures, revises, classifies, tags, links, searches and decides canon on
