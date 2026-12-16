@@ -4,7 +4,7 @@
 
 <p align="center"><em>Put the pieces of a novel or an essay together, with agents to help and the author in charge.</em></p>
 
-## What Nabokov is for
+## What Nabokov (the software) is good for
 
 Writing pieces is easy now. With ChatGPT or Claude you can draft a scene,
 sketch a character, invent a city or argue a point in minutes. After a few
